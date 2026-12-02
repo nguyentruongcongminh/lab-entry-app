@@ -384,5 +384,35 @@ test('dấu vết tự động (giờ lưu kết quả, KTV thực hiện, hẹn
   assert.strictEqual(rec(s, 'u1').urgent, true);
 });
 
+test('v120 fix: từ chối mẫu (rejectReason/rejectNote/rejectAt) đồng bộ đầy đủ và phát hành đồng thời xóa dấu từ chối không xung đột', () => {
+  const s = fresh();
+  const base = mk('u1', 'RJ-SYNC', { results: { ketQua: 'Âm tính' } });
+  const cRes = create(s, Object.assign({}, base, { rejectReason: 'khong-du-mau', rejectNote: 'Thiếu 2ml', rejectAt: T(4) }));
+  assert.strictEqual(cRes.status, 'applied');
+  assert.strictEqual(cRes.rec.rejectReason, 'khong-du-mau');
+  assert.strictEqual(cRes.rec.rejectNote, 'Thiếu 2ml');
+  assert.strictEqual(cRes.rec.rejectAt, T(4));
+
+  const ch = Core.changesSince(s, 0);
+  assert.strictEqual(ch.records[0].rejectReason, 'khong-du-mau');
+
+  const d = Core.diffRecords(base, cRes.rec);
+  assert.deepStrictEqual(d, { rejectReason: 'khong-du-mau', rejectNote: 'Thiếu 2ml', rejectAt: T(4) });
+
+  assert.deepStrictEqual(Core.sanitizeSet({ rejectReason: 'la-qua', rejectNote: 'ok' }), { rejectNote: 'ok' });
+  const u1 = upd(s, 'u1', 1, { rejectReason: 'khong-dat', rejectNote: 'Vỡ hồng cầu', rejectAt: T(5) });
+  assert.strictEqual(u1.status, 'applied');
+  assert.strictEqual(rec(s, 'u1').rejectReason, 'khong-dat');
+
+  /* Máy khác phát hành -> máy còn lại cũng bấm phát hành (kèm xóa reject*) không báo xung đột */
+  const rel1 = upd(s, 'u1', 2, { releaseAt: T(10), releaser: 'Lan', rejectReason: '', rejectNote: '', rejectAt: null });
+  assert.strictEqual(rel1.status, 'applied');
+  assert.strictEqual(rec(s, 'u1').rejectReason, '');
+  const rel2 = upd(s, 'u1', 2, { releaseAt: T(11), releaser: 'Mai', rejectReason: '', rejectNote: '', rejectAt: null });
+  assert.strictEqual(rel2.status, 'merged');
+  assert.strictEqual(rel2.reason, 'already-released');
+  assert.strictEqual(s.conflicts.length, 0);
+});
+
 console.log('\nTỔNG: ' + passed + ' test lõi đồng bộ đạt, ' + failures.length + ' lỗi.');
 if (failures.length) { console.error('Lỗi: ' + failures.join(' | ')); process.exit(1); }

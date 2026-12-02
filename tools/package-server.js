@@ -17,7 +17,7 @@ const outDir = path.resolve(root, arg('--out') || 'dist');
 const pkg = path.join(outDir, 'LabEntry-LAN');
 
 const WEB_FILES = [
-  'index.html', 'app.js', 'config.js', 'store.js', 'sync-core.js', 'sync.js', 'mascot.js', 'styles.css', 'print.css',
+  'index.html', 'app.js', 'config.js', 'store.js', 'sync-core.js', 'tray-core.js', 'sync.js', 'mascot.js', 'styles.css', 'print.css',
   'sw.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png',
 ];
 
@@ -31,6 +31,13 @@ function copy(rel, destRel) {
 fs.rmSync(pkg, { recursive: true, force: true });
 fs.mkdirSync(pkg, { recursive: true });
 WEB_FILES.forEach((f) => copy(f));
+const ocrDir = path.join(root, 'ocr');
+if (fs.existsSync(ocrDir)) {
+  fs.readdirSync(ocrDir).forEach((f) => {
+    const rel = path.join('ocr', f);
+    if (fs.statSync(path.join(root, rel)).isFile()) copy(rel, rel);
+  });
+}
 copy(path.join('server', 'server.js'), path.join('server', 'server.js'));
 ['Chay-may-chu.bat', 'Mo-tuong-lua.bat', 'Tu-khoi-dong-cung-Windows.bat'].forEach((f) => copy(path.join('server', f), f));
 copy(path.join('server', 'HUONG-DAN.txt'), 'HUONG-DAN.txt');

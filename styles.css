@@ -1330,7 +1330,7 @@ body.kb-open .batch-navbar { padding-top: 6px; padding-bottom: 8px; }
 
 /* Tem khay in qua #print-area (chỉ hiện khi in, khổ tem theo @page do app.js bơm) */
 .tray-label-sheet {
-  margin: 0 auto; padding: 2.5mm 3mm; background: #fff; color: #000;
+  margin: 0 auto; padding: 1.5mm 2.5mm; background: #fff; color: #000;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   overflow: hidden; page-break-inside: avoid;
 }

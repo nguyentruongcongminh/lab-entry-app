@@ -655,7 +655,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     assert.ok($('group-pending').classList.contains('hidden'));
   });
 
-  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v120 và precache đúng URL ?v=120 (v24)', () => {
+  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v121 và precache đúng URL ?v=121 (v24)', () => {
     const link = document.querySelector('link[rel="manifest"]');
     assert.ok(link, 'phải có thẻ link manifest');
     assert.strictEqual(link.getAttribute('href'), 'manifest.webmanifest');
@@ -675,8 +675,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     for (const ic of man.icons) assert.ok(fs.existsSync(path.join(root, ic.src)), 'thiếu file icon ' + ic.src);
     assert.ok(fs.existsSync(path.join(root, 'apple-touch-icon.png')), 'thiếu apple-touch-icon.png');
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-    assert.ok(sw.includes("const VERSION = 'v120'"), 'sw.js phải gắn VERSION v120');
-    for (const a of ['styles.css?v=120', 'print.css?v=120', 'config.js?v=120', 'store.js?v=120', 'sync-core.js?v=120', 'tray-core.js?v=120', 'sync.js?v=120', 'mascot.js?v=120', 'app.js?v=120', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
+    assert.ok(sw.includes("const VERSION = 'v121'"), 'sw.js phải gắn VERSION v121');
+    for (const a of ['styles.css?v=121', 'print.css?v=121', 'config.js?v=121', 'store.js?v=121', 'sync-core.js?v=121', 'tray-core.js?v=121', 'sync.js?v=121', 'mascot.js?v=121', 'app.js?v=121', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
       assert.ok(sw.includes(a), 'sw.js phải precache ' + a);
     }
     assert.ok(sw.includes('skipWaiting') && sw.includes('clients.claim'), 'sw.js phải kích hoạt bản mới ngay');
@@ -2201,7 +2201,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     /* Thanh ứng dụng: logo + tên bản; hai trang con bỏ tiêu đề h2 cũ */
     assert.ok($96('app-bar'), 'có thanh ứng dụng ở đầu app');
-    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v120', 'thanh ứng dụng mang tên bản');
+    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v121', 'thanh ứng dụng mang tên bản');
     assert.ok(!d96.querySelector('#view-display .page-title') && !d96.querySelector('#view-export .page-title'), 'bỏ h2 tiêu đề trang ở Giao diện + Lọc');
 
     /* Avatar KTV trực: chữ cái đầu của tên riêng + màu nền theo tên */
@@ -3576,6 +3576,171 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     $('btn-tray-delete').click();
     assert.ok(!$('view-trays').classList.contains('hidden'), 'xóa khay xong về danh sách');
     assert.ok(!f32Trays().some((t) => t.code === f32Code), 'khay đã xóa khỏi dữ liệu');
+  });
+
+  test('v120 fixpack: form phát hành/từ chối/hẹn lại, CSV không HTML, KSK tách cột, backup cancel không ghi localStorage, OCR, scanTimer, tem khay & nhãn 9 loại', async () => {
+    const domFix = new JSDOM(htmlText, {
+      url: 'file://' + htmlPath,
+      runScripts: 'dangerously',
+      resources: 'usable',
+      pretendToBeVisual: true,
+      beforeParse(w) {
+        shimStorage(w, {
+          'labentry.staff.v1': JSON.stringify([{ name: 'KTV Fix', salt: 'sf', pinHash: 'hf' }]),
+          'labentry.operator.v1': 'KTV Fix',
+        });
+      },
+    });
+    const wF = domFix.window;
+    const dF = wF.document;
+    wF.alert = () => {};
+    wF.scrollTo = () => {};
+    wF.HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+    wF.HTMLMediaElement.prototype.pause = function () {};
+    await new Promise((res) => { if (dF.readyState === 'complete') res(); else wF.addEventListener('load', res); });
+    await new Promise((r) => setTimeout(r, 300));
+    const $f = (id) => dF.getElementById(id);
+    const ev = (expr) => wF.eval(expr);
+
+    /* 1) Nhãn nút khôi phục danh mục */
+    assert.ok($f('btn-types-reset').textContent.includes('9 loại mặc định'), 'nhãn nút khôi phục khớp 9 loại mặc định');
+
+    /* 2) importBackupText bấm Hủy không ghi đè localStorage[TYPES_KEY] */
+    assert.strictEqual(wF.localStorage.getItem('labentry.types.v1'), null, 'trước import chưa có custom types');
+    const customOnlyBak = JSON.stringify({
+      app: 'LabEntry', version: 1, exportedAt: new Date().toISOString(),
+      types: [{ id: 'custom-only', name: 'Riêng', fields: [{ key: 'kq', label: 'KQ', type: 'text' }] }],
+      records: [],
+    });
+    wF.confirm = () => false;
+    assert.strictEqual(wF.importBackupText(customOnlyBak, 'replace'), false, 'người dùng hủy nhập');
+    assert.strictEqual(wF.localStorage.getItem('labentry.types.v1'), null, 'hủy nhập KHÔNG được lưu types vào localStorage');
+    assert.strictEqual(ev('getTestTypes().length'), 9, 'danh mục khôi phục đủ 9 loại mặc định');
+    wF.confirm = () => true;
+
+    /* 3) saveForm: chặn phát hành mẫu chưa KQ / mẫu từ chối; phát hành qua form tự bỏ hẹn lại */
+    const uidNR = ev("store.add({ testId: 'FIX-NR', typeId: 'cao-tim-nam', results: {} }).record.uid");
+    ev("openForm('" + uidNR + "')");
+    $f('input-release').value = '2026-12-01T10:00';
+    $f('btn-save').click();
+    assert.ok(!$f('form-error').classList.contains('hidden'), 'không cho phát hành mẫu chưa có kết quả');
+    assert.strictEqual(ev("store.getByUid('" + uidNR + "').releaseAt"), null);
+
+    const uidDF = ev("store.add({ testId: 'FIX-DF', typeId: 'cao-tim-nam', results: { ketQua: 'Âm tính' }, deferReason: 'hut-mau', deferNote: 'Cũ', deferAt: '2026-12-01T08:00:00.000Z' }).record.uid");
+    ev("openForm('" + uidDF + "')");
+    $f('input-release').value = '2026-12-01T10:05';
+    $f('btn-save').click();
+    const recDF = JSON.parse(ev("JSON.stringify(store.getByUid('" + uidDF + "'))"));
+    assert.strictEqual(ev("store.statusOf(store.getByUid('" + uidDF + "'))"), 'released');
+    assert.strictEqual(recDF.deferReason, '', 'phát hành qua form phải tự bỏ hẹn lại');
+    assert.strictEqual(recDF.deferNote, '');
+    assert.strictEqual(recDF.deferAt, null);
+
+    const uidRJ = ev("store.add({ testId: 'FIX-RJ', typeId: 'cao-tim-nam', results: {}, rejectReason: 'khong-du-mau', rejectAt: '2026-12-01T08:30:00.000Z' }).record.uid");
+    ev("switchView('today')");
+    ev("openForm('" + uidRJ + "')");
+    assert.ok($f('view-form').classList.contains('hidden'), 'không cho mở form sửa trực tiếp mẫu đang bị từ chối');
+    ev('openScanner("find")');
+    assert.strictEqual(ev("findAndOpenRecord('FIX-RJ')"), true, 'tìm mẫu đang từ chối phải mở được');
+    assert.ok(!$f('summary-modal').classList.contains('hidden'), 'mẫu từ chối chưa có KQ vẫn mở trang Xem thay vì mở form');
+    $f('btn-summary-close').click();
+    ev("formState = { uid: '" + uidRJ + "', typeId: 'cao-tim-nam', results: { ketQua: 'Âm tính' }, createdAt: new Date().toISOString() }; switchView('form');");
+    $f('btn-save').click();
+    assert.ok(!$f('form-error').classList.contains('hidden'), 'saveForm chặn lưu đè mẫu đang từ chối');
+
+    /* 4) buildCsv không chứa HTML/<br>/entity + trích dẫn CR; fieldCellValue & applyExport cho tick */
+    const t0 = new Date('2026-12-01T08:00:00.000Z');
+    const csv = wF.buildCsv([{
+      testId: 'CSV-HTML', typeId: 'soi-tuoi-huyet-trang',
+      results: { nam: '(+)', bachCau: 'A & B < 5' },
+      note: 'dong1\rdong2',
+      createdAt: t0.toISOString(),
+      releaseAt: new Date(t0.getTime() + 15 * 60000).toISOString(),
+    }]);
+    assert.ok(!csv.includes('<br>') && !csv.includes('&amp;') && !csv.includes('&lt;'), 'CSV không chứa HTML/<br>/entity');
+    assert.ok(csv.includes('Bạch cầu: A & B < 5'), 'CSV xuất chữ thuần đúng');
+    assert.ok(csv.includes('"dong1\rdong2"'), 'ô có ký tự \\r phải được bọc ngoặc kép');
+
+    const kskRec = ev("store.add({ testId: 'KSK-TICK-1', typeId: 'ksk-nuoc-tieu', results: {} }).record");
+    assert.strictEqual(wF.fieldCellValue(kskRec, 'NT'), 'Chưa có KQ', 'tách cột KSK tick rỗng phải hiện Chưa có KQ');
+    ev("switchView('export')");
+    $f('f-result-text').value = 'chưa có kq';
+    $f('btn-apply-filter').click();
+    assert.ok($f('list-export').textContent.includes('KSK-TICK-1'), 'lọc nội dung "chưa có kq" tìm thấy KSK chưa tick');
+
+    /* 5) OCR line splitting & fragment filter + findAndOpenRecord không phân biệt hoa/thường + processScanBitmap khay + scanTimer pause */
+    assert.strictEqual(ev("extractCodeFromOcrText('2611264734 35')"), '2611264734', 'số ngắn đứng cạnh mã 10 số không nuốt mất mã đúng');
+    assert.strictEqual(ev("extractCodeFromOcrText('2611264734\\n35')"), '2611264734', 'số ở dòng dưới không ghép qua xuống dòng');
+    assert.strictEqual(ev("extractCodeFromOcrText('2611264734\\n01/12/2026')"), '2611264734', 'ngày ở dòng dưới không nuốt mã 10 số');
+    assert.strictEqual(ev("extractCandidateFromOcrText('2611264734 35')"), '', 'không sinh mã lạ 12 số khi đã có mã 10 số + tuổi');
+
+    ev("store.add({ testId: 'b24-0009999', typeId: 'cao-tim-nam', results: { ketQua: 'Âm tính' } })");
+    ev("openScanner('find')");
+    assert.strictEqual(ev("acceptScanCode('B24-0009999', { recognized: true })"), true, 'tìm mẫu không phân biệt hoa/thường');
+    assert.ok(!$f('summary-modal').classList.contains('hidden'));
+    $f('btn-summary-close').click();
+
+    /* Chụp ảnh gặp barcode tem khay ở chế độ tìm -> mở khay ngay, KHÔNG gọi OCR */
+    const trayCode = ev("LabTrayCore.createTray({ label: 'T1', rows: 2, cols: 2, createdBy: 'KTV Fix' }, new Date(), []).tray").code;
+    ev('trays.push(LabTrayCore.createTray({ label: "T1", rows: 2, cols: 2, createdBy: "KTV Fix" }, new Date(), []).tray); saveTrays();');
+    const createdTrayCode = ev('trays[0].code');
+    wF.__ocrCallsFix = 0;
+    wF.getOcrWorker = async () => { wF.__ocrCallsFix++; return { setParameters: async () => {}, recognize: async () => ({ data: { text: '' } }) }; };
+    wF.BarcodeDetector = class { async detect() { return [{ rawValue: createdTrayCode }]; } };
+    ev("openScanner('trayfind')");
+    const stTraySnap = await ev('processScanBitmap({ width: 100, height: 100, close() {} })');
+    assert.strictEqual(stTraySnap, 'accepted', 'chụp mã khay ở chế độ tìm được nhận thẳng');
+    assert.strictEqual(wF.__ocrCallsFix, 0, 'không chạy OCR vô ích khi mã vạch là tem khay');
+    assert.ok(!$f('view-tray').classList.contains('hidden'), 'đã mở đúng khay vừa chụp');
+
+    /* Vòng quét scanTimer tạm dừng khi scanCaptureBusy / pendingOcrConfirm */
+    const vidF = $f('scanner-video');
+    let soF = null;
+    Object.defineProperty(vidF, 'srcObject', { configurable: true, get() { return soF; }, set(v) { soF = v; } });
+    const trkF = { readyState: 'live', stop() { this.readyState = 'ended'; } };
+    const strmF = { getTracks: () => [trkF], getVideoTracks: () => [trkF] };
+    try { Object.defineProperty(wF.navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => strmF } }); }
+    catch (e) { wF.navigator.mediaDevices = { getUserMedia: async () => strmF }; }
+    wF.BarcodeDetector = class { async detect() { return [{ rawValue: '2611280001' }]; } };
+    ev("scanCaptureBusy = true; openScanner('today');");
+    await new Promise((r) => setTimeout(r, 550));
+    assert.ok(!ev("store.getAll().some(r => r.testId === '2611280001')"), 'không bắn barcode nền khi đang chụp/đọc OCR');
+    ev("scanCaptureBusy = false; pendingOcrConfirm = '9999';");
+    await new Promise((r) => setTimeout(r, 550));
+    assert.ok(!ev("store.getAll().some(r => r.testId === '2611280001')"), 'không bắn barcode nền khi đang hiện hộp xác nhận OCR');
+    ev("pendingOcrConfirm = '';");
+    await new Promise((r) => setTimeout(r, 550));
+    assert.ok(ev("store.getAll().some(r => r.testId === '2611280001')"), 'nhả cờ bận/xác nhận xong thì vòng quét nhận lại bình thường');
+    ev('closeScanner()');
+
+    /* 6) Tem khay in trên APK (native) + tìm mẫu xóa banner cũ */
+    wF.LabFileNative = { saveFile() { return 'OK'; }, print() {} };
+    ev("openTray('" + createdTrayCode + "')");
+    ev("trayPlace('2611280001', {})");
+    ev('printTrayLabel()');
+    assert.ok($f('tray-page-style').textContent.includes('50mm 30mm'));
+    assert.ok($f('print-area').innerHTML.includes('height:11mm') && $f('print-area').innerHTML.includes('font-size:15pt'), 'tem 30mm thu gọn tỷ lệ chống cắt mép');
+    wF.dispatchEvent(new wF.Event('afterprint'));
+    assert.ok($f('tray-page-style').textContent.includes('50mm 30mm'), 'trong vỏ app không tự xóa giữ nguyên lúc PrintManager đang chạy');
+    ev('printHandover()');
+    assert.strictEqual($f('tray-page-style').textContent, '', 'in tờ khác sau khi in tem khay trên APK phải dọn @page tem');
+
+    ev("switchView('trays')");
+    $f('tray-find-input').value = '2611280001';
+    $f('btn-tray-find').click();
+    assert.ok(!$f('tray-find-result').classList.contains('hidden'));
+    $f('tray-find-input').value = '';
+    $f('tray-find-input').dispatchEvent(new wF.Event('input', { bubbles: true }));
+    assert.ok($f('tray-find-result').classList.contains('hidden'), 'xóa ô tìm kiếm thì ẩn kết quả tìm cũ');
+
+    $f('tray-find-input').value = '2611280001';
+    $f('btn-tray-find').click();
+    assert.ok(!$f('tray-find-result').classList.contains('hidden'));
+    ev("openTray('" + createdTrayCode + "')");
+    ev('disposeCurrentTray()');
+    assert.ok($f('tray-find-result').classList.contains('hidden'), 'hủy mẫu trong khay xong phải xóa banner kết quả tìm cũ');
+
+    wF.close();
   });
 
   await chain;

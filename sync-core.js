@@ -20,13 +20,17 @@
 const LabSyncCore = (() => {
   const RECORD_FIELDS = [
     'testId', 'typeId', 'note', 'releaseAt', 'receiver', 'performer', 'releaser', 'urgent',
-    'deferReason', 'deferNote', 'deferAt', 'resultAt', 'timerEndsAt',
+    'deferReason', 'deferNote', 'deferAt',
+    'rejectReason', 'rejectNote', 'rejectAt',
+    'resultAt', 'timerEndsAt',
   ];
-  const DATE_FIELDS = ['releaseAt', 'deferAt', 'resultAt', 'timerEndsAt'];
+  const DATE_FIELDS = ['releaseAt', 'deferAt', 'rejectAt', 'resultAt', 'timerEndsAt'];
   const BOOL_FIELDS = ['urgent'];
   const DEFAULTS = {
     testId: '', typeId: '', note: '', releaseAt: null, receiver: '', performer: '', releaser: '', urgent: false,
-    deferReason: '', deferNote: '', deferAt: null, resultAt: null, timerEndsAt: null,
+    deferReason: '', deferNote: '', deferAt: null,
+    rejectReason: '', rejectNote: '', rejectAt: null,
+    resultAt: null, timerEndsAt: null,
   };
   /* Trường dấu vết/tự động: hai máy cùng ghi thì bản ghi sau thắng (không đáng làm phiền KTV bằng xung đột):
      giờ lưu kết quả (lấy mốc muộn hơn), KTV thực hiện (= người lưu gần nhất), đồng hồ hẹn giờ, cờ KHẨN. */
@@ -114,7 +118,11 @@ const LabSyncCore = (() => {
       urgent: raw.urgent === true,
       deferReason: ['hut-mau', 'khong-dat', 'khac'].indexOf(raw.deferReason) >= 0 ? raw.deferReason : '',
       deferNote: str(raw.deferNote, 2000),
-      deferAt: okDate(raw.deferAt), resultAt: okDate(raw.resultAt), releaseAt: okDate(raw.releaseAt), timerEndsAt: okDate(raw.timerEndsAt),
+      deferAt: okDate(raw.deferAt),
+      rejectReason: ['khong-du-mau', 'khong-dat', 'khac'].indexOf(raw.rejectReason) >= 0 ? raw.rejectReason : '',
+      rejectNote: str(raw.rejectNote, 2000),
+      rejectAt: okDate(raw.rejectAt),
+      resultAt: okDate(raw.resultAt), releaseAt: okDate(raw.releaseAt), timerEndsAt: okDate(raw.timerEndsAt),
       createdAt,
       updatedAt: okDate(raw.updatedAt) || createdAt,
     };
@@ -130,9 +138,10 @@ const LabSyncCore = (() => {
       if (DATE_FIELDS.indexOf(p) >= 0) { if (v === null) set[p] = null; else if (okDate(v)) set[p] = v; return; }
       if (BOOL_FIELDS.indexOf(p) >= 0) { if (typeof v === 'boolean') set[p] = v; return; }
       if (p === 'deferReason') { if (['', 'hut-mau', 'khong-dat', 'khac'].indexOf(v) >= 0) set[p] = v; return; }
+      if (p === 'rejectReason') { if (['', 'khong-du-mau', 'khong-dat', 'khac'].indexOf(v) >= 0) set[p] = v; return; }
       if (p === 'testId') { if (typeof v === 'string' && v.trim()) set[p] = v.trim().slice(0, 200); return; }
       if (p === 'typeId') { if (typeof v === 'string' && v) set[p] = v.slice(0, 80); return; }
-      if (typeof v === 'string') set[p] = v.slice(0, p === 'note' || p === 'deferNote' ? 5000 : 100);
+      if (typeof v === 'string') set[p] = v.slice(0, p === 'note' || p === 'deferNote' || p === 'rejectNote' ? 5000 : 100);
     });
     return set;
   }
@@ -273,7 +282,7 @@ const LabSyncCore = (() => {
         return { status: 'applied', uid: rec.uid, rec: publicRecord(rec), unreleased: true };
       }
       /* bấm "Phát hành" lần hai ở máy khác: coi như đã xong, KHÔNG đổi người/giờ phát hành đầu tiên */
-      const releaseOnly = set.releaseAt && paths.every((p) => ['releaseAt', 'releaser', 'deferReason', 'deferNote', 'deferAt'].indexOf(p) >= 0);
+      const releaseOnly = set.releaseAt && paths.every((p) => ['releaseAt', 'releaser', 'deferReason', 'deferNote', 'deferAt', 'rejectReason', 'rejectNote', 'rejectAt'].indexOf(p) >= 0);
       if (releaseOnly) return { status: 'merged', reason: 'already-released', uid: rec.uid, rec: publicRecord(rec) };
       const id = addConflict(state, {
         kind: 'edit-on-released', uid: rec.uid, testId: rec.testId, typeId: rec.typeId, device: op.deviceId || '', operator: op.operator || '',

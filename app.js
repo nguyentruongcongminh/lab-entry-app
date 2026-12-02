@@ -103,6 +103,11 @@ function toast(msg) {
 /* ================= Điều hướng ================= */
 let mainView = 'today';
 function switchView(name) {
+  if (name !== 'tray') {
+    const tst = $('tray-page-style');
+    if (tst) tst.textContent = '';
+    if (printAreaKind === 'traylabel') printAreaKind = 'results';
+  }
   ['today', 'manage', 'export', 'display', 'form', 'types', 'typeform', 'printcfg', 'audit', 'handover', 'batch', 'deferred', 'rejected', 'trays', 'trayform', 'tray'].forEach((v) => $('view-' + v).classList.toggle('hidden', v !== name));
   const subView = name === 'form' || name === 'types' || name === 'typeform' || name === 'printcfg' || name === 'audit' || name === 'handover' || name === 'batch' || name === 'deferred' || name === 'rejected' || name === 'trayform' || name === 'tray';
   $('bottom-nav').style.display = subView ? 'none' : 'flex';
@@ -780,11 +785,13 @@ function renderManage() {
 function resultSummary(rec) {
   const type = getTestType(rec.typeId);
   if (!type) return '';
-  return type.fields.map((f) => {
-    const v = (rec.results && rec.results[f.key]) || '';
-    const shown = f.type === 'chips' ? (v === '' ? 'Âm tính' : v) : (f.type === 'tick' ? (v === '' ? 'Chưa có KQ' : 'Đã có KQ') : (v === '' ? '—' : v));
-    return esc(f.label) + ': ' + esc(shown);
-  }).join('<br>');
+  return type.fields.map((f) => esc(f.label) + ': ' + esc(fieldDisplayValue(rec, f))).join('<br>');
+}
+
+function resultSummaryText(rec) {
+  const type = getTestType(rec.typeId);
+  if (!type) return '';
+  return type.fields.map((f) => f.label + ': ' + fieldDisplayValue(rec, f)).join(', ');
 }
 
 function currentExportCriteria() {
@@ -828,7 +835,8 @@ function applyExport() {
       const parts = [rec.testId, type ? type.name : ''];
       if (type) type.fields.forEach((f) => {
         const v = (rec.results && rec.results[f.key]) || '';
-        parts.push(f.label, f.type === 'chips' ? (v === '' ? 'Âm tính' : v) : v);
+        const shown = f.type === 'chips' ? (v === '' ? 'Âm tính' : v) : (f.type === 'tick' ? (v === '' ? 'Chưa có KQ' : 'Đã có KQ') : v);
+        parts.push(f.label, shown);
       });
       return parts.join(' ').toLowerCase().indexOf(needle) >= 0;
     });
@@ -861,7 +869,7 @@ function applyExport() {
 function buildCsv(recs) {
   const cell = (v) => {
     const s = v === null || v === undefined ? '' : String(v);
-    return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    return /[";\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   };
   const lines = [['STT', 'ID Xét Nghiệm', 'Loại xét nghiệm', 'Kết quả', 'Ghi chú', 'Giờ nhận', 'Giờ phát hành', 'Trạng thái', 'Thời gian trả kết quả (phút)'].join(';')];
   (recs || []).forEach((rec, i) => {
@@ -871,7 +879,7 @@ function buildCsv(recs) {
       i + 1,
       rec.testId,
       type ? type.name : rec.typeId,
-      resultSummary(rec),
+      resultSummaryText(rec),
       rec.note || '',
       fmtFull(rec.createdAt),
       rec.releaseAt ? fmtFull(rec.releaseAt) : '',
@@ -954,6 +962,10 @@ let lastPrintViaNative = false; /* lần in gần nhất có đi qua cầu nối
    LabFileNative.print() -> PrintManager của Android (hộp thoại in hệ thống,
    có cả "Lưu thành PDF"); ngoài vỏ app giữ nguyên window.print(). (F29) */
 function printSheet() {
+  if (printAreaKind !== 'traylabel') {
+    const tst = $('tray-page-style');
+    if (tst) tst.textContent = '';
+  }
   try {
     if (window.LabFileNative && typeof window.LabFileNative.print === 'function') {
       lastPrintViaNative = true;
@@ -1038,7 +1050,7 @@ function importBackupText(text, mode) {
       ? prevTypes.concat(fileTypes.filter((t) => !prevTypes.some((x) => x.id === t.id)))
       : fileTypes;
     setTestTypes(appliedTypes); /* áp tạm để kiểm tra bản ghi theo đúng danh mục liên quan */
-    ensureBuiltinTypes(); /* v117: loại hệ thống phải có mặt để bản ghi KSK trong file đọc được */
+    ensureBuiltinTypes({ persist: false }); /* v117: loại hệ thống phải có mặt để bản ghi KSK trong file đọc được, chưa ghi localStorage trước khi xác nhận */
   }
   let parsed;
   try {
@@ -1241,7 +1253,7 @@ function loadSavedTypes() {
    hoặc mang định nghĩa cũ (v117 từng gộp KSK thành 1 loại 3 ống — v118
    tách lại thành 3 loại riêng). Thiếu thì bổ sung, khác thì thay bằng bản
    gốc, rồi lưu lại tại chỗ (không phát sự kiện đồng bộ — máy khác tự sửa). */
-function ensureBuiltinTypes() {
+function ensureBuiltinTypes(opts) {
   const builtins = LAB_CONFIG.testTypes.filter((t) => t.builtin);
   if (!builtins.length) return;
   const cur = getTestTypes().slice();
@@ -1254,8 +1266,10 @@ function ensureBuiltinTypes() {
   });
   if (!changed) return;
   setTestTypes(cur);
-  typesCustom = true;
-  try { localStorage.setItem(TYPES_KEY, JSON.stringify(getTestTypes())); } catch (e) { /* bỏ qua */ }
+  if (!opts || opts.persist !== false) {
+    typesCustom = true;
+    try { localStorage.setItem(TYPES_KEY, JSON.stringify(getTestTypes())); } catch (e) { /* bỏ qua */ }
+  }
 }
 
 function persistTypes() {
@@ -1620,6 +1634,10 @@ function buildTypeOptions(selectEl, includeAll) {
 
 function openForm(uid) {
   const rec = uid ? store.getByUid(uid) : null;
+  if (rec && isRejected(rec)) {
+    toast('Mẫu ' + rec.testId + ' đã bị từ chối — mở "Mẫu từ chối" và bấm "Bỏ từ chối" nếu cần xử lý lại.');
+    return;
+  }
   /* v87: mẫu đã phát hành được bảo vệ khi dùng chung dữ liệu — không mở form sửa; muốn sửa phải Hủy phát hành (có chủ đích) ở trang Xem */
   if (rec && rec.releaseAt && syncActive()) {
     toast('Mẫu ' + rec.testId + ' đã phát hành nên không sửa trực tiếp được. Mở trang Xem → Hủy phát hành nếu cần sửa lại.');
@@ -1765,17 +1783,36 @@ function saveForm() {
     showFormError('Chưa chọn KTV trực — hãy chọn người trực (thanh KTV trực ở tab Hôm nay) trước khi lưu.');
     return;
   }
+  const wasAdd = !formState.uid;
+  const oldRec = wasAdd ? null : store.getByUid(formState.uid);
+  if (oldRec && isRejected(oldRec)) {
+    showFormError('Mẫu này đã bị từ chối — hãy bấm "Bỏ từ chối" ở danh sách Mẫu từ chối trước khi sửa hoặc phát hành.');
+    return;
+  }
   const releaseVal = $('input-release').value;
+  let releaseAt = null;
+  if (releaseVal) {
+    const relDate = new Date(releaseVal);
+    if (isNaN(relDate.getTime())) {
+      showFormError('Giờ phát hành không hợp lệ.');
+      return;
+    }
+    releaseAt = relDate.toISOString();
+  }
   const payload = {
     testId: $('input-testid').value,
     typeId: formState.typeId,
     results: formState.results,
     note: $('input-note').value,
     urgent: $('input-urgent').checked,
-    releaseAt: releaseVal ? new Date(releaseVal).toISOString() : null,
+    releaseAt: releaseAt,
   };
   /* Đã có kết quả thì đồng hồ bấm giờ của mẫu tự xóa */
   const hasRes = store.hasResult({ typeId: payload.typeId, results: payload.results });
+  if (payload.releaseAt && !hasRes) {
+    showFormError('Chưa có kết quả — không thể phát hành mẫu khi chưa nhập kết quả.');
+    return;
+  }
   if (hasRes) payload.timerEndsAt = null;
   /* Dấu KTV (v27): lấy từ 3 ô chọn trong form; ô thực hiện/phát hành để trống
      thì tự lấy tên KTV trực; không có kết quả -> không có người thực hiện;
@@ -1783,8 +1820,6 @@ function saveForm() {
   payload.receiver = $('input-receiver').value;
   payload.performer = hasRes ? ($('input-performer').value || currentOperator) : '';
   payload.releaser = payload.releaseAt ? ($('input-releaser').value || currentOperator) : '';
-  const wasAdd = !formState.uid;
-  const oldRec = wasAdd ? null : store.getByUid(formState.uid);
   /* v87: form mở từ lúc nào đó, trong lúc ấy máy khác có thể đã sửa mẫu này. Chỉ ghi các ô KTV THỰC SỰ
      sửa trong form lên bản mới nhất — ô không đụng tới giữ nguyên giá trị mới (không ghi đè im lặng). */
   if (!wasAdd && syncActive() && oldRec && formState.base) {
@@ -1802,6 +1837,19 @@ function saveForm() {
       if (mine !== was) mergedResults[k] = mine;
     });
     payload.results = mergedResults;
+  }
+  if (payload.releaseAt) {
+    if (!store.hasResult({ typeId: payload.typeId, results: payload.results })) {
+      showFormError('Chưa có kết quả — không thể phát hành mẫu khi chưa nhập kết quả.');
+      return;
+    }
+    payload.timerEndsAt = null;
+    payload.deferReason = '';
+    payload.deferNote = '';
+    payload.deferAt = null;
+    payload.rejectReason = '';
+    payload.rejectNote = '';
+    payload.rejectAt = null;
   }
   const oldReleaseAt = oldRec ? oldRec.releaseAt : null;
   /* v87: mốc phiên bản của thao tác = bản KTV ĐÃ THẤY lúc mở form (không phải bản hiện tại lúc bấm Lưu) —
@@ -2296,7 +2344,8 @@ function findAndOpenRecord(code) {
       return true;
     }
   }
-  const matches = store.getAll().filter((r) => r.testId.trim() === code);
+  const qLower = code.trim().toLowerCase();
+  const matches = store.getAll().filter((r) => r.testId.trim().toLowerCase() === qLower);
   if (!matches.length) {
     setScanMsg('Không tìm thấy mẫu ' + code + ' — quét lại hoặc kiểm tra mã', 'err');
     beepErr();
@@ -2309,7 +2358,7 @@ function findAndOpenRecord(code) {
   noteActivity();
   closeScanner();
   if (matches.length > 1) toast('Có ' + matches.length + ' mẫu cùng ID ' + code + ' — mở mẫu mới nhất');
-  if (store.hasResult(rec)) openSummary(rec.uid); else openForm(rec.uid);
+  if (store.hasResult(rec) || isRejected(rec)) openSummary(rec.uid); else openForm(rec.uid);
   return true;
 }
 
@@ -2555,7 +2604,8 @@ async function processScanBitmap(bmp) {
       const codes = await detector.detect(bmp).catch(() => []);
       const bcode = codes && codes.length && codes[0].rawValue ? String(codes[0].rawValue).trim() : '';
       if (bcode) {
-        if (isAllowedScanCode(normalizeScanCode(bcode))) {
+        const normB = normalizeScanCode(bcode);
+        if (isAllowedScanCode(normB) || (scannerState.find && LabTrayCore.isTrayCode(normB))) {
           acceptScanCode(bcode, { recognized: true }); finishScanProgress(); return 'accepted';
         }
         /* v115: mã vạch giải ra chuỗi KHÔNG qua cổng. Chuỗi GIỐNG MÃ (chỉ
@@ -2975,20 +3025,50 @@ function repairOcrToken(tok) {
   return out;
 }
 
+/* Tách văn bản OCR theo từng dòng rồi mới lấy token và cặp token kề nhau
+   (chỉ ghép các token cách nhau bằng khoảng trắng ngang trên cùng 1 dòng —
+   tránh nối mã mẫu ở dòng trên với số/ngày/tuổi ở dòng dưới hoặc sau dấu '/') */
+function ocrLineTokens(text) {
+  const lines = String(text || '').toUpperCase().replace(/[\u2010-\u2015]/g, '-').split(/[\r\n]+/);
+  const singles = [];
+  const pairs = [];
+  const tokRe = /[0-9A-Z]+(?:-[0-9A-Z]+)*/g;
+  for (const rawLine of lines) {
+    const line = rawLine.replace(/([0-9A-Z])\s+-\s+([0-9A-Z])/g, '$1-$2');
+    const items = [];
+    let m;
+    tokRe.lastIndex = 0;
+    while ((m = tokRe.exec(line)) !== null) {
+      items.push({ t: m[0], start: m.index, end: m.index + m[0].length });
+      singles.push(m[0]);
+    }
+    for (let i = 0; i + 1 < items.length; i++) {
+      const a = items[i];
+      const b = items[i + 1];
+      if (/^[ \t]+$/.test(line.slice(a.end, b.start))) pairs.push({ a: a.t, b: b.t });
+    }
+  }
+  return { singles, pairs };
+}
+
 function extractCodeFromOcrText(text) {
-  let clean = String(text || '').toUpperCase().replace(/[\u2010-\u2015]/g, '-');
-  clean = clean.replace(/([0-9A-Z])\s+-\s+([0-9A-Z])/g, '$1-$2');
-  const tokens = clean.split(/[^0-9A-Z-]+/).filter((t) => t && t !== '-');
-  const all = tokens.slice();
-  for (let i = 0; i + 1 < tokens.length; i++) {
-    all.push(tokens[i] + tokens[i + 1]);
-    all.push(tokens[i] + '-' + tokens[i + 1]);
+  const { singles, pairs } = ocrLineTokens(text);
+  const tokens = singles;
+  const all = singles.slice();
+  const digitJoined = [];
+  for (const { a, b } of pairs) {
+    all.push(a + b);
+    all.push(a + '-' + b);
+    /* Nếu token trái đã là mã 10 số hoàn chỉnh và bên phải chỉ là số ngắn 1–2
+       chữ số (vd tuổi/STT đứng cùng dòng "2611264734 35") thì KHÔNG coi
+       ghép nối là một dãy số dài hơn để tránh lưới mảnh v110 nuốt mất mã đúng */
+    if (/^\d+$/.test(a) && /^\d+$/.test(b) && !(a.length === 10 && b.length <= 2)) digitJoined.push(a + b);
   }
   for (const c of all) if (/^[A-Z]\d{2}-\d{7}$/.test(c)) return c;
   /* v110: mã toàn số là MẢNH của một dãy số dài hơn trong cùng ảnh thì không
      nhận — OCR tách "69704398" thành "6970 4398" là app nhận mẫu "6970" từ
      số lô trên tuýp kem Minh chụp thử. Mã đứng độc lập vẫn nhận bình thường. */
-  const digitStrings = all.filter((t) => /^\d+$/.test(t));
+  const digitStrings = singles.filter((t) => /^\d+$/.test(t)).concat(digitJoined);
   const isFragment = (c) => digitStrings.some((d) => d.length > c.length && d.includes(c));
   /* v113: mã 6-4 chứa đủ 10 chữ số thông tin như mã 10 số — nhận thẳng
      (không qua xác nhận 1 chạm như mã 4 số trần) và giữ nguyên dấu gạch
@@ -3034,14 +3114,10 @@ function extractCodeFromOcrText(text) {
    nguyên số 8) — KHÔNG sửa chữ↔số như đường mã đúng cổng, vì người đối
    chiếu bằng mắt sẽ tự thấy chỗ đọc nhầm. */
 function extractCandidateFromOcrText(text) {
-  let clean = String(text || '').toUpperCase().replace(/[\u2010-\u2015]/g, '-');
-  clean = clean.replace(/([0-9A-Z])\s+-\s+([0-9A-Z])/g, '$1-$2');
-  const tokens = clean.split(/[^0-9A-Z-]+/).filter((t) => t && t !== '-');
-  const singles = tokens.slice();
+  const { singles, pairs } = ocrLineTokens(text);
   const joined = [];
-  for (let i = 0; i + 1 < tokens.length; i++) {
-    const a = tokens[i];
-    const b = tokens[i + 1];
+  const digitJoined = [];
+  for (const { a, b } of pairs) {
     /* srcH: token nguồn mang dấu gạch trong phép ghép nối tiếp — nếu nó
        toàn số (kiểu ngày tháng 2027-11) thì phép ghép không được "rửa"
        nó thành ứng viên bằng cách dính thêm chữ của token kề (EXP +
@@ -3051,11 +3127,14 @@ function extractCandidateFromOcrText(text) {
        gạch, vd BN20027 + 03) — token trái là chữ thuần thì phép ghép
        chỉ dán một từ trên nhãn vào một dãy số (MAU + 1234567), ứng viên
        đúng phải là chính dãy số đó ở hạng T2. */
-    joined.push({ t: a + b, srcH: a.includes('-') ? a : (b.includes('-') ? b : ''), hyph: false });
+    const skipShortAfter10 = /^\d{10}$/.test(a) && /^\d{1,2}$/.test(b);
+    if (!skipShortAfter10) {
+      joined.push({ t: a + b, srcH: a.includes('-') ? a : (b.includes('-') ? b : ''), hyph: false });
+      if (/^\d+$/.test(a) && /^\d+$/.test(b)) digitJoined.push(a + b);
+    }
     joined.push({ t: a + '-' + b, srcH: '', hyph: !/\d/.test(a) });
   }
-  const all = singles.concat(joined.map((j) => j.t));
-  const digitStrings = all.filter((t) => /^\d+$/.test(t));
+  const digitStrings = singles.filter((t) => /^\d+$/.test(t)).concat(digitJoined);
   const digitsOf = (s) => s.replace(/\D/g, '');
   const isFragment = (c) => {
     const dc = digitsOf(c);
@@ -3234,13 +3313,15 @@ async function startCamera() {
     const detector = new BarcodeDetector({ formats: ['qr_code', 'code_128', 'code_39', 'ean_13', 'ean_8'] });
     scanTimer = setInterval(async () => {
       try {
+        if (!scannerState || scanCaptureBusy || pendingOcrConfirm || scanRestarting) return;
         /* v97: luồng bị hệ điều hành cắt (mở app camera chụp ảnh, cuộc gọi đến...)
            thì track về 'ended' và hình đứng yên ở khung cuối — tự mở lại camera,
            không đọc mã trên khung hình chết (tránh nhận trùng mã cũ) */
         const vt = scanStream && scanStream.getVideoTracks ? scanStream.getVideoTracks()[0] : null;
         if (scanStream && (!vt || vt.readyState === 'ended')) { restartScanCamera(); return; }
         const codes = await detector.detect(video);
-        if (codes && codes.length && codes[0].rawValue && scannerState) {
+        if (!scannerState || scanCaptureBusy || pendingOcrConfirm || scanRestarting) return;
+        if (codes && codes.length && codes[0].rawValue) {
           const code = String(codes[0].rawValue);
           const now = Date.now();
           /* Chống nhận lặp cùng 1 mã đang đứng trước camera: bỏ qua nếu trùng mã trước trong 3 giây */
@@ -4653,8 +4734,7 @@ function fieldCellValue(rec, fieldLabel) {
   if (!type) return '';
   const f = type.fields.find((x) => x.label === fieldLabel);
   if (!f) return '';
-  const v = (rec.results && rec.results[f.key]) || '';
-  return esc(f.type === 'chips' ? (v === '' ? 'Âm tính' : v) : (v === '' ? '—' : v));
+  return esc(fieldDisplayValue(rec, f));
 }
 
 function sheetGroupKey(s, rec) {
@@ -5109,6 +5189,8 @@ function deletePresetFromUI() {
 }
 
 function updatePrintPageStyle() {
+  const tst = $('tray-page-style');
+  if (tst) tst.textContent = '';
   const el = $('print-page-style');
   if (!el || !printSettings) return;
   const mm = printSettings.margin === 'narrow' ? 10 : printSettings.margin === 'wide' ? 20 : 15;
@@ -6429,10 +6511,16 @@ function acceptTrayScan(code, opts) {
 
 /* ---------- Danh sách khay + tìm mẫu ---------- */
 
+function clearTrayFindResult() {
+  const box = $('tray-find-result');
+  if (box) { box.classList.add('hidden'); box.innerHTML = ''; }
+}
+
 function renderTrayList() {
   const list = $('tray-list');
   if (!list) return;
   const q = (($('tray-find-input').value || '').trim()).toLowerCase();
+  if (!q) clearTrayFindResult();
   const sorted = trays.slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
   const shown = sorted.filter((t) => !q || t.code.toLowerCase().includes(q) || (t.label || '').toLowerCase().includes(q));
   $('tray-list-empty').classList.toggle('hidden', trays.length > 0);
@@ -6571,6 +6659,7 @@ function placeFromTrayInput() {
         const moved = LabTrayCore.placeSample(trays, tray.code, entry.sampleId, { typeName: entry.typeName, by: currentOperator });
         if (moved.ok) {
           saveTrays();
+          clearTrayFindResult();
           audit('tray-remove', 'Chuyển mẫu ' + entry.sampleId + ' khỏi khay ' + trayDisplayName(from) + ' (' + from.code + '), ô ' + r.atLabel, { testId: entry.sampleId, typeId: '' });
           audit('tray-place', 'Cắm mẫu ' + entry.sampleId + ' vào khay ' + trayDisplayName(tray) + ' (' + tray.code + '), ô ' + LabTrayCore.posLabel(tray, moved.index) + ' (chuyển từ khay ' + from.code + ')', { testId: entry.sampleId, typeId: '' });
           input.value = '';
@@ -6600,6 +6689,7 @@ function removeSelectedTrayCell() {
   const entry = LabTrayCore.removeSample(trays, tray.code, idx);
   if (!entry) { renderTrayDetail(); return; }
   saveTrays();
+  clearTrayFindResult();
   audit('tray-remove', 'Rút mẫu ' + entry.sampleId + ' khỏi khay ' + trayDisplayName(tray) + ' (' + tray.code + '), ô ' + LabTrayCore.posLabel(tray, idx), { testId: entry.sampleId, typeId: '' });
   toast('Đã rút mẫu ' + entry.sampleId + ' khỏi ô ' + LabTrayCore.posLabel(tray, idx));
   traySelected = -1;
@@ -6616,6 +6706,7 @@ function undoTrayPlacement() {
   const entry = LabTrayCore.removeSample(trays, tray.code, idx);
   if (!entry) return;
   saveTrays();
+  clearTrayFindResult();
   audit('tray-remove', 'Hoàn tác: rút mẫu ' + entry.sampleId + ' khỏi khay ' + trayDisplayName(tray) + ' (' + tray.code + '), ô ' + LabTrayCore.posLabel(tray, idx), { testId: entry.sampleId, typeId: '' });
   traySelected = -1;
   trayHighlight = -1;
@@ -6633,6 +6724,7 @@ function disposeCurrentTray() {
   const res = LabTrayCore.disposeTray(trays, tray.code, new Date(), currentOperator);
   if (!res.ok) { toast('Không hủy được mẫu trong khay'); return; }
   saveTrays();
+  clearTrayFindResult();
   audit('tray-dispose', 'Hủy ' + res.count + ' mẫu trong khay ' + trayDisplayName(tray) + ' (' + tray.code + ')', null);
   traySelected = -1;
   trayHighlight = -1;
@@ -6651,6 +6743,7 @@ function deleteCurrentTray() {
   const res = LabTrayCore.deleteTray(trays, code);
   if (!res.ok) { toast('Không xóa được khay'); return; }
   saveTrays();
+  clearTrayFindResult();
   audit('tray-delete', 'Xóa khay ' + name + ' (' + code + ')', null);
   currentTrayCode = '';
   switchView('trays');
@@ -6723,10 +6816,10 @@ function printTrayLabel() {
   const h = trayLabelSize.h;
   const area = $('print-area');
   area.innerHTML = '<div class="tray-label-sheet" style="width:' + w + 'mm;height:' + h + 'mm">'
-    + '<div class="tl-label" style="font-size:' + Math.max(9, Math.round(h * 0.62)) + 'pt">' + esc(trayDisplayName(tray)) + '</div>'
-    + '<canvas class="tl-barcode" id="tray-label-canvas" style="height:' + Math.round(h * 0.4) + 'mm"></canvas>'
-    + '<div class="tl-code" style="font-size:' + Math.max(8, Math.round(h * 0.4)) + 'pt">' + esc(tray.code) + '</div>'
-    + '<div class="tl-meta" style="font-size:' + Math.max(6.5, Math.round(h * 0.26)) + 'pt">' + tray.rows + ' hàng × ' + tray.cols + ' cột · ' + esc(fmtList(tray.createdAt).slice(0, 10)) + '</div></div>';
+    + '<div class="tl-label" style="font-size:' + Math.max(8.5, Math.round(h * 0.50 * 10) / 10) + 'pt">' + esc(trayDisplayName(tray)) + '</div>'
+    + '<canvas class="tl-barcode" id="tray-label-canvas" style="height:' + Math.max(8, Math.round(h * 0.36)) + 'mm"></canvas>'
+    + '<div class="tl-code" style="font-size:' + Math.max(7.5, Math.round(h * 0.34 * 10) / 10) + 'pt">' + esc(tray.code) + '</div>'
+    + '<div class="tl-meta" style="font-size:' + Math.max(6, Math.round(h * 0.22 * 10) / 10) + 'pt">' + tray.rows + ' hàng × ' + tray.cols + ' cột · ' + esc(fmtList(tray.createdAt).slice(0, 10)) + '</div></div>';
   drawTrayBarcode($('tray-label-canvas'), tray.code);
   let st = $('tray-page-style');
   if (!st) {

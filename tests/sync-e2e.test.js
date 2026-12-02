@@ -529,6 +529,48 @@ const typed = (id) => ({ testId: id, typeId: 'cao-tim-nam', results: {}, receive
     assert.strictEqual(fs.readFileSync(path.join(dir, 'state.json'), 'utf8'), 'xx');
   });
 
+  test('v120 fix: đồng bộ mẫu từ chối qua LAN giữa A và B + phục vụ tray-core.js/ocr/* + đóng gói package-server đủ file', async () => {
+    const { execFileSync } = require('node:child_process');
+    const repoRoot = path.join(__dirname, '..');
+    const pkgOut = tmpDir();
+    execFileSync(process.execPath, [path.join(repoRoot, 'tools', 'package-server.js'), '--out', pkgOut], { stdio: 'pipe' });
+    const pkgApp = path.join(pkgOut, 'LabEntry-LAN');
+    assert.ok(fs.existsSync(path.join(pkgApp, 'tray-core.js')), 'gói LAN phải có tray-core.js');
+    assert.ok(fs.existsSync(path.join(pkgApp, 'ocr', 'tesseract.min.js')), 'gói LAN phải có ocr/tesseract.min.js');
+    assert.ok(fs.existsSync(path.join(pkgApp, 'ocr', 'eng.traineddata.b64')), 'gói LAN phải có ocr/eng.traineddata.b64');
+
+    const { srv, url, port } = await startServer();
+    const raw = (p) => new Promise((resolve, reject) => {
+      const r = http.request({ host: '127.0.0.1', port, path: p, method: 'GET' }, (res) => {
+        const chunks = [];
+        res.on('data', (d) => chunks.push(d));
+        res.on('end', () => resolve({ code: res.statusCode, buf: Buffer.concat(chunks), headers: res.headers }));
+      });
+      r.on('error', reject); r.end();
+    });
+    assert.strictEqual((await raw('/tray-core.js')).code, 200);
+    assert.strictEqual((await raw('/ocr/tesseract.min.js')).code, 200);
+    const gz = await raw('/ocr/eng.traineddata.gz');
+    assert.strictEqual(gz.code, 200, 'máy chủ LAN giải mã eng.traineddata.gz khi không có SW');
+    const expectedB64 = Buffer.from(fs.readFileSync(path.join(repoRoot, 'ocr', 'eng.traineddata.b64'), 'utf8').trim(), 'base64');
+    assert.strictEqual(Buffer.compare(gz.buf, expectedB64), 0, 'nội dung eng.traineddata.gz khớp bản base64');
+    assert.strictEqual((await raw('/ocr/../package.json')).code, 404, 'không thoát khỏi thư mục ocr/');
+    assert.strictEqual((await raw('/ocr/..%2Fpackage.json')).code, 404);
+
+    const [A, B] = ['A', 'B'].map((n) => makeClient(n, url));
+    for (const c of [A, B]) await connect(c);
+    const rAdd = A.add('RJ-LAN-1', { typeId: 'cao-tim-nam' });
+    A.store.update(rAdd.record.uid, { rejectReason: 'khong-du-mau', rejectNote: 'Thiếu mẫu', rejectAt: new Date().toISOString() });
+    await waitFor(() => {
+      const bRec = B.find('RJ-LAN-1');
+      return bRec && bRec.rejectReason === 'khong-du-mau' && bRec.rejectNote === 'Thiếu mẫu';
+    }, 'máy B nhận được thông tin từ chối mẫu từ máy A');
+    await settle(srv, [A, B]);
+    assert.strictEqual(A.find('RJ-LAN-1').rejectReason, 'khong-du-mau', 'máy A không bị mất dấu từ chối sau khi reconcile');
+    A.sync.disconnect(); B.sync.disconnect();
+    await srv.close();
+  });
+
   await chain;
   tmpRoots.forEach((d) => { try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { /* bỏ qua */ } });
   console.log('\nTỔNG: ' + passed + ' test đồng bộ đầu-cuối đạt, ' + failures.length + ' lỗi.');

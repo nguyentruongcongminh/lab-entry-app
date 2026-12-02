@@ -23,8 +23,10 @@ const MAX_WAIT_S = 25;
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.wasm': 'application/wasm', '.b64': 'text/plain; charset=utf-8', '.gz': 'application/octet-stream',
 };
 const STATIC_OK = /^[A-Za-z0-9._-]+\.(html|js|css|png|svg|ico|webmanifest)$/;
+const OCR_STATIC_OK = /^ocr\/[A-Za-z0-9._-]+\.(js|wasm|b64)$/;
 const DEFAULT_ORIGINS = ['https://nguyentruongcongminh.github.io', 'capacitor://localhost', 'ionic://localhost'];
 
 function isPrivateAddress(addr) {
@@ -152,10 +154,18 @@ function createLabServer(opts) {
   const appDir = resolveAppDir();
 
   function serveStatic(req, res, pathname) {
-    let name = pathname === '/' ? 'index.html' : pathname.slice(1);
-    if (!STATIC_OK.test(name)) return send(res, 404, 'Không tìm thấy');
-    const file = path.join(appDir, name);
-    if (!file.startsWith(path.resolve(appDir)) || !fs.existsSync(file)) return send(res, 404, 'Không tìm thấy');
+    const name = pathname === '/' ? 'index.html' : pathname.slice(1);
+    if (name.includes('..')) return send(res, 404, 'Không tìm thấy');
+    const appRoot = path.resolve(appDir);
+    if (name === 'ocr/eng.traineddata.gz') {
+      const b64File = path.resolve(appDir, 'ocr', 'eng.traineddata.b64');
+      if (!b64File.startsWith(appRoot + path.sep) || !fs.existsSync(b64File)) return send(res, 404, 'Không tìm thấy');
+      const raw = Buffer.from(fs.readFileSync(b64File, 'utf8').trim(), 'base64');
+      return send(res, 200, raw, { 'Content-Type': MIME['.gz'], 'Cache-Control': 'no-cache' });
+    }
+    if (!STATIC_OK.test(name) && !OCR_STATIC_OK.test(name)) return send(res, 404, 'Không tìm thấy');
+    const file = path.resolve(appDir, name);
+    if (!file.startsWith(appRoot + path.sep) || !fs.existsSync(file)) return send(res, 404, 'Không tìm thấy');
     const ext = path.extname(name).toLowerCase();
     send(res, 200, fs.readFileSync(file), { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
   }
