@@ -655,7 +655,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     assert.ok($('group-pending').classList.contains('hidden'));
   });
 
-  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v121 và precache đúng URL ?v=121 (v24)', () => {
+  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v122 và precache đúng URL ?v=122 (v24)', () => {
     const link = document.querySelector('link[rel="manifest"]');
     assert.ok(link, 'phải có thẻ link manifest');
     assert.strictEqual(link.getAttribute('href'), 'manifest.webmanifest');
@@ -675,8 +675,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     for (const ic of man.icons) assert.ok(fs.existsSync(path.join(root, ic.src)), 'thiếu file icon ' + ic.src);
     assert.ok(fs.existsSync(path.join(root, 'apple-touch-icon.png')), 'thiếu apple-touch-icon.png');
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-    assert.ok(sw.includes("const VERSION = 'v121'"), 'sw.js phải gắn VERSION v121');
-    for (const a of ['styles.css?v=121', 'print.css?v=121', 'config.js?v=121', 'store.js?v=121', 'sync-core.js?v=121', 'tray-core.js?v=121', 'sync.js?v=121', 'mascot.js?v=121', 'app.js?v=121', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
+    assert.ok(sw.includes("const VERSION = 'v122'"), 'sw.js phải gắn VERSION v122');
+    for (const a of ['styles.css?v=122', 'print.css?v=122', 'config.js?v=122', 'store.js?v=122', 'sync-core.js?v=122', 'tray-core.js?v=122', 'sync.js?v=122', 'mascot.js?v=122', 'app.js?v=122', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
       assert.ok(sw.includes(a), 'sw.js phải precache ' + a);
     }
     assert.ok(sw.includes('skipWaiting') && sw.includes('clients.claim'), 'sw.js phải kích hoạt bản mới ngay');
@@ -2201,7 +2201,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     /* Thanh ứng dụng: logo + tên bản; hai trang con bỏ tiêu đề h2 cũ */
     assert.ok($96('app-bar'), 'có thanh ứng dụng ở đầu app');
-    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v121', 'thanh ứng dụng mang tên bản');
+    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v122', 'thanh ứng dụng mang tên bản');
     assert.ok(!d96.querySelector('#view-display .page-title') && !d96.querySelector('#view-export .page-title'), 'bỏ h2 tiêu đề trang ở Giao diện + Lọc');
 
     /* Avatar KTV trực: chữ cái đầu của tên riêng + màu nền theo tên */
@@ -3741,6 +3741,147 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     assert.ok($f('tray-find-result').classList.contains('hidden'), 'hủy mẫu trong khay xong phải xóa banner kết quả tìm cũ');
 
     wF.close();
+  });
+
+  test('v122: chế độ tối sync/khay, lọc nhanh + bộ lọc nâng cao thu gọn, CSV tách cột + breakdown, vị trí khay ở Xem, hạn lưu, chấm trạng thái, thao tác phiên & mẫu chưa cắm khay', async () => {
+    const css = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
+    for (const sel of ['body.dark .sync-conflict', 'body.dark .sync-bar.alert', 'body.dark .tray-cell.filled', 'body.dark .tray-expiry-chip.expired', 'body.dark .breakdown-chip.overdue']) {
+      assert.ok(css.includes(sel), 'styles.css thiếu dark mode selector: ' + sel);
+    }
+
+    const domV = new JSDOM(htmlText, {
+      url: 'file://' + htmlPath,
+      runScripts: 'dangerously',
+      resources: 'usable',
+      pretendToBeVisual: true,
+      beforeParse(w) {
+        shimStorage(w, {
+          'labentry.staff.v1': JSON.stringify([{ name: 'KTV V122', salt: 'sv', pinHash: 'hv' }]),
+          'labentry.operator.v1': 'KTV V122',
+        });
+      },
+    });
+    const wV = domV.window;
+    const dV = wV.document;
+    wV.alert = () => {};
+    wV.confirm = () => true;
+    wV.scrollTo = () => {};
+    wV.HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+    wV.HTMLMediaElement.prototype.pause = function () {};
+    await new Promise((res) => { if (dV.readyState === 'complete') res(); else wV.addEventListener('load', res); });
+    await new Promise((r) => setTimeout(r, 300));
+    const $v = (id) => dV.getElementById(id);
+    const evV = (expr) => wV.eval(expr);
+
+    /* A2: Bộ lọc nâng cao thu gọn mặc định + badge số lọc + chip ngày nhanh + chú thích gọn */
+    evV("switchView('export')");
+    assert.ok($v('filter-adv').classList.contains('hidden'), 'bộ lọc nâng cao thu gọn mặc định');
+    $v('btn-filter-adv').click();
+    assert.ok(!$v('filter-adv').classList.contains('hidden'), 'bấm nút mở bộ lọc nâng cao');
+    assert.strictEqual($v('btn-filter-adv').getAttribute('aria-expanded'), 'true');
+    $v('f-result-text').value = 'dương tính';
+    $v('f-result-text').dispatchEvent(new wV.Event('input', { bubbles: true }));
+    assert.ok(!$v('filter-adv-badge').classList.contains('hidden'), 'hiện số lượng bộ lọc nâng cao đang bật');
+    assert.strictEqual($v('filter-adv-badge').textContent, '1');
+    $v('f-result-text').value = '';
+    $v('f-result-text').dispatchEvent(new wV.Event('input', { bubbles: true }));
+    assert.ok($v('filter-adv-badge').classList.contains('hidden'), 'xóa lọc nâng cao thì ẩn badge');
+    $v('btn-filter-adv').click();
+    assert.ok($v('filter-adv').classList.contains('hidden'), 'bấm lần nữa thu gọn lại');
+    assert.ok(dV.querySelector('#view-export .backup-card details.hint-details'), 'sao lưu có details mở rộng giải thích');
+
+    /* Thêm 2 mẫu hôm nay: 1 đã phát hành, 1 chưa kết quả quá hạn -> B4 breakdown + CSV tách cột */
+    const uRel = evV("(() => { const r = store.add({ testId: 'V122-REL', typeId: 'soi-tuoi-huyet-trang', results: { nam: '(+)', bachCau: '++' } }).record; store.update(r.uid, { releaseAt: new Date().toISOString(), releaser: 'KTV V122' }); return r.uid; })()");
+    const startToday = new Date();
+    startToday.setHours(0, 1, 0, 0);
+    const oldMs = Math.max(startToday.getTime(), Date.now() - 90 * 60000);
+    const oldIso = new Date(oldMs).toISOString();
+    const uOver = evV("(() => { if ((Date.now() - Date.parse('" + oldIso + "')) <= (LAB_CONFIG.overdueMinutes || 60) * 60000) LAB_CONFIG.overdueMinutes = 1; const r = store.add({ testId: 'V122-OV', typeId: 'cao-tim-nam', results: {} }, new Date('" + oldIso + "')).record; return r.uid; })()");
+    assert.ok(uOver);
+
+    dV.querySelector('#export-date-chips [data-range="all"]').click();
+    assert.strictEqual($v('f-from').value, '');
+    assert.strictEqual($v('f-to').value, '');
+    dV.querySelector('#export-date-chips [data-range="today"]').click();
+    assert.strictEqual($v('f-from').value, evV('todayKey()'));
+    assert.ok(!$v('export-breakdown').classList.contains('hidden'), 'hiện thanh breakdown thống kê ca');
+    const bdText = $v('export-breakdown').textContent;
+    assert.ok(bdText.includes('Đã PH:') && bdText.includes('Chưa KQ:') && bdText.includes('Quá hạn (>'), 'breakdown đủ trạng thái + quá hạn: ' + bdText);
+
+    const recsAll = evV('store.getAll()');
+    const csvMerged = wV.buildCsv(recsAll);
+    const mergedHeader = csvMerged.split('\r\n')[0];
+    assert.ok(mergedHeader.includes(';Kết quả;'), 'CSV chế độ gộp giữ nguyên cột Kết quả');
+    evV("printSettings.resultsMode = 'split'");
+    const csvSplit = wV.buildCsv(recsAll);
+    const splitHeader = csvSplit.split('\r\n')[0];
+    assert.ok(splitHeader.includes(';Nấm;') && splitHeader.includes(';Bạch cầu;'), 'CSV chế độ tách xuất từng cột chỉ số: ' + splitHeader);
+    assert.ok(splitHeader.split(';').length > mergedHeader.split(';').length, 'CSV chế độ tách mở rộng thêm nhiều cột thay cho 1 cột gộp');
+
+    /* B3 (hạn lưu khay) + B5 (mẫu hôm nay chưa cắm khay) + A3 (chấm trạng thái) + B2 (vị trí khay ở Xem) */
+    evV("switchView('trays')");
+    $v('btn-tray-new').click();
+    $v('tf-label').value = 'HT-3N';
+    $v('tf-retention').value = '3';
+    $v('btn-trayform-create').click();
+    const trayCode = evV('currentTrayCode');
+    assert.strictEqual(evV('currentTray().retentionDays'), 3, 'lưu được hạn 3 ngày trên khay');
+    assert.ok($v('tray-meta').textContent.includes('lưu 3 ngày'), 'chi tiết khay hiện thời hạn lưu');
+    assert.ok(!$v('tray-unplaced-wrap').classList.contains('hidden'), 'hiện danh sách mẫu hôm nay chưa cắm khay');
+    assert.ok($v('tray-unplaced-title').textContent.includes('(2)'), 'đúng 2 mẫu hôm nay chưa cắm khay');
+
+    /* Cắm mẫu V122-REL bằng 1 chạm từ danh sách mẫu chưa cắm khay */
+    $v('btn-tray-unplaced').click();
+    const pickBtn = dV.querySelector('[data-tray-pick="V122-REL"]');
+    assert.ok(pickBtn, 'có nút 1 chạm cho mẫu V122-REL');
+    pickBtn.click();
+    assert.ok($v('tray-unplaced-title').textContent.includes('(1)'), 'cắm xong giảm còn 1 mẫu chưa cắm');
+    assert.ok(dV.querySelector('#tray-grid .tray-cell.filled .tc-dot.st-released'), 'ô khay có chấm xanh Đã phát hành');
+
+    /* Kiểm tra cảnh báo quá hạn lưu khay (B3): cho mẫu cắm vào cách đây 5 ngày */
+    evV("currentTray().positions[0].at = new Date(Date.now() - 5 * 86400000).toISOString(); saveTrays(); renderTrayDetail();");
+    assert.ok($v('tray-meta').querySelector('.tray-expiry-chip.expired'), 'chi tiết khay cảnh báo quá hạn lưu');
+    evV("switchView('trays')");
+    assert.ok(dV.querySelector('#tray-list .tray-expiry-chip.expired'), 'thẻ khay ở danh sách hiện nhãn quá hạn');
+
+    /* B2: Mở trang Xem bản ghi thấy vị trí khay + nút Mở khay */
+    evV("openSummary('" + uRel + "')");
+    assert.ok(!$v('sum-tray').classList.contains('hidden'), 'trang Xem hiện khối vị trí khay');
+    assert.ok($v('sum-tray').textContent.includes('HT-3N') && $v('sum-tray').textContent.includes('H1-C1'), 'đúng tên khay và ô H1-C1');
+    $v('btn-sum-tray-open').click();
+    assert.ok($v('summary-modal').classList.contains('hidden'), 'bấm Mở khay đóng modal Xem');
+    assert.ok(!$v('view-tray').classList.contains('hidden'), 'mở thẳng đúng khay đang lưu');
+    assert.strictEqual(evV('currentTrayCode'), trayCode);
+
+    /* B5: Thao tác nhanh trong danh sách phiên quét (tiếp nhận: Nhập KQ / Xóa; quét khay: Rút) */
+    evV("openScanner('today')");
+    assert.strictEqual(evV("acceptScanCode('SC-V122-1')"), true);
+    assert.strictEqual(evV("acceptScanCode('SC-V122-2')"), true);
+    $v('scanner-session').click();
+    assert.ok(!$v('session-modal').classList.contains('hidden'));
+    assert.strictEqual(dV.querySelectorAll('#session-list [data-session-edit]').length, 2, 'mỗi mẫu trong phiên có nút Nhập KQ');
+    assert.strictEqual(dV.querySelectorAll('#session-list [data-session-del]').length, 2, 'mẫu chưa KQ có nút Xóa nhanh');
+    /* Xóa nhanh mẫu thứ 2 trong phiên */
+    dV.querySelectorAll('#session-list [data-session-del]')[1].click();
+    assert.ok(!evV("store.getAll().some((r) => r.testId === 'SC-V122-2')"), 'mẫu vừa xóa không còn trong kho');
+    assert.strictEqual(dV.querySelectorAll('#session-list li').length, 1);
+    /* Bấm Nhập KQ ở mẫu đầu -> mở thẳng form nhập mẫu đó */
+    dV.querySelector('#session-list [data-session-edit]').click();
+    assert.ok($v('session-modal').classList.contains('hidden') && $v('scanner-modal').classList.contains('hidden'));
+    assert.ok(!$v('view-form').classList.contains('hidden'));
+    assert.strictEqual($v('input-testid').value, 'SC-V122-1');
+
+    /* Quét cắm khay -> nút Rút trong danh sách phiên */
+    evV("openTray('" + trayCode + "'); openScanner('tray')");
+    assert.strictEqual(evV("acceptScanCode('SC-V122-1')"), true);
+    $v('scanner-session').click();
+    const untrayBtn = dV.querySelector('#session-list [data-session-untray]');
+    assert.ok(untrayBtn, 'phiên quét khay có nút Rút');
+    untrayBtn.click();
+    assert.strictEqual(evV("LabTrayCore.findSample(trays, 'SC-V122-1')"), null, 'bấm Rút thì rút mẫu khỏi khay ngay');
+    evV('closeSessionList(); closeScanner();');
+
+    wV.close();
   });
 
   await chain;

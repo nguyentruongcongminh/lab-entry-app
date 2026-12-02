@@ -63,6 +63,14 @@ const LabTrayCore = (() => {
 
   /* ---------- Tạo + kiểm tra khay ---------- */
 
+  const MAX_RETENTION_DAYS = 365;
+
+  function normalizeRetentionDays(v) {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    return (Number.isInteger(n) && n >= 1 && n <= MAX_RETENTION_DAYS) ? n : null;
+  }
+
   function createTray(input, now, existingCodes) {
     const t = now || new Date();
     const inp = input || {};
@@ -72,8 +80,14 @@ const LabTrayCore = (() => {
     if (!Number.isInteger(rows) || rows < 1 || rows > MAX_DIM) errors.push('Số hàng phải là số nguyên từ 1 đến ' + MAX_DIM);
     if (!Number.isInteger(cols) || cols < 1 || cols > MAX_DIM) errors.push('Số cột phải là số nguyên từ 1 đến ' + MAX_DIM);
     if (!errors.length && rows * cols > MAX_CAPACITY) errors.push('Khay tối đa ' + MAX_CAPACITY + ' vị trí');
+    const hasRetention = inp.retentionDays !== undefined && inp.retentionDays !== null && inp.retentionDays !== '';
+    const retentionDays = hasRetention ? Number(inp.retentionDays) : null;
+    if (hasRetention && (!Number.isInteger(retentionDays) || retentionDays < 1 || retentionDays > MAX_RETENTION_DAYS)) {
+      errors.push('Thời gian lưu mẫu phải là số nguyên từ 1 đến ' + MAX_RETENTION_DAYS + ' ngày');
+    }
     if (errors.length) return { ok: false, errors };
     const label = typeof inp.label === 'string' ? inp.label.trim().slice(0, MAX_LABEL) : '';
+    const iso = t.toISOString();
     return {
       ok: true,
       tray: {
@@ -81,7 +95,9 @@ const LabTrayCore = (() => {
         label,
         rows,
         cols,
-        createdAt: t.toISOString(),
+        retentionDays: hasRetention ? retentionDays : null,
+        createdAt: iso,
+        updatedAt: iso,
         createdBy: typeof inp.createdBy === 'string' ? inp.createdBy : '',
         positions: new Array(rows * cols).fill(null),
         disposed: [],
@@ -127,12 +143,16 @@ const LabTrayCore = (() => {
         }
       });
     }
+    const createdAt = (typeof raw.createdAt === 'string' && !isNaN(Date.parse(raw.createdAt))) ? raw.createdAt : new Date().toISOString();
+    const updatedAt = (typeof raw.updatedAt === 'string' && !isNaN(Date.parse(raw.updatedAt))) ? raw.updatedAt : createdAt;
     return {
       code,
       label: typeof raw.label === 'string' ? raw.label.slice(0, MAX_LABEL) : '',
       rows,
       cols,
-      createdAt: (typeof raw.createdAt === 'string' && !isNaN(Date.parse(raw.createdAt))) ? raw.createdAt : new Date().toISOString(),
+      retentionDays: normalizeRetentionDays(raw.retentionDays),
+      createdAt,
+      updatedAt,
       createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : '',
       positions,
       disposed: disposed.slice(-DISPOSED_CAP),
@@ -265,23 +285,26 @@ const LabTrayCore = (() => {
     const idx = nextEmptyIndex(tray);
     if (idx < 0) return { ok: false, reason: 'full' };
     const m = meta || {};
+    const ts = (now || new Date()).toISOString();
     tray.positions[idx] = {
       sampleId: id,
       typeName: typeof m.typeName === 'string' ? m.typeName : '',
-      at: (now || new Date()).toISOString(),
+      at: ts,
       by: typeof m.by === 'string' ? m.by : '',
     };
+    tray.updatedAt = ts;
     return { ok: true, index: idx };
   }
 
   /* Rút 1 mẫu khỏi ô — trả về entry đã rút hoặc null */
-  function removeSample(trays, code, index) {
+  function removeSample(trays, code, index, now) {
     const tray = getTray(trays, code);
     if (!tray) return null;
     if (!Number.isInteger(index) || index < 0 || index >= tray.positions.length) return null;
     const entry = tray.positions[index];
     if (!entry) return null;
     tray.positions[index] = null;
+    tray.updatedAt = (now || new Date()).toISOString();
     return entry;
   }
 
@@ -293,10 +316,45 @@ const LabTrayCore = (() => {
     if (!tray) return { ok: false, reason: 'no-tray', count: 0 };
     const count = countFilled(tray);
     if (count === 0) return { ok: false, reason: 'empty', count: 0 };
+    const ts = (now || new Date()).toISOString();
     tray.positions = tray.positions.map(() => null);
-    tray.disposed.push({ at: (now || new Date()).toISOString(), by: typeof by === 'string' ? by : '', count });
+    tray.disposed.push({ at: ts, by: typeof by === 'string' ? by : '', count });
     if (tray.disposed.length > DISPOSED_CAP) tray.disposed = tray.disposed.slice(-DISPOSED_CAP);
+    tray.updatedAt = ts;
     return { ok: true, count };
+  }
+
+  /* Tính trạng thái hết hạn lưu mẫu dựa trên mẫu cũ nhất đang nằm trong khay.
+     null nếu khay không đặt thời hạn lưu (retentionDays == null). */
+  function trayExpiryInfo(tray, now) {
+    const days = normalizeRetentionDays(tray && tray.retentionDays);
+    if (!days) return null;
+    const positions = Array.isArray(tray.positions) ? tray.positions : [];
+    const fallbackMs = (tray.createdAt && !isNaN(Date.parse(tray.createdAt))) ? Date.parse(tray.createdAt) : Date.now();
+    let oldestMs = null;
+    let filled = 0;
+    for (let i = 0; i < positions.length; i++) {
+      const p = positions[i];
+      if (!p) continue;
+      filled += 1;
+      const ms = (p.at && !isNaN(Date.parse(p.at))) ? Date.parse(p.at) : fallbackMs;
+      if (oldestMs === null || ms < oldestMs) oldestMs = ms;
+    }
+    if (!filled) {
+      return { status: 'empty', retentionDays: days, oldestAt: null, dueAt: null, msLeft: null, daysLeft: null, overdueDays: 0 };
+    }
+    const dueMs = oldestMs + days * 86400000;
+    const nowMs = (now instanceof Date ? now : new Date(now || Date.now())).getTime();
+    const msLeft = dueMs - nowMs;
+    const oldestAt = new Date(oldestMs).toISOString();
+    const dueAt = new Date(dueMs).toISOString();
+    if (msLeft <= 0) {
+      return { status: 'expired', retentionDays: days, oldestAt, dueAt, msLeft, daysLeft: 0, overdueDays: Math.floor((-msLeft) / 86400000) };
+    }
+    if (msLeft <= 86400000) {
+      return { status: 'soon', retentionDays: days, oldestAt, dueAt, msLeft, daysLeft: 1, overdueDays: 0 };
+    }
+    return { status: 'ok', retentionDays: days, oldestAt, dueAt, msLeft, daysLeft: Math.ceil(msLeft / 86400000), overdueDays: 0 };
   }
 
   /* Xóa hẳn 1 khay rỗng (chỉ khi không còn mẫu nào) */
@@ -353,8 +411,9 @@ const LabTrayCore = (() => {
   }
 
   return {
-    MAX_DIM, MAX_CAPACITY,
+    MAX_DIM, MAX_CAPACITY, MAX_RETENTION_DAYS,
     normalizeId, sameId, isTrayCode, makeTrayCode,
+    normalizeRetentionDays, trayExpiryInfo,
     createTray, sanitizeTray, sanitizeTrays,
     capacity, countFilled, isFull, posOf, posLabel, indexOfPos,
     nextEmptyIndex, lastPlacedIndex,

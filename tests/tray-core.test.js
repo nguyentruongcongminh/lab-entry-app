@@ -208,4 +208,55 @@ test('code39Segments: mã khay mã hóa được, tổng độ rộng đúng cô
   assert.strictEqual(T.isCode39Encodable(''), false);
 });
 
+test('retentionDays + updatedAt + trayExpiryInfo', () => {
+  const t0 = new Date('2026-12-01T00:00:00Z');
+  const bad = T.createTray({ rows: 2, cols: 2, retentionDays: 400 }, t0, []);
+  assert.strictEqual(bad.ok, false);
+  const badZero = T.createTray({ rows: 2, cols: 2, retentionDays: 0 }, t0, []);
+  assert.strictEqual(badZero.ok, false);
+
+  const created = T.createTray({ label: 'Huyết thanh', rows: 2, cols: 2, retentionDays: 3 }, t0, []);
+  assert.strictEqual(created.ok, true);
+  assert.strictEqual(created.tray.retentionDays, 3);
+  assert.strictEqual(created.tray.updatedAt, t0.toISOString());
+  assert.strictEqual(T.trayExpiryInfo(created.tray, t0).status, 'empty');
+
+  const noLimit = T.createTray({ rows: 2, cols: 2 }, t0, []);
+  assert.strictEqual(noLimit.tray.retentionDays, null);
+  assert.strictEqual(T.trayExpiryInfo(noLimit.tray, t0), null);
+
+  /* Cắm mẫu -> updatedAt tăng, còn 3 ngày -> status ok */
+  const tPlace = new Date('2026-12-01T08:00:00Z');
+  T.placeSample([created.tray], created.tray.code, 'S001', {}, tPlace);
+  assert.strictEqual(created.tray.updatedAt, tPlace.toISOString());
+  const okInfo = T.trayExpiryInfo(created.tray, new Date('2026-12-02T08:00:00Z'));
+  assert.strictEqual(okInfo.status, 'ok');
+  assert.strictEqual(okInfo.daysLeft, 2);
+
+  /* Còn <= 24h -> status soon */
+  const soonInfo = T.trayExpiryInfo(created.tray, new Date('2026-12-03T18:00:00Z'));
+  assert.strictEqual(soonInfo.status, 'soon');
+  assert.strictEqual(soonInfo.daysLeft, 1);
+
+  /* Đúng hạn hoặc quá hạn -> status expired */
+  const exp0 = T.trayExpiryInfo(created.tray, new Date('2026-12-04T09:00:00Z'));
+  assert.strictEqual(exp0.status, 'expired');
+  assert.strictEqual(exp0.overdueDays, 0);
+  const exp2 = T.trayExpiryInfo(created.tray, new Date('2026-12-06T10:00:00Z'));
+  assert.strictEqual(exp2.status, 'expired');
+  assert.strictEqual(exp2.overdueDays, 2);
+
+  /* sanitizeTray tương thích dữ liệu cũ thiếu retentionDays/updatedAt */
+  const sanitized = T.sanitizeTray({
+    code: 'KH261201-01',
+    rows: 2,
+    cols: 2,
+    createdAt: '2026-12-01T01:00:00Z',
+    positions: [],
+    disposed: [],
+  });
+  assert.strictEqual(sanitized.retentionDays, null);
+  assert.strictEqual(sanitized.updatedAt, '2026-12-01T01:00:00Z');
+});
+
 console.log('\n' + passed + ' tests tray-core PASS');

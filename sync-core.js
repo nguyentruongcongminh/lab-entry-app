@@ -150,7 +150,7 @@ const LabSyncCore = (() => {
   function newState(serverId) {
     return {
       v: 1, serverId: serverId || ('s' + Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36)),
-      seq: 0, records: {}, types: { rv: 0, seq: 0, list: null }, staff: {}, audit: [],
+      seq: 0, records: {}, types: { rv: 0, seq: 0, list: null }, staff: {}, trays: {}, audit: [],
       ops: {}, opsOrder: [], conflicts: [], conflictSeq: 0,
     };
   }
@@ -392,6 +392,76 @@ const LabSyncCore = (() => {
   }
   const staffPublic = (key, s) => ({ key, entry: s.entry, ts: s.ts, deleted: !!s.deleted, seq: s.seq });
 
+  function sanitizeTrayEntry(raw, now) {
+    if (!isObj(raw)) return null;
+    const code = typeof raw.code === 'string' ? raw.code.trim().toUpperCase().slice(0, 40) : '';
+    if (!code) return null;
+    const rows = Number(raw.rows);
+    const cols = Number(raw.cols);
+    if (!Number.isInteger(rows) || rows < 1 || rows > 20) return null;
+    if (!Number.isInteger(cols) || cols < 1 || cols > 20) return null;
+    if (rows * cols > 400) return null;
+    const cap = rows * cols;
+    const positions = new Array(cap).fill(null);
+    if (Array.isArray(raw.positions)) {
+      for (let i = 0; i < Math.min(cap, raw.positions.length); i++) {
+        const p = raw.positions[i];
+        if (!isObj(p)) continue;
+        const sampleId = typeof p.sampleId === 'string' ? p.sampleId.trim().slice(0, 80) : '';
+        if (!sampleId) continue;
+        positions[i] = {
+          sampleId,
+          typeName: typeof p.typeName === 'string' ? p.typeName.slice(0, 120) : '',
+          at: (typeof p.at === 'string' && !isNaN(Date.parse(p.at))) ? p.at : null,
+          by: typeof p.by === 'string' ? p.by.slice(0, 100) : '',
+        };
+      }
+    }
+    const disposed = [];
+    if (Array.isArray(raw.disposed)) {
+      raw.disposed.forEach((d) => {
+        if (isObj(d) && typeof d.at === 'string' && !isNaN(Date.parse(d.at))) {
+          disposed.push({
+            at: d.at,
+            by: typeof d.by === 'string' ? d.by.slice(0, 100) : '',
+            count: Number.isInteger(d.count) && d.count >= 0 ? d.count : 0,
+          });
+        }
+      });
+    }
+    const createdAt = (typeof raw.createdAt === 'string' && !isNaN(Date.parse(raw.createdAt))) ? raw.createdAt : (now || new Date().toISOString());
+    const updatedAt = (typeof raw.updatedAt === 'string' && !isNaN(Date.parse(raw.updatedAt))) ? raw.updatedAt : createdAt;
+    const ret = (raw.retentionDays === null || raw.retentionDays === undefined || raw.retentionDays === '') ? null : Number(raw.retentionDays);
+    return {
+      code,
+      label: typeof raw.label === 'string' ? raw.label.slice(0, 80) : '',
+      rows,
+      cols,
+      retentionDays: (Number.isInteger(ret) && ret >= 1 && ret <= 365) ? ret : null,
+      createdAt,
+      updatedAt,
+      createdBy: typeof raw.createdBy === 'string' ? raw.createdBy.slice(0, 100) : '',
+      positions,
+      disposed: disposed.slice(-50),
+    };
+  }
+
+  function applyTray(state, op, now) {
+    if (!state.trays || typeof state.trays !== 'object') state.trays = {};
+    const code = typeof op.code === 'string' ? op.code.trim().toUpperCase().slice(0, 40) : '';
+    const entry = op.entry === null ? null : sanitizeTrayEntry(op.entry, now);
+    if (!code || (op.entry !== null && (!entry || entry.code !== code))) return { status: 'rejected', reason: 'invalid' };
+    const ts = Number.isFinite(op.ts) ? op.ts : 0;
+    const cur = state.trays[code];
+    /* ts = 0: khay đã có sẵn trên máy lúc nối mới — không ghi đè khay đã có trên máy chủ */
+    if (cur && (cur.ts > ts || ts === 0)) return { status: 'merged', reason: 'stale', tray: trayPublic(code, cur) };
+    if (cur && cur.ts === ts && JSON.stringify(cur.entry) === JSON.stringify(entry)) return { status: 'merged', tray: trayPublic(code, cur) };
+    state.seq += 1;
+    state.trays[code] = { entry, ts, deleted: entry === null, seq: state.seq };
+    return { status: 'applied', tray: trayPublic(code, state.trays[code]) };
+  }
+  const trayPublic = (key, s) => ({ key, entry: s.entry, ts: s.ts, deleted: !!s.deleted, seq: s.seq });
+
   function validTypes(list) {
     return Array.isArray(list) && list.length > 0 && list.length <= 500 && list.every((t) =>
       isObj(t) && typeof t.id === 'string' && t.id && typeof t.name === 'string' && Array.isArray(t.fields));
@@ -466,6 +536,7 @@ const LabSyncCore = (() => {
     else if (op.kind === 'update') res = applyUpdate(state, op, now);
     else if (op.kind === 'delete') res = applyDelete(state, op, now);
     else if (op.kind === 'staff') res = applyStaff(state, op, now);
+    else if (op.kind === 'tray') res = applyTray(state, op, now);
     else if (op.kind === 'types') res = applyTypes(state, op, now);
     else if (op.kind === 'audit') res = applyAudit(state, op, now);
     else res = { status: 'rejected', reason: 'unknown-kind' };
@@ -489,7 +560,7 @@ const LabSyncCore = (() => {
   function changesSince(state, since) {
     since = Number.isInteger(since) && since >= 0 ? since : 0;
     const out = {
-      serverId: state.serverId, seq: state.seq, records: [], types: null, staff: [], audit: [],
+      serverId: state.serverId, seq: state.seq, records: [], types: null, staff: [], trays: [], audit: [],
       conflicts: state.conflicts.filter((c) => c.status === 'open').map(publicConflict),
     };
     Object.keys(state.records).forEach((uid) => {
@@ -499,6 +570,9 @@ const LabSyncCore = (() => {
     out.records.sort((a, b) => a.seq - b.seq);
     if (state.types.seq > since && state.types.list) out.types = { rv: state.types.rv, list: state.types.list };
     Object.keys(state.staff).forEach((k) => { if (state.staff[k].seq > since) out.staff.push(staffPublic(k, state.staff[k])); });
+    const trayMap = state.trays || {};
+    Object.keys(trayMap).forEach((k) => { if (trayMap[k].seq > since) out.trays.push(trayPublic(k, trayMap[k])); });
+    out.trays.sort((a, b) => a.seq - b.seq);
     state.audit.forEach((e) => { if (e.sseq > since) out.audit.push(e); });
     out.typesRv = state.types.rv;
     return out;
@@ -578,7 +652,7 @@ const LabSyncCore = (() => {
 
   return {
     RECORD_FIELDS, flatten, diffRecords, applySet, contentEqual, isReleased, recKey, isContentPath,
-    sanitizeRecord, sanitizeSet, normalizeStaff, validTypes,
+    sanitizeRecord, sanitizeSet, normalizeStaff, sanitizeTrayEntry, validTypes,
     newState, ensureIndex, publicRecord, applyOp, applyBatch, changesSince, resolveConflict, importRecords,
   };
 })();

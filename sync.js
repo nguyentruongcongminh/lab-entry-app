@@ -44,6 +44,7 @@ const LabSync = (() => {
     const storage = o.storage || memStorage();
     const hooks = Object.assign({
       getTypes: () => [], applyRemoteTypes: () => {}, getStaff: () => [], applyRemoteStaff: () => {},
+      getTrays: () => [], applyRemoteTrays: () => {},
       getAudit: () => [], mergeAudit: () => {}, getOperator: () => '', onDataChanged: () => {}, onStatus: () => {},
       onNotice: () => {}, confirmAdopt: async () => true,
     }, o.hooks || {});
@@ -61,7 +62,7 @@ const LabSync = (() => {
     };
 
     let st = Object.assign({
-      enabled: false, paused: false, url: '', deviceId: 'd' + randId(10), serverId: '', since: 0, typesRv: 0, staffSnap: {}, lastOkAt: null,
+      enabled: false, paused: false, url: '', deviceId: 'd' + randId(10), serverId: '', since: 0, typesRv: 0, staffSnap: {}, traySnap: {}, lastOkAt: null,
     }, loadJson(KEY_STATE, {}));
     let queue = loadJson(KEY_QUEUE, []);
     if (!Array.isArray(queue)) queue = [];
@@ -187,6 +188,26 @@ const LabSync = (() => {
       });
       saveState(); saveQueue(); emit(); scheduleFlush();
     }
+    function notifyTrays(list) {
+      if (!st.enabled) return;
+      if (!st.traySnap || typeof st.traySnap !== 'object') st.traySnap = {};
+      const cur = {};
+      (list || []).forEach((t) => { if (t && t.code) cur[t.code.toUpperCase()] = t; });
+      Object.keys(cur).forEach((key) => {
+        const json = JSON.stringify(cur[key]);
+        if (st.traySnap[key] === json) return;
+        st.traySnap[key] = json;
+        queue = queue.filter((q) => !(q.kind === 'tray' && q.key === key && !q.sent));
+        queue.push({ opId: newOpId(), kind: 'tray', key, code: key, entry: clone(cur[key]), ts: nowMs(), sent: false });
+      });
+      Object.keys(st.traySnap).forEach((key) => {
+        if (cur[key]) return;
+        delete st.traySnap[key];
+        queue = queue.filter((q) => !(q.kind === 'tray' && q.key === key && !q.sent));
+        queue.push({ opId: newOpId(), kind: 'tray', key, code: key, entry: null, ts: nowMs(), sent: false });
+      });
+      saveState(); saveQueue(); emit(); scheduleFlush();
+    }
 
     function notifyAudit(entry) {
       if (!st.enabled || !entry) return;
@@ -235,6 +256,9 @@ const LabSync = (() => {
         } else if (q.kind === 'staff') {
           if (seenKey.has('s:' + q.key)) continue;
           seenKey.add('s:' + q.key);
+        } else if (q.kind === 'tray') {
+          if (seenKey.has('t:' + q.key)) continue;
+          seenKey.add('t:' + q.key);
         }
         picked.push(q);
       }
@@ -247,6 +271,7 @@ const LabSync = (() => {
       if (q.kind === 'delete') return { opId: q.opId, kind: 'delete', uid: q.uid, base: q.base };
       if (q.kind === 'types') return { opId: q.opId, kind: 'types', base: q.base, merge: !!q.merge, list: hooks.getTypes() };
       if (q.kind === 'staff') return { opId: q.opId, kind: 'staff', name: q.name, entry: q.entry, ts: q.ts };
+      if (q.kind === 'tray') return { opId: q.opId, kind: 'tray', code: q.code, entry: q.entry, ts: q.ts };
       if (q.kind === 'audit') return { opId: q.opId, kind: 'audit', entries: q.entries };
       return { opId: q.opId, kind: q.kind };
     }
@@ -350,6 +375,12 @@ const LabSync = (() => {
         items.forEach((s) => { if (s.deleted) delete st.staffSnap[s.key]; else st.staffSnap[s.key] = JSON.stringify(s.entry); });
         if (items.length) { hooks.applyRemoteStaff(items); dirty = true; }
       }
+      if (resp.trays && resp.trays.length) {
+        if (!st.traySnap || typeof st.traySnap !== 'object') st.traySnap = {};
+        const items = resp.trays.filter((t) => !queue.some((q) => q.kind === 'tray' && q.key === t.key && q.ts >= t.ts));
+        items.forEach((t) => { if (t.deleted) delete st.traySnap[t.key]; else st.traySnap[t.key] = JSON.stringify(t.entry); });
+        if (items.length) { hooks.applyRemoteTrays(items); dirty = true; }
+      }
       if (resp.audit && resp.audit.length) hooks.mergeAudit(resp.audit);
       conflicts = resp.conflicts || [];
       st.since = resp.seq;
@@ -369,11 +400,12 @@ const LabSync = (() => {
 
     /* Nạp toàn bộ dữ liệu của máy này lên máy chủ (lần nối đầu tiên / sang máy chủ mới) */
     function adopt(serverId) {
-      try { storage.setItem(KEY_PRESYNC, JSON.stringify({ at: new Date(nowMs()).toISOString(), serverId, records: store.getAll(), staff: hooks.getStaff(), types: hooks.getTypes() })); } catch (e) { /* quá lớn: bỏ qua */ }
+      try { storage.setItem(KEY_PRESYNC, JSON.stringify({ at: new Date(nowMs()).toISOString(), serverId, records: store.getAll(), staff: hooks.getStaff(), types: hooks.getTypes(), trays: hooks.getTrays() })); } catch (e) { /* quá lớn: bỏ qua */ }
       st.serverId = serverId;
       st.since = 0;
       st.typesRv = 0;
       st.staffSnap = {};
+      st.traySnap = {};
       store.clearSyncMeta();
       queue = [];
       store.getAll().forEach((r) => enqueueCreate(r));
@@ -381,6 +413,12 @@ const LabSync = (() => {
       hooks.getStaff().forEach((s) => {
         st.staffSnap[s.name.toLowerCase()] = JSON.stringify(s);
         queue.push({ opId: newOpId(), kind: 'staff', key: s.name.toLowerCase(), name: s.name, entry: clone(s), ts: 0, sent: false });
+      });
+      hooks.getTrays().forEach((t) => {
+        if (!t || !t.code) return;
+        const key = t.code.toUpperCase();
+        st.traySnap[key] = JSON.stringify(t);
+        queue.push({ opId: newOpId(), kind: 'tray', key, code: key, entry: clone(t), ts: 0, sent: false });
       });
       const audit = hooks.getAudit();
       for (let i = 0; i < audit.length; i += 200) queue.push({ opId: newOpId(), kind: 'audit', entries: clone(audit.slice(i, i + 200)), sent: false });
@@ -454,7 +492,7 @@ const LabSync = (() => {
     /* Quên máy chủ: dữ liệu cục bộ giữ nguyên, bỏ hàng đợi (các thay đổi chưa gửi KHÔNG còn được gửi) */
     function forget() {
       stopLoops();
-      st = Object.assign({}, st, { enabled: false, paused: false, url: '', serverId: '', since: 0, typesRv: 0, staffSnap: {}, lastOkAt: null });
+      st = Object.assign({}, st, { enabled: false, paused: false, url: '', serverId: '', since: 0, typesRv: 0, staffSnap: {}, traySnap: {}, lastOkAt: null });
       queue = []; conflicts = [];
       saveState(); saveQueue(); setStatus('off');
     }
@@ -499,7 +537,7 @@ const LabSync = (() => {
     }
 
     return {
-      onStoreChange, setBaseHint, clearBaseHint, notifyTypes, notifyStaff, notifyAudit, init, connect, disconnect, resume, forget, syncNow, resolveConflict, importRecords, discover, probe,
+      onStoreChange, setBaseHint, clearBaseHint, notifyTypes, notifyStaff, notifyTrays, notifyAudit, init, connect, disconnect, resume, forget, syncNow, resolveConflict, importRecords, discover, probe,
       getStatus, getConflicts: () => conflicts.slice(), getQueue: () => queue.slice(), getState: () => clone(st), normalizeUrl,
       kick: () => { if (kick) kick(); scheduleFlush(); }, _flush: flush, _call: call,
     };

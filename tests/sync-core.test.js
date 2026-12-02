@@ -414,5 +414,50 @@ test('v120 fix: từ chối mẫu (rejectReason/rejectNote/rejectAt) đồng b�
   assert.strictEqual(s.conflicts.length, 0);
 });
 
+test('v122: đồng bộ khay lưu mẫu (tạo, cắm/hủy, xóa, chống ghi đè khi nối mới ts=0, tương thích state cũ)', () => {
+  const s = fresh();
+  const tray1 = {
+    code: 'KH261201-01',
+    label: 'Huyết thanh',
+    rows: 2,
+    cols: 2,
+    retentionDays: 3,
+    createdAt: T(0),
+    updatedAt: T(1),
+    createdBy: 'Lan',
+    positions: [{ sampleId: 'S01', typeName: 'Nước tiểu', at: T(1), by: 'Lan' }, null, null, null],
+    disposed: [],
+  };
+  const r1 = Core.applyOp(s, { opId: 'tr-1', kind: 'tray', code: 'KH261201-01', entry: tray1, ts: 1000 }, T(1));
+  assert.strictEqual(r1.status, 'applied');
+  assert.strictEqual(r1.tray.entry.retentionDays, 3);
+
+  /* ts = 0 từ máy khác khi mới nối: không ghi đè khay đã có trên máy chủ */
+  const stale = Object.assign({}, tray1, { label: 'Cũ' });
+  const rStale = Core.applyOp(s, { opId: 'tr-2', kind: 'tray', code: 'KH261201-01', entry: stale, ts: 0 }, T(2));
+  assert.strictEqual(rStale.status, 'merged');
+  assert.strictEqual(rStale.reason, 'stale');
+  assert.strictEqual(s.trays['KH261201-01'].entry.label, 'Huyết thanh');
+
+  /* Khay có ts mới hơn -> cập nhật; xóa (entry: null) -> deleted: true */
+  const updTray = Object.assign({}, tray1, { positions: [null, null, null, null], disposed: [{ at: T(5), by: 'Lan', count: 1 }] });
+  const rUpd = Core.applyOp(s, { opId: 'tr-3', kind: 'tray', code: 'KH261201-01', entry: updTray, ts: 2000 }, T(5));
+  assert.strictEqual(rUpd.status, 'applied');
+  const ch = Core.changesSince(s, 0);
+  assert.strictEqual(ch.trays.length, 1);
+  assert.strictEqual(ch.trays[0].entry.disposed.length, 1);
+
+  const rDel = Core.applyOp(s, { opId: 'tr-4', kind: 'tray', code: 'KH261201-01', entry: null, ts: 3000 }, T(6));
+  assert.strictEqual(rDel.status, 'applied');
+  assert.strictEqual(rDel.tray.deleted, true);
+
+  /* state cũ thiếu state.trays vẫn xử lý an toàn */
+  const legacy = { v: 1, serverId: 's-old', seq: 0, records: {}, types: { rv: 0, seq: 0, list: null }, staff: {}, audit: [], ops: {}, opsOrder: [], conflicts: [], conflictSeq: 0 };
+  assert.deepStrictEqual(Core.changesSince(legacy, 0).trays, []);
+  const rLegacy = Core.applyOp(legacy, { opId: 'tr-5', kind: 'tray', code: 'KH261201-02', entry: Object.assign({}, tray1, { code: 'KH261201-02' }), ts: 0 }, T(7));
+  assert.strictEqual(rLegacy.status, 'applied');
+  assert.strictEqual(Core.changesSince(legacy, 0).trays.length, 1);
+});
+
 console.log('\nTỔNG: ' + passed + ' test lõi đồng bộ đạt, ' + failures.length + ' lỗi.');
 if (failures.length) { console.error('Lỗi: ' + failures.join(' | ')); process.exit(1); }

@@ -241,6 +241,19 @@ const seed = (name) => ({ 'labentry.staff.v1': STAFF, 'labentry.operator.v1': na
     A.close();
   });
 
+  test('v122: khay lưu mẫu + vị trí cắm đồng bộ qua LAN giữa hai trang trình duyệt', async () => {
+    const [A, B] = await Promise.all([openPage(url, seed('Lan')), openPage(url, seed('Mai'))]);
+    await waitFor(() => A.ev("labSync.getState().enabled") && B.ev("labSync.getState().enabled"), 'hai trang tự nối LAN');
+
+    A.ev("switchView('trays'); $('btn-tray-new').click(); $('tf-label').value = 'LAN-KHAY'; $('tf-retention').value = '2'; $('btn-trayform-create').click(); trayPlace('T-LAN-1', {});");
+    await waitFor(() => B.ev("trays.length === 1 && trays[0].positions[0] && trays[0].positions[0].sampleId === 'T-LAN-1'"), 'máy B nhận khay và mẫu vừa cắm từ máy A');
+    assert.strictEqual(B.ev("trays[0].label"), 'LAN-KHAY');
+    assert.strictEqual(B.ev("trays[0].retentionDays"), 2);
+
+    A.close();
+    B.close();
+  });
+
   await chain;
   await (srv.__replacement ? srv.__replacement.close() : Promise.resolve());
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* bỏ qua */ }

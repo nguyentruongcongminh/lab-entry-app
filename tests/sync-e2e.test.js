@@ -44,6 +44,7 @@ function makeClient(name, url, seed, extra) {
   const bridge = { fn: null };
   const store = LabStore.createStore(storage, getTestType, { onChange: (e) => bridge.fn && bridge.fn(e) });
   const staff = (seed && seed.staff) ? seed.staff.slice() : [];
+  const trays = (seed && seed.trays) ? seed.trays.slice() : [];
   const audit = [];
   let types = getTestTypes().slice();
   const fetchWrap = async (u, init) => {
@@ -61,12 +62,16 @@ function makeClient(name, url, seed, extra) {
         const i = staff.findIndex((s) => s.name.toLowerCase() === it.key);
         if (it.deleted) { if (i >= 0) staff.splice(i, 1); } else if (i >= 0) staff[i] = it.entry; else staff.push(it.entry);
       }),
+      getTrays: () => trays, applyRemoteTrays: (items) => items.forEach((it) => {
+        const i = trays.findIndex((t) => t.code.toUpperCase() === it.key);
+        if (it.deleted) { if (i >= 0) trays.splice(i, 1); } else if (i >= 0) trays[i] = it.entry; else trays.push(it.entry);
+      }),
       getAudit: () => audit, mergeAudit: (list) => list.forEach((e) => { if (!audit.some((a) => a.id === e.id)) audit.push(e); }),
       getOperator: () => name, onNotice: (m) => net.notices.push(m), confirmAdopt: async () => net.adoptAnswer,
     },
   });
   bridge.fn = sync.onStoreChange;
-  const c = { name, store, sync, storage, net, staff, audit, url, get types() { return types; } };
+  const c = { name, store, sync, storage, net, staff, trays, audit, url, get types() { return types; } };
   c.add = (testId, extra) => store.add(Object.assign({ testId, typeId: 'sp', results: {}, receiver: name }, extra || {}));
   c.live = () => store.getAll();
   c.find = (testId) => store.getAll().find((r) => r.testId === testId);
@@ -567,6 +572,41 @@ const typed = (id) => ({ testId: id, typeId: 'cao-tim-nam', results: {}, receive
     }, 'máy B nhận được thông tin từ chối mẫu từ máy A');
     await settle(srv, [A, B]);
     assert.strictEqual(A.find('RJ-LAN-1').rejectReason, 'khong-du-mau', 'máy A không bị mất dấu từ chối sau khi reconcile');
+    A.sync.disconnect(); B.sync.disconnect();
+    await srv.close();
+  });
+
+  test('v122: đồng bộ khay lưu mẫu giữa nhiều máy qua LAN (kèm thời hạn lưu và xóa khay)', async () => {
+    const { srv, url } = await startServer();
+    const seedTray = {
+      code: 'KH261201-01',
+      label: 'Khay Seed',
+      rows: 2,
+      cols: 2,
+      retentionDays: 3,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      createdBy: 'A',
+      positions: [null, null, null, null],
+      disposed: [],
+    };
+    const A = makeClient('A', url, { trays: [seedTray] });
+    const B = makeClient('B', url);
+    await connect(A);
+    await connect(B);
+    await waitFor(() => B.trays.length === 1 && B.trays[0].code === 'KH261201-01', 'B nhận được khay sẵn có của A lúc nối');
+    assert.strictEqual(B.trays[0].retentionDays, 3);
+
+    /* A cắm mẫu vào khay -> B nhận được vị trí mẫu */
+    A.trays[0].positions[0] = { sampleId: 'M-001', typeName: 'Nước tiểu', at: new Date().toISOString(), by: 'A' };
+    A.sync.notifyTrays(A.trays);
+    await waitFor(() => B.trays[0] && B.trays[0].positions[0] && B.trays[0].positions[0].sampleId === 'M-001', 'B nhận vị trí mẫu vừa cắm từ A');
+
+    /* B xóa khay (sau khi làm rỗng) -> A cũng xóa theo */
+    B.trays.splice(0, B.trays.length);
+    B.sync.notifyTrays(B.trays);
+    await waitFor(() => A.trays.length === 0, 'A xóa khay sau khi B xóa');
+    await settle(srv, [A, B]);
     A.sync.disconnect(); B.sync.disconnect();
     await srv.close();
   });

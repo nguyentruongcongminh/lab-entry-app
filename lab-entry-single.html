@@ -1356,6 +1356,129 @@ body.kb-open .batch-navbar { padding-top: 6px; padding-bottom: 8px; }
 .tray-label-sheet .tl-code { font-weight: 600; letter-spacing: 1px; text-align: center; }
 .tray-label-sheet .tl-meta { color: #333; text-align: center; }
 
+/* ---------- v122: Lọc nhanh, thống kê ca, khay & chế độ tối đầy đủ ---------- */
+.date-chips { display: flex; flex-wrap: wrap; gap: 7px; padding: 6px 0 8px; border-bottom: 1px solid var(--line); }
+.date-chip { font-size: 13.5px; padding: 6px 12px; border-radius: 999px; }
+.date-chip.active { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; }
+
+.filter-adv-btn {
+  display: inline-flex; align-items: center; gap: 7px; margin-top: 10px;
+  padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.filter-adv-badge {
+  background: var(--blue); color: #fff; font-size: 11.5px; font-weight: 700;
+  padding: 1px 7px; border-radius: 999px; line-height: 1.4;
+}
+.filter-adv-arrow { font-size: 12px; opacity: .75; transition: transform .15s ease; }
+.filter-adv-btn[aria-expanded="true"] .filter-adv-arrow,
+.tray-unplaced-toggle[aria-expanded="true"] .filter-adv-arrow { transform: rotate(180deg); }
+.filter-adv { margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--line); }
+
+.hint-details { margin: 6px 0 12px; }
+.hint-details summary { font-size: 13.5px; color: var(--blue-dark); font-weight: 600; cursor: pointer; user-select: none; }
+.hint-details .backup-note { margin: 6px 0 0; }
+
+.export-breakdown { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 16px 8px; }
+.breakdown-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px;
+  border-radius: 999px; font-size: 12.5px; background: var(--card);
+  border: 1px solid var(--line); color: var(--text);
+}
+.breakdown-chip.ok { border-color: #81c784; color: #1b5e20; background: #e8f5e9; }
+.breakdown-chip.warn { border-color: #ffb74d; color: #8a4b00; background: #fff3e0; }
+.breakdown-chip.muted { color: var(--muted); }
+.breakdown-chip.overdue { border-color: #ef5350; color: #b71c1c; background: #ffebee; font-weight: 700; }
+
+.sum-tray {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  background: #e3f2fd; border-left: 3px solid var(--blue); border-radius: 8px; padding: 8px 10px;
+}
+
+.session-list li { flex-wrap: wrap; align-items: center; }
+.session-item-btns { display: inline-flex; gap: 6px; margin-left: 6px; flex: 0 0 auto; }
+.session-act-btn {
+  border: 1px solid var(--line); background: var(--card); color: var(--blue-dark);
+  border-radius: 6px; padding: 4px 8px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.session-act-btn.danger { color: #c62828; border-color: #ef9a9a; }
+
+.tray-cell { position: relative; }
+.tray-cell .tc-dot {
+  position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%;
+}
+.tray-cell .tc-dot.st-released { background: #2e7d32; }
+.tray-cell .tc-dot.st-pending-release { background: #ef6c00; }
+.tray-cell .tc-dot.st-no-result { background: #7e57c2; }
+.tray-cell .tc-dot.st-rejected { background: #c62828; }
+
+.tray-expiry-chip {
+  flex: 0 0 auto; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 9px;
+}
+.tray-expiry-chip.ok { background: #e8f5e9; color: #1b5e20; }
+.tray-expiry-chip.soon { background: #fff3e0; color: #e65100; }
+.tray-expiry-chip.expired { background: #ffebee; color: #b71c1c; }
+
+.tray-unplaced-wrap { margin: 8px 12px 0; }
+.tray-unplaced-toggle {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 11px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--card); color: var(--text); font-size: 13.5px; font-weight: 600; cursor: pointer;
+}
+.tray-unplaced-list {
+  margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px;
+  padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card);
+  max-height: 180px; overflow-y: auto;
+}
+.tray-unplaced-chip {
+  border: 1px solid var(--blue); background: var(--bg); color: var(--blue-dark);
+  border-radius: 8px; padding: 5px 10px; font-size: 13px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.tray-unplaced-chip span { color: var(--muted); font-size: 12px; }
+
+/* Dark mode đầy đủ cho đồng bộ LAN, khay lưu mẫu và lọc xuất */
+body.dark .filter-row { border-bottom-color: var(--line); }
+body.dark .filter-row input, body.dark .filter-row select { border-color: var(--line); }
+body.dark .chip { background: var(--card); border-color: var(--line); color: var(--text); }
+body.dark .chip.selected, body.dark .date-chip.active { background: var(--blue); border-color: var(--blue); color: #101214; }
+body.dark .filter-adv-badge { background: var(--blue); color: #101214; }
+body.dark .mini-btn { background: var(--card); border-color: var(--blue); color: var(--blue-dark); }
+body.dark .mini-btn.primary { background: var(--blue); color: #101214; }
+body.dark .mini-btn.danger { border-color: #f87171; color: #f87171; }
+body.dark .secondary-btn { background: #2a2f37; color: var(--text); }
+body.dark .breakdown-chip.ok { background: #142a1a; color: #81c784; border-color: #2e5d38; }
+body.dark .breakdown-chip.warn { background: #2b2114; color: #ffb74d; border-color: #6b4810; }
+body.dark .breakdown-chip.overdue { background: #331618; color: #f87171; border-color: #7a2323; }
+body.dark .sum-tray { background: #162838; }
+body.dark .session-act-btn { background: #262b33; color: var(--blue-dark); }
+body.dark .session-act-btn.danger { color: #f87171; border-color: #7f2929; }
+
+body.dark .sync-bar.online { background: #142a1a; color: #81c784; border-bottom-color: #264d30; }
+body.dark .sync-bar.offline { background: #2c2010; color: #ffb74d; border-bottom-color: #8a5600; }
+body.dark .sync-bar.alert { background: #331618; color: #f87171; border-bottom-color: #9e2a2b; }
+body.dark .sync-status-line { background: #182330; color: var(--text); }
+body.dark .sync-connect input { background: var(--bg); color: var(--text); border-color: var(--line); }
+body.dark .sync-hint { background: #2b2114; color: #ffd580; }
+body.dark .sync-conflict { background: var(--card); border-color: #ef5350; }
+body.dark .sync-conflict.info { background: #182330; border-color: #4b5d6b; }
+body.dark .sync-row { background: #14171c; }
+body.dark .sync-lbl { color: var(--blue-dark); }
+body.dark .sync-mine { color: #f87171; }
+body.dark .sync-theirs { color: #81c784; }
+
+body.dark .tray-find-result .tfr-where { color: var(--blue-dark); }
+body.dark .tray-cell.filled { background: rgba(77, 171, 245, .20); border-color: var(--blue); }
+body.dark .tray-cell.selected, body.dark .tray-cell.highlight { outline-color: #ffb74d; }
+body.dark .tray-cell .tc-dot.st-released { background: #66bb6a; }
+body.dark .tray-cell .tc-dot.st-pending-release { background: #ffa726; }
+body.dark .tray-cell .tc-dot.st-no-result { background: #b39ddb; }
+body.dark .tray-cell .tc-dot.st-rejected { background: #ef5350; }
+body.dark .tray-expiry-chip.ok { background: #142a1a; color: #81c784; }
+body.dark .tray-expiry-chip.soon { background: #2b2114; color: #ffb74d; }
+body.dark .tray-expiry-chip.expired { background: #331618; color: #f87171; }
+
+
 </style>
 <style>
 /* print.css — Khi in/xuất PDF: chỉ hiện tờ kết quả do renderSheet() dựng trong #print-area.
@@ -1401,7 +1524,7 @@ body.kb-open .batch-navbar { padding-top: 6px; padding-bottom: 8px; }
 <!-- Thanh ứng dụng (v96): logo + tên bản + avatar KTV trực -->
 <header id="app-bar">
   <img class="app-bar-logo" src="icon-192.png" alt="" width="26" height="26">
-  <span class="app-version">LabEntry v121</span>
+  <span class="app-version">LabEntry v122</span>
   <button type="button" id="op-avatar" class="op-avatar hidden" aria-label="KTV trực hiện tại"></button>
 </header>
 
@@ -1539,6 +1662,13 @@ body.kb-open .batch-navbar { padding-top: 6px; padding-bottom: 8px; }
 
 <section id="view-export" class="view hidden">
   <form id="filter-form" class="filter-form">
+    <div class="date-chips" id="export-date-chips">
+      <button type="button" class="chip date-chip active" data-range="today">Hôm nay</button>
+      <button type="button" class="chip date-chip" data-range="yesterday">Hôm qua</button>
+      <button type="button" class="chip date-chip" data-range="week">7 ngày</button>
+      <button type="button" class="chip date-chip" data-range="month">Tháng này</button>
+      <button type="button" class="chip date-chip" data-range="all">Tất cả</button>
+    </div>
     <label class="filter-row"><span>Từ ngày</span><input id="f-from" type="date"></label>
     <label class="filter-row"><span>Đến ngày</span><input id="f-to" type="date"></label>
     <label class="filter-row"><span>Loại xét nghiệm</span><select id="f-type"><option value="">Tất cả</option></select></label>
@@ -1551,18 +1681,25 @@ body.kb-open .batch-navbar { padding-top: 6px; padding-bottom: 8px; }
       </select>
     </label>
     <label class="filter-row"><span>ID xét nghiệm</span><input id="f-query" type="search" placeholder="Nhập một phần ID..."></label>
-    <label class="filter-row"><span>Kết quả (chứa chữ)</span><input id="f-result-text" type="search" placeholder="Ví dụ: Dương tính, 5.2..."></label>
-    <div class="filter-row"><span>Giờ nhận mẫu</span><span class="time-range"><input id="f-recv-from" type="time"> – <input id="f-recv-to" type="time"></span></div>
-    <div class="filter-row"><span>Giờ có kết quả</span><span class="time-range"><input id="f-result-from" type="time"> – <input id="f-result-to" type="time"></span></div>
-    <div class="filter-row"><span>Giờ phát hành</span><span class="time-range"><input id="f-rel-from" type="time"> – <input id="f-rel-to" type="time"></span></div>
-    <label class="filter-row"><span>Mẫu hẹn lại</span>
-      <select id="f-deferred">
-        <option value="">Tất cả</option>
-        <option value="only">Chỉ mẫu hẹn lại</option>
-        <option value="none">Không tính mẫu hẹn lại</option>
-      </select>
-    </label>
-    <p class="filter-note">Khoảng giờ tính theo giờ trong ngày, áp cho mọi ngày trong khoảng Từ–Đến ngày ở trên. Ca đêm để khoảng qua nửa đêm, ví dụ từ 22:00 đến 06:00.</p>
+    <button type="button" id="btn-filter-adv" class="filter-adv-btn" aria-expanded="false">
+      <span>Bộ lọc nâng cao</span>
+      <span id="filter-adv-badge" class="filter-adv-badge hidden"></span>
+      <span class="filter-adv-arrow">▾</span>
+    </button>
+    <div id="filter-adv" class="filter-adv hidden">
+      <label class="filter-row"><span>Kết quả (chứa chữ)</span><input id="f-result-text" type="search" placeholder="Ví dụ: Dương tính, 5.2..."></label>
+      <div class="filter-row"><span>Giờ nhận mẫu</span><span class="time-range"><input id="f-recv-from" type="time"> – <input id="f-recv-to" type="time"></span></div>
+      <div class="filter-row"><span>Giờ có kết quả</span><span class="time-range"><input id="f-result-from" type="time"> – <input id="f-result-to" type="time"></span></div>
+      <div class="filter-row"><span>Giờ phát hành</span><span class="time-range"><input id="f-rel-from" type="time"> – <input id="f-rel-to" type="time"></span></div>
+      <label class="filter-row"><span>Mẫu hẹn lại</span>
+        <select id="f-deferred">
+          <option value="">Tất cả</option>
+          <option value="only">Chỉ mẫu hẹn lại</option>
+          <option value="none">Không tính mẫu hẹn lại</option>
+        </select>
+      </label>
+      <p class="filter-note">Khoảng giờ tính theo giờ trong ngày, áp cho mọi ngày trong khoảng Từ–Đến ngày. Ca đêm để qua nửa đêm (vd 22:00 đến 06:00).</p>
+    </div>
     <div class="filter-actions">
       <button type="button" id="btn-apply-filter" class="primary-btn">Lọc</button>
       <button type="button" id="btn-print" class="primary-btn outline">Xuất PDF</button>
@@ -1572,13 +1709,18 @@ body.kb-open .batch-navbar { padding-top: 6px; padding-bottom: 8px; }
   </form>
   <div id="export-count" class="export-count"></div>
   <div id="export-stats" class="export-stats"></div>
+  <div id="export-breakdown" class="export-breakdown hidden"></div>
   <ul id="list-export" class="record-list"></ul>
   <div id="empty-export" class="empty-msg hidden">Không có kết quả</div>
 
   <div class="backup-card">
     <h3>Sao lưu &amp; phục hồi dữ liệu</h3>
     <div id="backup-last" class="backup-last"></div>
-    <p class="backup-note">Dữ liệu chỉ lưu trên máy này. Hãy tải file sao lưu (.json) và giữ ở nơi an toàn (ví dụ gửi lên Drive/Zalo của chính mình). Khi mất dữ liệu, đổi máy hoặc cài lại trình duyệt, dùng chính file đó để phục hồi toàn bộ. Phục hồi sẽ thay toàn bộ dữ liệu hiện tại trên máy. Nút <b>Gộp dữ liệu</b> thì chỉ thêm các mẫu máy này chưa có từ file của máy khác (trùng ID + loại sẽ bỏ qua) — dùng khi nhiều máy cùng nhận mẫu rồi dồn về một chỗ. File sao lưu cũng kèm theo danh mục xét nghiệm, bố cục bản in, các mẫu bố cục và danh sách KTV: phục hồi ở máy khác là có đủ trọn gói; gộp thì chỉ thêm những gì máy này chưa có.</p>
+    <p class="backup-note">Dữ liệu chỉ lưu trên máy này — hãy tải file sao lưu (.json) định kỳ để phòng mất dữ liệu hoặc chuyển máy.</p>
+    <details class="hint-details">
+      <summary>Giải thích Phục hồi vs Gộp dữ liệu ▾</summary>
+      <p class="backup-note"><b>Phục hồi</b> thay toàn bộ dữ liệu trên máy (mẫu, danh mục XN, bố cục in, KTV và khay lưu mẫu). <b>Gộp dữ liệu</b> chỉ thêm các mẫu và khay máy này chưa có, giữ nguyên dữ liệu hiện có.</p>
+    </details>
     <div class="backup-actions">
       <button type="button" id="btn-backup-export" class="primary-btn outline">⬇ Tải file sao lưu</button>
       <button type="button" id="btn-backup-import" class="primary-btn outline">⬆ Phục hồi từ file…</button>
@@ -1597,7 +1739,7 @@ body.kb-open .batch-navbar { padding-top: 6px; padding-bottom: 8px; }
     <span class="toolbar-title">Loại xét nghiệm</span>
     <span class="toolbar-spacer"></span>
   </header>
-  <p class="types-note">Danh mục này chỉ lưu trên máy này. Thêm loại mới, sửa tên/trường kết quả, hoặc đặt số phút bấm giờ cho test nhanh — không cần sửa code. Loại đang có bản ghi sẽ không xóa được.</p>
+  <p class="types-note">Thêm loại XN mới, sửa trường kết quả hoặc đặt phút bấm giờ test nhanh. Loại đang có bản ghi không xóa được.</p>
   <ul id="types-list" class="record-list"></ul>
   <div id="empty-types" class="empty-msg hidden">Chưa có loại xét nghiệm nào</div>
   <div class="types-actions">
@@ -2092,7 +2234,7 @@ body.kb-open .batch-navbar { padding-top: 6px; padding-bottom: 8px; }
     </button>
   </header>
 
-  <p class="types-note">Mẫu làm xong cắm vào khay theo thứ tự, bắn ID từng mẫu — cần tìm lại thì tra ID ra ngay khay và ô. Dữ liệu khay lưu trên máy này và đi theo file sao lưu.</p>
+  <p class="types-note">Cắm mẫu theo thứ tự, tra ID ra ngay khay và ô. Dữ liệu khay tự đồng bộ qua mạng LAN (khi đang nối) và đi theo file sao lưu.</p>
 
   <div class="tray-find-row">
     <input id="tray-find-input" type="search" placeholder="Tìm theo ID mẫu, mã khay hoặc nhãn khay...">
@@ -2129,6 +2271,18 @@ body.kb-open .batch-navbar { padding-top: 6px; padding-bottom: 8px; }
       </label>
     </div>
     <p class="pcfg-hint" id="tf-capacity">Khay 4 hàng × 10 cột = 40 vị trí.</p>
+    <label class="tray-field">Thời hạn lưu mẫu (nhắc hủy khay)
+      <select id="tf-retention">
+        <option value="">Không giới hạn</option>
+        <option value="1">1 ngày</option>
+        <option value="2">2 ngày</option>
+        <option value="3">3 ngày</option>
+        <option value="5">5 ngày</option>
+        <option value="7">7 ngày</option>
+        <option value="14">14 ngày</option>
+        <option value="30">30 ngày</option>
+      </select>
+    </label>
     <label class="tray-field">Khổ tem in barcode khay
       <select id="tf-labelsize">
         <option value="50x30">50 × 30 mm</option>
@@ -2137,7 +2291,7 @@ body.kb-open .batch-navbar { padding-top: 6px; padding-bottom: 8px; }
         <option value="70x40">70 × 40 mm</option>
       </select>
     </label>
-    <p class="pcfg-hint">App tự sinh mã khay duy nhất (không bao giờ trùng) và vẽ barcode theo mã đó. Tạo khay xong bấm “In tem” ở màn hình khay để in tem dán lên khay thật — sau này quét mã tem là mở đúng khay.</p>
+    <p class="pcfg-hint">App tự sinh mã khay duy nhất và vẽ barcode theo mã đó. Tạo khay xong bấm “In tem” để in tem dán lên khay.</p>
     <div class="summary-actions">
       <button type="button" id="btn-trayform-create" class="primary-btn">Tạo khay</button>
     </div>
@@ -2165,6 +2319,14 @@ body.kb-open .batch-navbar { padding-top: 6px; padding-bottom: 8px; }
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M4 12h16"/></svg>
       <span>Quét</span>
     </button>
+  </div>
+
+  <div id="tray-unplaced-wrap" class="tray-unplaced-wrap hidden">
+    <button type="button" id="btn-tray-unplaced" class="tray-unplaced-toggle" aria-expanded="false">
+      <span id="tray-unplaced-title">Mẫu hôm nay chưa cắm khay (0)</span>
+      <span class="filter-adv-arrow">▾</span>
+    </button>
+    <div id="tray-unplaced-list" class="tray-unplaced-list hidden"></div>
   </div>
 
   <div class="tray-actions-row">
@@ -2300,6 +2462,7 @@ body.kb-open .batch-navbar { padding-top: 6px; padding-bottom: 8px; }
     </div>
     <div id="sum-fields" class="summary-fields"></div>
     <div id="sum-note" class="summary-note hidden"></div>
+    <div id="sum-tray" class="summary-note sum-tray hidden"></div>
     <div class="summary-meta">
       <div>Nhận mẫu: <b id="sum-created"></b></div>
       <div>Có kết quả: <b id="sum-result"></b></div>
@@ -3323,7 +3486,7 @@ const LabSyncCore = (() => {
   function newState(serverId) {
     return {
       v: 1, serverId: serverId || ('s' + Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36)),
-      seq: 0, records: {}, types: { rv: 0, seq: 0, list: null }, staff: {}, audit: [],
+      seq: 0, records: {}, types: { rv: 0, seq: 0, list: null }, staff: {}, trays: {}, audit: [],
       ops: {}, opsOrder: [], conflicts: [], conflictSeq: 0,
     };
   }
@@ -3565,6 +3728,76 @@ const LabSyncCore = (() => {
   }
   const staffPublic = (key, s) => ({ key, entry: s.entry, ts: s.ts, deleted: !!s.deleted, seq: s.seq });
 
+  function sanitizeTrayEntry(raw, now) {
+    if (!isObj(raw)) return null;
+    const code = typeof raw.code === 'string' ? raw.code.trim().toUpperCase().slice(0, 40) : '';
+    if (!code) return null;
+    const rows = Number(raw.rows);
+    const cols = Number(raw.cols);
+    if (!Number.isInteger(rows) || rows < 1 || rows > 20) return null;
+    if (!Number.isInteger(cols) || cols < 1 || cols > 20) return null;
+    if (rows * cols > 400) return null;
+    const cap = rows * cols;
+    const positions = new Array(cap).fill(null);
+    if (Array.isArray(raw.positions)) {
+      for (let i = 0; i < Math.min(cap, raw.positions.length); i++) {
+        const p = raw.positions[i];
+        if (!isObj(p)) continue;
+        const sampleId = typeof p.sampleId === 'string' ? p.sampleId.trim().slice(0, 80) : '';
+        if (!sampleId) continue;
+        positions[i] = {
+          sampleId,
+          typeName: typeof p.typeName === 'string' ? p.typeName.slice(0, 120) : '',
+          at: (typeof p.at === 'string' && !isNaN(Date.parse(p.at))) ? p.at : null,
+          by: typeof p.by === 'string' ? p.by.slice(0, 100) : '',
+        };
+      }
+    }
+    const disposed = [];
+    if (Array.isArray(raw.disposed)) {
+      raw.disposed.forEach((d) => {
+        if (isObj(d) && typeof d.at === 'string' && !isNaN(Date.parse(d.at))) {
+          disposed.push({
+            at: d.at,
+            by: typeof d.by === 'string' ? d.by.slice(0, 100) : '',
+            count: Number.isInteger(d.count) && d.count >= 0 ? d.count : 0,
+          });
+        }
+      });
+    }
+    const createdAt = (typeof raw.createdAt === 'string' && !isNaN(Date.parse(raw.createdAt))) ? raw.createdAt : (now || new Date().toISOString());
+    const updatedAt = (typeof raw.updatedAt === 'string' && !isNaN(Date.parse(raw.updatedAt))) ? raw.updatedAt : createdAt;
+    const ret = (raw.retentionDays === null || raw.retentionDays === undefined || raw.retentionDays === '') ? null : Number(raw.retentionDays);
+    return {
+      code,
+      label: typeof raw.label === 'string' ? raw.label.slice(0, 80) : '',
+      rows,
+      cols,
+      retentionDays: (Number.isInteger(ret) && ret >= 1 && ret <= 365) ? ret : null,
+      createdAt,
+      updatedAt,
+      createdBy: typeof raw.createdBy === 'string' ? raw.createdBy.slice(0, 100) : '',
+      positions,
+      disposed: disposed.slice(-50),
+    };
+  }
+
+  function applyTray(state, op, now) {
+    if (!state.trays || typeof state.trays !== 'object') state.trays = {};
+    const code = typeof op.code === 'string' ? op.code.trim().toUpperCase().slice(0, 40) : '';
+    const entry = op.entry === null ? null : sanitizeTrayEntry(op.entry, now);
+    if (!code || (op.entry !== null && (!entry || entry.code !== code))) return { status: 'rejected', reason: 'invalid' };
+    const ts = Number.isFinite(op.ts) ? op.ts : 0;
+    const cur = state.trays[code];
+    /* ts = 0: khay đã có sẵn trên máy lúc nối mới — không ghi đè khay đã có trên máy chủ */
+    if (cur && (cur.ts > ts || ts === 0)) return { status: 'merged', reason: 'stale', tray: trayPublic(code, cur) };
+    if (cur && cur.ts === ts && JSON.stringify(cur.entry) === JSON.stringify(entry)) return { status: 'merged', tray: trayPublic(code, cur) };
+    state.seq += 1;
+    state.trays[code] = { entry, ts, deleted: entry === null, seq: state.seq };
+    return { status: 'applied', tray: trayPublic(code, state.trays[code]) };
+  }
+  const trayPublic = (key, s) => ({ key, entry: s.entry, ts: s.ts, deleted: !!s.deleted, seq: s.seq });
+
   function validTypes(list) {
     return Array.isArray(list) && list.length > 0 && list.length <= 500 && list.every((t) =>
       isObj(t) && typeof t.id === 'string' && t.id && typeof t.name === 'string' && Array.isArray(t.fields));
@@ -3639,6 +3872,7 @@ const LabSyncCore = (() => {
     else if (op.kind === 'update') res = applyUpdate(state, op, now);
     else if (op.kind === 'delete') res = applyDelete(state, op, now);
     else if (op.kind === 'staff') res = applyStaff(state, op, now);
+    else if (op.kind === 'tray') res = applyTray(state, op, now);
     else if (op.kind === 'types') res = applyTypes(state, op, now);
     else if (op.kind === 'audit') res = applyAudit(state, op, now);
     else res = { status: 'rejected', reason: 'unknown-kind' };
@@ -3662,7 +3896,7 @@ const LabSyncCore = (() => {
   function changesSince(state, since) {
     since = Number.isInteger(since) && since >= 0 ? since : 0;
     const out = {
-      serverId: state.serverId, seq: state.seq, records: [], types: null, staff: [], audit: [],
+      serverId: state.serverId, seq: state.seq, records: [], types: null, staff: [], trays: [], audit: [],
       conflicts: state.conflicts.filter((c) => c.status === 'open').map(publicConflict),
     };
     Object.keys(state.records).forEach((uid) => {
@@ -3672,6 +3906,9 @@ const LabSyncCore = (() => {
     out.records.sort((a, b) => a.seq - b.seq);
     if (state.types.seq > since && state.types.list) out.types = { rv: state.types.rv, list: state.types.list };
     Object.keys(state.staff).forEach((k) => { if (state.staff[k].seq > since) out.staff.push(staffPublic(k, state.staff[k])); });
+    const trayMap = state.trays || {};
+    Object.keys(trayMap).forEach((k) => { if (trayMap[k].seq > since) out.trays.push(trayPublic(k, trayMap[k])); });
+    out.trays.sort((a, b) => a.seq - b.seq);
     state.audit.forEach((e) => { if (e.sseq > since) out.audit.push(e); });
     out.typesRv = state.types.rv;
     return out;
@@ -3751,7 +3988,7 @@ const LabSyncCore = (() => {
 
   return {
     RECORD_FIELDS, flatten, diffRecords, applySet, contentEqual, isReleased, recKey, isContentPath,
-    sanitizeRecord, sanitizeSet, normalizeStaff, validTypes,
+    sanitizeRecord, sanitizeSet, normalizeStaff, sanitizeTrayEntry, validTypes,
     newState, ensureIndex, publicRecord, applyOp, applyBatch, changesSince, resolveConflict, importRecords,
   };
 })();
@@ -3827,6 +4064,14 @@ const LabTrayCore = (() => {
 
   /* ---------- Tạo + kiểm tra khay ---------- */
 
+  const MAX_RETENTION_DAYS = 365;
+
+  function normalizeRetentionDays(v) {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    return (Number.isInteger(n) && n >= 1 && n <= MAX_RETENTION_DAYS) ? n : null;
+  }
+
   function createTray(input, now, existingCodes) {
     const t = now || new Date();
     const inp = input || {};
@@ -3836,8 +4081,14 @@ const LabTrayCore = (() => {
     if (!Number.isInteger(rows) || rows < 1 || rows > MAX_DIM) errors.push('Số hàng phải là số nguyên từ 1 đến ' + MAX_DIM);
     if (!Number.isInteger(cols) || cols < 1 || cols > MAX_DIM) errors.push('Số cột phải là số nguyên từ 1 đến ' + MAX_DIM);
     if (!errors.length && rows * cols > MAX_CAPACITY) errors.push('Khay tối đa ' + MAX_CAPACITY + ' vị trí');
+    const hasRetention = inp.retentionDays !== undefined && inp.retentionDays !== null && inp.retentionDays !== '';
+    const retentionDays = hasRetention ? Number(inp.retentionDays) : null;
+    if (hasRetention && (!Number.isInteger(retentionDays) || retentionDays < 1 || retentionDays > MAX_RETENTION_DAYS)) {
+      errors.push('Thời gian lưu mẫu phải là số nguyên từ 1 đến ' + MAX_RETENTION_DAYS + ' ngày');
+    }
     if (errors.length) return { ok: false, errors };
     const label = typeof inp.label === 'string' ? inp.label.trim().slice(0, MAX_LABEL) : '';
+    const iso = t.toISOString();
     return {
       ok: true,
       tray: {
@@ -3845,7 +4096,9 @@ const LabTrayCore = (() => {
         label,
         rows,
         cols,
-        createdAt: t.toISOString(),
+        retentionDays: hasRetention ? retentionDays : null,
+        createdAt: iso,
+        updatedAt: iso,
         createdBy: typeof inp.createdBy === 'string' ? inp.createdBy : '',
         positions: new Array(rows * cols).fill(null),
         disposed: [],
@@ -3891,12 +4144,16 @@ const LabTrayCore = (() => {
         }
       });
     }
+    const createdAt = (typeof raw.createdAt === 'string' && !isNaN(Date.parse(raw.createdAt))) ? raw.createdAt : new Date().toISOString();
+    const updatedAt = (typeof raw.updatedAt === 'string' && !isNaN(Date.parse(raw.updatedAt))) ? raw.updatedAt : createdAt;
     return {
       code,
       label: typeof raw.label === 'string' ? raw.label.slice(0, MAX_LABEL) : '',
       rows,
       cols,
-      createdAt: (typeof raw.createdAt === 'string' && !isNaN(Date.parse(raw.createdAt))) ? raw.createdAt : new Date().toISOString(),
+      retentionDays: normalizeRetentionDays(raw.retentionDays),
+      createdAt,
+      updatedAt,
       createdBy: typeof raw.createdBy === 'string' ? raw.createdBy : '',
       positions,
       disposed: disposed.slice(-DISPOSED_CAP),
@@ -4029,23 +4286,26 @@ const LabTrayCore = (() => {
     const idx = nextEmptyIndex(tray);
     if (idx < 0) return { ok: false, reason: 'full' };
     const m = meta || {};
+    const ts = (now || new Date()).toISOString();
     tray.positions[idx] = {
       sampleId: id,
       typeName: typeof m.typeName === 'string' ? m.typeName : '',
-      at: (now || new Date()).toISOString(),
+      at: ts,
       by: typeof m.by === 'string' ? m.by : '',
     };
+    tray.updatedAt = ts;
     return { ok: true, index: idx };
   }
 
   /* Rút 1 mẫu khỏi ô — trả về entry đã rút hoặc null */
-  function removeSample(trays, code, index) {
+  function removeSample(trays, code, index, now) {
     const tray = getTray(trays, code);
     if (!tray) return null;
     if (!Number.isInteger(index) || index < 0 || index >= tray.positions.length) return null;
     const entry = tray.positions[index];
     if (!entry) return null;
     tray.positions[index] = null;
+    tray.updatedAt = (now || new Date()).toISOString();
     return entry;
   }
 
@@ -4057,10 +4317,45 @@ const LabTrayCore = (() => {
     if (!tray) return { ok: false, reason: 'no-tray', count: 0 };
     const count = countFilled(tray);
     if (count === 0) return { ok: false, reason: 'empty', count: 0 };
+    const ts = (now || new Date()).toISOString();
     tray.positions = tray.positions.map(() => null);
-    tray.disposed.push({ at: (now || new Date()).toISOString(), by: typeof by === 'string' ? by : '', count });
+    tray.disposed.push({ at: ts, by: typeof by === 'string' ? by : '', count });
     if (tray.disposed.length > DISPOSED_CAP) tray.disposed = tray.disposed.slice(-DISPOSED_CAP);
+    tray.updatedAt = ts;
     return { ok: true, count };
+  }
+
+  /* Tính trạng thái hết hạn lưu mẫu dựa trên mẫu cũ nhất đang nằm trong khay.
+     null nếu khay không đặt thời hạn lưu (retentionDays == null). */
+  function trayExpiryInfo(tray, now) {
+    const days = normalizeRetentionDays(tray && tray.retentionDays);
+    if (!days) return null;
+    const positions = Array.isArray(tray.positions) ? tray.positions : [];
+    const fallbackMs = (tray.createdAt && !isNaN(Date.parse(tray.createdAt))) ? Date.parse(tray.createdAt) : Date.now();
+    let oldestMs = null;
+    let filled = 0;
+    for (let i = 0; i < positions.length; i++) {
+      const p = positions[i];
+      if (!p) continue;
+      filled += 1;
+      const ms = (p.at && !isNaN(Date.parse(p.at))) ? Date.parse(p.at) : fallbackMs;
+      if (oldestMs === null || ms < oldestMs) oldestMs = ms;
+    }
+    if (!filled) {
+      return { status: 'empty', retentionDays: days, oldestAt: null, dueAt: null, msLeft: null, daysLeft: null, overdueDays: 0 };
+    }
+    const dueMs = oldestMs + days * 86400000;
+    const nowMs = (now instanceof Date ? now : new Date(now || Date.now())).getTime();
+    const msLeft = dueMs - nowMs;
+    const oldestAt = new Date(oldestMs).toISOString();
+    const dueAt = new Date(dueMs).toISOString();
+    if (msLeft <= 0) {
+      return { status: 'expired', retentionDays: days, oldestAt, dueAt, msLeft, daysLeft: 0, overdueDays: Math.floor((-msLeft) / 86400000) };
+    }
+    if (msLeft <= 86400000) {
+      return { status: 'soon', retentionDays: days, oldestAt, dueAt, msLeft, daysLeft: 1, overdueDays: 0 };
+    }
+    return { status: 'ok', retentionDays: days, oldestAt, dueAt, msLeft, daysLeft: Math.ceil(msLeft / 86400000), overdueDays: 0 };
   }
 
   /* Xóa hẳn 1 khay rỗng (chỉ khi không còn mẫu nào) */
@@ -4117,8 +4412,9 @@ const LabTrayCore = (() => {
   }
 
   return {
-    MAX_DIM, MAX_CAPACITY,
+    MAX_DIM, MAX_CAPACITY, MAX_RETENTION_DAYS,
     normalizeId, sameId, isTrayCode, makeTrayCode,
+    normalizeRetentionDays, trayExpiryInfo,
     createTray, sanitizeTray, sanitizeTrays,
     capacity, countFilled, isFull, posOf, posLabel, indexOfPos,
     nextEmptyIndex, lastPlacedIndex,
@@ -4180,6 +4476,7 @@ const LabSync = (() => {
     const storage = o.storage || memStorage();
     const hooks = Object.assign({
       getTypes: () => [], applyRemoteTypes: () => {}, getStaff: () => [], applyRemoteStaff: () => {},
+      getTrays: () => [], applyRemoteTrays: () => {},
       getAudit: () => [], mergeAudit: () => {}, getOperator: () => '', onDataChanged: () => {}, onStatus: () => {},
       onNotice: () => {}, confirmAdopt: async () => true,
     }, o.hooks || {});
@@ -4197,7 +4494,7 @@ const LabSync = (() => {
     };
 
     let st = Object.assign({
-      enabled: false, paused: false, url: '', deviceId: 'd' + randId(10), serverId: '', since: 0, typesRv: 0, staffSnap: {}, lastOkAt: null,
+      enabled: false, paused: false, url: '', deviceId: 'd' + randId(10), serverId: '', since: 0, typesRv: 0, staffSnap: {}, traySnap: {}, lastOkAt: null,
     }, loadJson(KEY_STATE, {}));
     let queue = loadJson(KEY_QUEUE, []);
     if (!Array.isArray(queue)) queue = [];
@@ -4323,6 +4620,26 @@ const LabSync = (() => {
       });
       saveState(); saveQueue(); emit(); scheduleFlush();
     }
+    function notifyTrays(list) {
+      if (!st.enabled) return;
+      if (!st.traySnap || typeof st.traySnap !== 'object') st.traySnap = {};
+      const cur = {};
+      (list || []).forEach((t) => { if (t && t.code) cur[t.code.toUpperCase()] = t; });
+      Object.keys(cur).forEach((key) => {
+        const json = JSON.stringify(cur[key]);
+        if (st.traySnap[key] === json) return;
+        st.traySnap[key] = json;
+        queue = queue.filter((q) => !(q.kind === 'tray' && q.key === key && !q.sent));
+        queue.push({ opId: newOpId(), kind: 'tray', key, code: key, entry: clone(cur[key]), ts: nowMs(), sent: false });
+      });
+      Object.keys(st.traySnap).forEach((key) => {
+        if (cur[key]) return;
+        delete st.traySnap[key];
+        queue = queue.filter((q) => !(q.kind === 'tray' && q.key === key && !q.sent));
+        queue.push({ opId: newOpId(), kind: 'tray', key, code: key, entry: null, ts: nowMs(), sent: false });
+      });
+      saveState(); saveQueue(); emit(); scheduleFlush();
+    }
 
     function notifyAudit(entry) {
       if (!st.enabled || !entry) return;
@@ -4371,6 +4688,9 @@ const LabSync = (() => {
         } else if (q.kind === 'staff') {
           if (seenKey.has('s:' + q.key)) continue;
           seenKey.add('s:' + q.key);
+        } else if (q.kind === 'tray') {
+          if (seenKey.has('t:' + q.key)) continue;
+          seenKey.add('t:' + q.key);
         }
         picked.push(q);
       }
@@ -4383,6 +4703,7 @@ const LabSync = (() => {
       if (q.kind === 'delete') return { opId: q.opId, kind: 'delete', uid: q.uid, base: q.base };
       if (q.kind === 'types') return { opId: q.opId, kind: 'types', base: q.base, merge: !!q.merge, list: hooks.getTypes() };
       if (q.kind === 'staff') return { opId: q.opId, kind: 'staff', name: q.name, entry: q.entry, ts: q.ts };
+      if (q.kind === 'tray') return { opId: q.opId, kind: 'tray', code: q.code, entry: q.entry, ts: q.ts };
       if (q.kind === 'audit') return { opId: q.opId, kind: 'audit', entries: q.entries };
       return { opId: q.opId, kind: q.kind };
     }
@@ -4486,6 +4807,12 @@ const LabSync = (() => {
         items.forEach((s) => { if (s.deleted) delete st.staffSnap[s.key]; else st.staffSnap[s.key] = JSON.stringify(s.entry); });
         if (items.length) { hooks.applyRemoteStaff(items); dirty = true; }
       }
+      if (resp.trays && resp.trays.length) {
+        if (!st.traySnap || typeof st.traySnap !== 'object') st.traySnap = {};
+        const items = resp.trays.filter((t) => !queue.some((q) => q.kind === 'tray' && q.key === t.key && q.ts >= t.ts));
+        items.forEach((t) => { if (t.deleted) delete st.traySnap[t.key]; else st.traySnap[t.key] = JSON.stringify(t.entry); });
+        if (items.length) { hooks.applyRemoteTrays(items); dirty = true; }
+      }
       if (resp.audit && resp.audit.length) hooks.mergeAudit(resp.audit);
       conflicts = resp.conflicts || [];
       st.since = resp.seq;
@@ -4505,11 +4832,12 @@ const LabSync = (() => {
 
     /* Nạp toàn bộ dữ liệu của máy này lên máy chủ (lần nối đầu tiên / sang máy chủ mới) */
     function adopt(serverId) {
-      try { storage.setItem(KEY_PRESYNC, JSON.stringify({ at: new Date(nowMs()).toISOString(), serverId, records: store.getAll(), staff: hooks.getStaff(), types: hooks.getTypes() })); } catch (e) { /* quá lớn: bỏ qua */ }
+      try { storage.setItem(KEY_PRESYNC, JSON.stringify({ at: new Date(nowMs()).toISOString(), serverId, records: store.getAll(), staff: hooks.getStaff(), types: hooks.getTypes(), trays: hooks.getTrays() })); } catch (e) { /* quá lớn: bỏ qua */ }
       st.serverId = serverId;
       st.since = 0;
       st.typesRv = 0;
       st.staffSnap = {};
+      st.traySnap = {};
       store.clearSyncMeta();
       queue = [];
       store.getAll().forEach((r) => enqueueCreate(r));
@@ -4517,6 +4845,12 @@ const LabSync = (() => {
       hooks.getStaff().forEach((s) => {
         st.staffSnap[s.name.toLowerCase()] = JSON.stringify(s);
         queue.push({ opId: newOpId(), kind: 'staff', key: s.name.toLowerCase(), name: s.name, entry: clone(s), ts: 0, sent: false });
+      });
+      hooks.getTrays().forEach((t) => {
+        if (!t || !t.code) return;
+        const key = t.code.toUpperCase();
+        st.traySnap[key] = JSON.stringify(t);
+        queue.push({ opId: newOpId(), kind: 'tray', key, code: key, entry: clone(t), ts: 0, sent: false });
       });
       const audit = hooks.getAudit();
       for (let i = 0; i < audit.length; i += 200) queue.push({ opId: newOpId(), kind: 'audit', entries: clone(audit.slice(i, i + 200)), sent: false });
@@ -4590,7 +4924,7 @@ const LabSync = (() => {
     /* Quên máy chủ: dữ liệu cục bộ giữ nguyên, bỏ hàng đợi (các thay đổi chưa gửi KHÔNG còn được gửi) */
     function forget() {
       stopLoops();
-      st = Object.assign({}, st, { enabled: false, paused: false, url: '', serverId: '', since: 0, typesRv: 0, staffSnap: {}, lastOkAt: null });
+      st = Object.assign({}, st, { enabled: false, paused: false, url: '', serverId: '', since: 0, typesRv: 0, staffSnap: {}, traySnap: {}, lastOkAt: null });
       queue = []; conflicts = [];
       saveState(); saveQueue(); setStatus('off');
     }
@@ -4635,7 +4969,7 @@ const LabSync = (() => {
     }
 
     return {
-      onStoreChange, setBaseHint, clearBaseHint, notifyTypes, notifyStaff, notifyAudit, init, connect, disconnect, resume, forget, syncNow, resolveConflict, importRecords, discover, probe,
+      onStoreChange, setBaseHint, clearBaseHint, notifyTypes, notifyStaff, notifyTrays, notifyAudit, init, connect, disconnect, resume, forget, syncNow, resolveConflict, importRecords, discover, probe,
       getStatus, getConflicts: () => conflicts.slice(), getQueue: () => queue.slice(), getState: () => clone(st), normalizeUrl,
       kick: () => { if (kick) kick(); scheduleFlush(); }, _flush: flush, _call: call,
     };
@@ -4672,6 +5006,7 @@ const store = LabStore.createStore(null, getTestType, { onChange: (e) => { if (s
 let labSync = null; /* bộ đồng bộ LAN (tạo trong initSync) */
 let applyingRemoteStaff = false; /* đang áp KTV từ máy chủ: không gửi ngược lại */
 let applyingRemoteTypes = false; /* đang áp danh mục từ máy chủ: không gửi ngược lại */
+let applyingRemoteTrays = false; /* đang áp khay từ máy chủ: không gửi ngược lại */
 function syncActive() { return !!(labSync && labSync.getState().enabled); }
 
 const $ = (id) => document.getElementById(id);
@@ -4965,6 +5300,23 @@ function openSummary(uid) {
     noteEl.classList.remove('hidden');
   } else {
     noteEl.classList.add('hidden');
+  }
+  const trayHit = typeof LabTrayCore !== 'undefined' ? LabTrayCore.findSample(trays, rec.testId) : null;
+  const trayEl = $('sum-tray');
+  if (trayEl) {
+    if (trayHit) {
+      const pos = LabTrayCore.posLabel(trayHit.tray, trayHit.index);
+      trayEl.innerHTML = '<span>Lưu tại: <b>Khay ' + esc(trayDisplayName(trayHit.tray)) + ' (' + esc(trayHit.tray.code) + '), ô ' + esc(pos) + '</b></span>'
+        + '<button type="button" class="mini-btn" id="btn-sum-tray-open">Mở khay</button>';
+      trayEl.classList.remove('hidden');
+      $('btn-sum-tray-open').addEventListener('click', () => {
+        closeSummary();
+        openTray(trayHit.tray.code, trayHit.index);
+      });
+    } else {
+      trayEl.classList.add('hidden');
+      trayEl.innerHTML = '';
+    }
   }
   $('sum-created').textContent = fmtFull(rec.createdAt);
   /* v78: dòng "Có kết quả" = giờ lưu kết quả (resultAt, F38). Mẫu nhập
@@ -5487,7 +5839,98 @@ function fmtDur(minutes) {
   return Math.floor(m / 60) + ' giờ ' + (m % 60) + ' phút';
 }
 
+function dayKeyOffset(offsetDays) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return LabStore.localDayKey(d);
+}
+function monthStartKey() {
+  const d = new Date();
+  return LabStore.localDayKey(new Date(d.getFullYear(), d.getMonth(), 1));
+}
+function syncExportDateChipState() {
+  const chips = document.querySelectorAll('#export-date-chips .date-chip');
+  if (!chips.length) return;
+  const f = $('f-from').value || '';
+  const t = $('f-to').value || '';
+  const td = todayKey();
+  const yd = dayKeyOffset(-1);
+  const wk = dayKeyOffset(-6);
+  const ms = monthStartKey();
+  let match = '';
+  if (f === td && t === td) match = 'today';
+  else if (f === yd && t === yd) match = 'yesterday';
+  else if (f === wk && t === td) match = 'week';
+  else if (f === ms && t === td) match = 'month';
+  else if (f === '' && t === '') match = 'all';
+  chips.forEach((b) => b.classList.toggle('active', b.dataset.range === match));
+}
+function applyExportDateRange(range) {
+  const td = todayKey();
+  if (range === 'today') { $('f-from').value = td; $('f-to').value = td; }
+  else if (range === 'yesterday') { const y = dayKeyOffset(-1); $('f-from').value = y; $('f-to').value = y; }
+  else if (range === 'week') { $('f-from').value = dayKeyOffset(-6); $('f-to').value = td; }
+  else if (range === 'month') { $('f-from').value = monthStartKey(); $('f-to').value = td; }
+  else if (range === 'all') { $('f-from').value = ''; $('f-to').value = ''; }
+  applyExport();
+}
+function updateAdvFilterBadge() {
+  const badge = $('filter-adv-badge');
+  if (!badge) return;
+  let n = 0;
+  if (($('f-result-text').value || '').trim()) n += 1;
+  if ($('f-recv-from').value || $('f-recv-to').value) n += 1;
+  if ($('f-result-from').value || $('f-result-to').value) n += 1;
+  if ($('f-rel-from').value || $('f-rel-to').value) n += 1;
+  if ($('f-deferred').value) n += 1;
+  badge.textContent = String(n);
+  badge.classList.toggle('hidden', n === 0);
+}
+function renderExportBreakdown(recs) {
+  const el = $('export-breakdown');
+  if (!el) return;
+  if (!recs.length) {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    return;
+  }
+  const overMs = (LAB_CONFIG.overdueMinutes || 60) * 60000;
+  const nowMs = Date.now();
+  let released = 0;
+  let pending = 0;
+  let noResult = 0;
+  let overdue = 0;
+  const byType = new Map();
+  recs.forEach((r) => {
+    const st = store.statusOf(r);
+    if (st === 'released') released += 1;
+    else if (st === 'pending-release') pending += 1;
+    else noResult += 1;
+    if (!isDeferred(r) && !isRejected(r) && (st === 'no-result' || st === 'pending-release')
+        && (nowMs - new Date(r.createdAt).getTime() > overMs)) {
+      overdue += 1;
+    }
+    byType.set(r.typeId, (byType.get(r.typeId) || 0) + 1);
+  });
+  const chips = [
+    '<span class="breakdown-chip ok">Đã PH: <b>' + released + '</b></span>',
+    '<span class="breakdown-chip warn">Chờ PH: <b>' + pending + '</b></span>',
+    '<span class="breakdown-chip muted">Chưa KQ: <b>' + noResult + '</b></span>',
+  ];
+  if (overdue > 0) {
+    chips.push('<span class="breakdown-chip overdue">Quá hạn (&gt;' + (LAB_CONFIG.overdueMinutes || 60) + 'p): <b>' + overdue + '</b></span>');
+  }
+  Array.from(byType.entries()).sort((a, b) => b[1] - a[1]).forEach(([typeId, count]) => {
+    const t = getTestType(typeId);
+    chips.push('<span class="breakdown-chip">' + esc(t ? t.name : typeId) + ': <b>' + count + '</b></span>');
+  });
+  el.innerHTML = chips.join('');
+  el.classList.remove('hidden');
+}
+
 function applyExport() {
+  syncExportDateChipState();
+  updateAdvFilterBadge();
   const c = currentExportCriteria();
   let recs = store.filter(null, c);
   /* v90: lọc theo nội dung kết quả — so với đúng những gì người dùng THẤY:
@@ -5515,6 +5958,7 @@ function applyExport() {
       ? 'Chưa có mẫu nào đã phát hành trong danh sách này nên chưa tính được thời gian trả kết quả.'
       : 'Đã phát hành ' + tat.count + '/' + recs.length + ' mẫu · Thời gian trả kết quả: trung bình ' + fmtDur(tat.avgMinutes) +
         ' · nhanh nhất ' + fmtDur(tat.minMinutes) + ' · lâu nhất ' + fmtDur(tat.maxMinutes));
+  renderExportBreakdown(recs);
   /* Vùng in: dựng theo cấu hình bản in của người dùng (v27) */
   const rangeText = (c.from || c.to) ? '(' + (c.from ? fmtDayInput(c.from) : '...') + ' đến ' + (c.to ? fmtDayInput(c.to) : '...') + ')' : '';
   const tatText = (tat.count > 0)
@@ -5531,26 +5975,42 @@ function applyExport() {
 /* ================= Xuất CSV + thống kê TAT (F10) ================= */
 /* CSV ngăn cách bằng ";" + BOM UTF-8 để mở đúng tiếng Việt trong Excel trên Windows.
    Nội dung xuất = đúng danh sách đang lọc ở tab Lọc & Xuất. */
+function fieldCellRawValue(rec, fieldLabel) {
+  const type = getTestType(rec.typeId);
+  if (!type) return '';
+  const f = type.fields.find((x) => x.label === fieldLabel);
+  if (!f) return '';
+  return fieldDisplayValue(rec, f);
+}
 function buildCsv(recs) {
   const cell = (v) => {
     const s = v === null || v === undefined ? '' : String(v);
     return /[";\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   };
-  const lines = [['STT', 'ID Xét Nghiệm', 'Loại xét nghiệm', 'Kết quả', 'Ghi chú', 'Giờ nhận', 'Giờ phát hành', 'Trạng thái', 'Thời gian trả kết quả (phút)'].join(';')];
-  (recs || []).forEach((rec, i) => {
+  const list = recs || [];
+  const split = !!(printSettings && printSettings.resultsMode === 'split');
+  const splitCols = split ? splitFieldColumns(printSettings, list) : null;
+  const head = split
+    ? ['STT', 'ID Xét Nghiệm', 'Loại xét nghiệm'].concat(splitCols.map((c) => c.fieldLabel), ['Ghi chú', 'Giờ nhận', 'Giờ phát hành', 'Trạng thái', 'Thời gian trả kết quả (phút)'])
+    : ['STT', 'ID Xét Nghiệm', 'Loại xét nghiệm', 'Kết quả', 'Ghi chú', 'Giờ nhận', 'Giờ phát hành', 'Trạng thái', 'Thời gian trả kết quả (phút)'];
+  const lines = [head.map(cell).join(';')];
+  list.forEach((rec, i) => {
     const type = getTestType(rec.typeId);
     const tatMin = rec.releaseAt ? Math.round((new Date(rec.releaseAt) - new Date(rec.createdAt)) / 60000) : '';
-    lines.push([
-      i + 1,
-      rec.testId,
-      type ? type.name : rec.typeId,
-      resultSummaryText(rec),
-      rec.note || '',
-      fmtFull(rec.createdAt),
-      rec.releaseAt ? fmtFull(rec.releaseAt) : '',
-      STATUS_LABELS[store.statusOf(rec)] || '',
-      tatMin,
-    ].map(cell).join(';'));
+    const resultCells = split
+      ? splitCols.map((c) => fieldCellRawValue(rec, c.fieldLabel))
+      : [resultSummaryText(rec)];
+    lines.push(
+      [i + 1, rec.testId, type ? type.name : rec.typeId]
+        .concat(resultCells, [
+          rec.note || '',
+          fmtFull(rec.createdAt),
+          rec.releaseAt ? fmtFull(rec.releaseAt) : '',
+          STATUS_LABELS[store.statusOf(rec)] || '',
+          tatMin,
+        ])
+        .map(cell).join(';')
+    );
   });
   return '\uFEFF' + lines.join('\r\n');
 }
@@ -6933,14 +7393,81 @@ function renderSessionList() {
   const keepScroll = box ? box.scrollTop : 0;
   const items = scannerState && scannerState.items ? scannerState.items : [];
   list.innerHTML = '';
-  for (const it of items) {
+  items.forEach((it, idx) => {
     const li = document.createElement('li');
-    li.innerHTML = '<strong>' + esc(it.code) + '</strong><span class="session-type">' + esc(it.typeName) + '</span><span class="session-time">' + esc(fmtTimeOfDay(it.at)) + '</span>';
+    let btns = '';
+    if (it.uid) {
+      const rec = store.getByUid(it.uid);
+      if (rec) {
+        btns = '<span class="session-item-btns">'
+          + '<button type="button" class="session-act-btn" data-session-edit="' + esc(it.uid) + '">Nhập KQ</button>'
+          + (!store.hasResult(rec) && !rec.releaseAt
+            ? '<button type="button" class="session-act-btn danger" data-session-del="' + esc(it.uid) + '" title="Xóa mẫu vừa nhận" aria-label="Xóa mẫu">✕</button>'
+            : '')
+          + '</span>';
+      }
+    } else if (it.trayCode && Number.isInteger(it.index)) {
+      const t = LabTrayCore.getTray(trays, it.trayCode);
+      if (t && t.positions[it.index] && LabTrayCore.sameId(t.positions[it.index].sampleId, it.code)) {
+        btns = '<span class="session-item-btns">'
+          + '<button type="button" class="session-act-btn danger" data-session-untray="' + idx + '">Rút</button>'
+          + '</span>';
+      }
+    }
+    li.innerHTML = '<strong>' + esc(it.code) + '</strong><span class="session-type">' + esc(it.typeName) + '</span>'
+      + '<span class="session-time">' + esc(fmtTimeOfDay(it.at)) + '</span>' + btns;
     list.appendChild(li);
-  }
+  });
   $('session-empty').classList.toggle('hidden', items.length > 0);
   $('session-count').textContent = items.length ? items.length + ' mẫu' : '';
   if (box) box.scrollTop = keepScroll;
+}
+function handleSessionAction(e) {
+  const editBtn = e.target.closest('[data-session-edit]');
+  if (editBtn) {
+    const uid = editBtn.dataset.sessionEdit;
+    if (!store.getByUid(uid)) { toast('Mẫu không còn tồn tại'); renderSessionList(); return; }
+    closeSessionList();
+    closeScanner();
+    openForm(uid);
+    return;
+  }
+  const delBtn = e.target.closest('[data-session-del]');
+  if (delBtn) {
+    const uid = delBtn.dataset.sessionDel;
+    const rec = store.getByUid(uid);
+    if (!rec) { renderSessionList(); return; }
+    if (store.hasResult(rec) || rec.releaseAt) { toast('Mẫu đã có kết quả — không xóa nhanh được'); return; }
+    store.remove(uid);
+    if (scannerState && Array.isArray(scannerState.items)) {
+      scannerState.items = scannerState.items.filter((x) => x.uid !== uid);
+      scannerState.count = scannerState.items.length;
+    }
+    audit('delete', 'Xóa mẫu vừa nhận trong phiên quét', rec);
+    updateScanCount();
+    refreshCurrent();
+    toast('Đã xóa mẫu ' + rec.testId);
+    return;
+  }
+  const untrayBtn = e.target.closest('[data-session-untray]');
+  if (untrayBtn && scannerState && Array.isArray(scannerState.items)) {
+    const idx = parseInt(untrayBtn.dataset.sessionUntray, 10);
+    const it = scannerState.items[idx];
+    if (!it || !it.trayCode || !Number.isInteger(it.index)) return;
+    const tray = LabTrayCore.getTray(trays, it.trayCode);
+    if (!tray) return;
+    const entry = LabTrayCore.removeSample(trays, tray.code, it.index);
+    if (entry) {
+      saveTrays();
+      clearTrayFindResult();
+      audit('tray-remove', 'Rút mẫu ' + entry.sampleId + ' khỏi khay ' + trayDisplayName(tray) + ' (' + tray.code + '), ô ' + LabTrayCore.posLabel(tray, it.index), { testId: entry.sampleId, typeId: '' });
+      toast('Đã rút mẫu ' + entry.sampleId);
+    }
+    scannerState.items.splice(idx, 1);
+    scannerState.count = scannerState.items.length;
+    updateScanCount();
+    renderTrayDetail();
+  }
 }
 function openSessionList() {
   renderSessionList();
@@ -7117,7 +7644,7 @@ function acceptScanCode(rawCode, opts) {
   /* v116: ghi vào danh sách phiên (màn hình riêng #session-modal) theo
      đúng thứ tự nhận — mẫu mới nối vào CUỐI danh sách */
   if (!scannerState.items) scannerState.items = [];
-  scannerState.items.push({ code, typeName: type ? type.name : typeId, at: res.record.createdAt });
+  scannerState.items.push({ uid: res.record.uid, code, typeName: type ? type.name : typeId, at: res.record.createdAt });
   /* Mẫu mới nhận là việc ở khung Chưa kết quả: nếu đang đứng ở tab Quản lý
      (dù đang xem khung Chờ phát hành) thì tự chuyển khung về Chưa kết quả (v25) */
   if (mainView === 'manage') managePanel = 'noresult';
@@ -10994,6 +11521,24 @@ function initSync() {
         renderOperatorControls();
         if (!$('staff-modal').classList.contains('hidden')) renderStaffList();
       },
+      getTrays: () => trays,
+      applyRemoteTrays: (items) => {
+        applyingRemoteTrays = true;
+        try {
+          items.forEach((it) => {
+            const key = String(it.key || '').toUpperCase();
+            const i = trays.findIndex((x) => x.code.toUpperCase() === key);
+            if (it.deleted) { if (i >= 0) trays.splice(i, 1); return; }
+            const clean = typeof LabTrayCore !== 'undefined' ? LabTrayCore.sanitizeTray(it.entry) : null;
+            if (!clean) return;
+            if (i >= 0) trays[i] = clean; else trays.push(clean);
+          });
+          saveTrays();
+        } finally { applyingRemoteTrays = false; }
+        clearTrayFindResult();
+        if (!$('view-trays').classList.contains('hidden')) renderTrayList();
+        if (!$('view-tray').classList.contains('hidden')) renderTrayDetail();
+      },
       getAudit: () => auditLog,
       mergeAudit: mergeRemoteAudit,
       getOperator: () => currentOperator,
@@ -11035,8 +11580,8 @@ async function trySameOriginConnect() {
    bắn ID mẫu. Khay có hình dạng hàng × cột (mặc định 4×10 = 40, Minh chốt
    2026-11-27), nhãn tự do và mã khay duy nhất in thành barcode Code39 dán
    lên khay. Logic thuần nằm ở tray-core.js (LabTrayCore); ở đây chỉ giữ
-   trạng thái + lưu localStorage từng máy (labentry.trays.v1) + UI. Dữ liệu
-   khay đi theo file sao lưu; CHƯA đồng bộ LAN (Minh chốt 2026-11-27).
+   trạng thái + lưu localStorage từng máy (labentry.trays.v1) + đồng bộ LAN
+   (v122) + UI.
    Mọi thao tác khay đều qua cổng KTV trực (F22) và ghi nhật ký kiểm toán. */
 const TRAYS_KEY = 'labentry.trays.v1';
 const TRAYLABEL_KEY = 'labentry.traylabel.v1';
@@ -11052,6 +11597,7 @@ function loadTrays() {
 }
 function saveTrays() {
   try { localStorage.setItem(TRAYS_KEY, JSON.stringify(trays)); } catch (e) { /* đầy bộ nhớ: bỏ qua */ }
+  if (labSync && !applyingRemoteTrays) labSync.notifyTrays(trays);
 }
 function loadTrayLabelSize() {
   try {
@@ -11164,6 +11710,8 @@ function acceptTrayScan(code, opts) {
   const placed = tray.positions[r.index];
   scannerState.items.push({
     code,
+    trayCode: tray.code,
+    index: r.index,
     typeName: LabTrayCore.posLabel(tray, r.index) + (placed && placed.typeName ? ' · ' + placed.typeName : ''),
     at: new Date().toISOString(),
   });
@@ -11181,6 +11729,18 @@ function clearTrayFindResult() {
   if (box) { box.classList.add('hidden'); box.innerHTML = ''; }
 }
 
+function trayExpiryBadgeHtml(tray) {
+  const info = typeof LabTrayCore !== 'undefined' && LabTrayCore.trayExpiryInfo ? LabTrayCore.trayExpiryInfo(tray) : null;
+  if (!info) return '';
+  if (info.status === 'expired') {
+    const label = info.overdueDays >= 1 ? ('Quá hạn hủy ' + info.overdueDays + ' ngày') : 'Đến hạn hủy mẫu';
+    return '<span class="tray-expiry-chip expired">' + esc(label) + '</span>';
+  }
+  if (info.status === 'soon') return '<span class="tray-expiry-chip soon">Sắp đến hạn (&lt;24h)</span>';
+  if (info.status === 'ok') return '<span class="tray-expiry-chip ok">Còn ' + info.daysLeft + ' ngày</span>';
+  return '<span class="tray-expiry-chip ok">Lưu ' + info.retentionDays + ' ngày</span>';
+}
+
 function renderTrayList() {
   const list = $('tray-list');
   if (!list) return;
@@ -11193,11 +11753,14 @@ function renderTrayList() {
     const filled = LabTrayCore.countFilled(t);
     const cap = LabTrayCore.capacity(t);
     const pct = cap ? Math.round((filled / cap) * 100) : 0;
+    const badge = trayExpiryBadgeHtml(t);
     return '<button type="button" class="tray-card" data-tray-open="' + esc(t.code) + '">'
       + '<span class="tray-card-top"><span class="tray-card-name">' + esc(trayDisplayName(t)) + '</span>'
       + (filled >= cap ? '<span class="tray-full-chip">ĐÃ ĐẦY</span>' : '')
+      + badge
       + '<span class="toolbar-spacer"></span><span class="tray-card-code">' + esc(t.code) + '</span></span>'
-      + '<span class="tray-card-meta">' + t.rows + ' hàng × ' + t.cols + ' cột · ' + filled + '/' + cap + ' mẫu · tạo ' + esc(fmtList(t.createdAt)) + '</span>'
+      + '<span class="tray-card-meta">' + t.rows + ' hàng × ' + t.cols + ' cột · ' + filled + '/' + cap + ' mẫu · tạo ' + esc(fmtList(t.createdAt))
+      + (t.retentionDays ? ' · lưu ' + t.retentionDays + ' ngày' : '') + '</span>'
       + '<span class="tray-card-bar"><span class="' + (filled >= cap ? 'full' : '') + '" style="display:block;height:100%;width:' + pct + '%"></span></span>'
       + '</button>';
   }).join('');
@@ -11240,24 +11803,87 @@ function doTrayFind() {
 
 /* ---------- Màn hình 1 khay ---------- */
 
+function trayRecordStatusMap() {
+  const map = new Map();
+  const rank = { 'no-result': 4, 'pending-release': 3, released: 2, rejected: 1 };
+  const labelOf = { 'no-result': 'Chưa kết quả', 'pending-release': 'Chờ phát hành', released: 'Đã phát hành', rejected: 'Đã từ chối' };
+  store.getAll().forEach((r) => {
+    const k = LabTrayCore.normalizeId(r.testId).toUpperCase();
+    if (!k) return;
+    const st = isRejected(r) ? 'rejected' : store.statusOf(r);
+    const prev = map.get(k);
+    if (!prev || rank[st] > rank[prev.cls]) {
+      map.set(k, { cls: st, label: labelOf[st] || '' });
+    }
+  });
+  return map;
+}
+
+function unplacedTodaySamples() {
+  const td = todayKey();
+  const seen = new Map();
+  store.getAll().forEach((r) => {
+    if (isRejected(r)) return;
+    if (LabStore.localDayKey(new Date(r.createdAt)) !== td) return;
+    const id = LabTrayCore.normalizeId(r.testId);
+    if (!id || LabTrayCore.findSample(trays, id)) return;
+    const key = id.toUpperCase();
+    const t = getTestType(r.typeId);
+    const tName = t ? t.name : r.typeId;
+    if (!seen.has(key)) seen.set(key, { sampleId: id, types: [tName], at: r.createdAt });
+    else seen.get(key).types.push(tName);
+  });
+  return Array.from(seen.values()).sort((a, b) => (a.at < b.at ? -1 : 1));
+}
+
+function renderTrayUnplaced() {
+  const wrap = $('tray-unplaced-wrap');
+  const titleEl = $('tray-unplaced-title');
+  const listEl = $('tray-unplaced-list');
+  const tray = currentTray();
+  if (!wrap || !titleEl || !listEl || !tray) return;
+  const items = unplacedTodaySamples();
+  if (!items.length || LabTrayCore.isFull(tray)) {
+    wrap.classList.add('hidden');
+    listEl.innerHTML = '';
+    return;
+  }
+  wrap.classList.remove('hidden');
+  titleEl.textContent = 'Mẫu hôm nay chưa cắm khay (' + items.length + ')';
+  listEl.innerHTML = items.map((it) => {
+    const typeLabel = it.types.length > 1 ? (it.types[0] + ' +' + (it.types.length - 1)) : it.types[0];
+    return '<button type="button" class="tray-unplaced-chip" data-tray-pick="' + esc(it.sampleId) + '">'
+      + '<b>' + esc(it.sampleId) + '</b><span>' + esc(typeLabel) + '</span></button>';
+  }).join('');
+}
+
 function renderTrayDetail() {
   const tray = currentTray();
   if (!tray) { if (!$('view-trays').classList.contains('hidden')) return; switchView('trays'); return; }
   $('tray-title').textContent = trayDisplayName(tray);
   const filled = LabTrayCore.countFilled(tray);
   const cap = LabTrayCore.capacity(tray);
+  const badge = trayExpiryBadgeHtml(tray);
   $('tray-meta').innerHTML = 'Mã khay <b>' + esc(tray.code) + '</b> · ' + tray.rows + ' hàng × ' + tray.cols + ' cột · tạo '
     + esc(fmtList(tray.createdAt)) + (tray.createdBy ? ' bởi ' + esc(tray.createdBy) : '')
+    + (tray.retentionDays ? ' · lưu ' + tray.retentionDays + ' ngày' : '')
+    + (badge ? ' ' + badge : '')
     + '<br>Quét mã tem dán trên khay (ở tab Lưu mẫu hoặc Quét tìm ở tab Quản lý) để mở nhanh khay này.';
   $('tray-count').textContent = 'Đã cắm ' + filled + '/' + cap + (filled >= cap ? ' — ĐÃ ĐẦY' : '');
   $('btn-tray-undo').disabled = filled === 0;
   $('btn-tray-dispose').disabled = filled === 0;
   $('btn-tray-delete').disabled = filled > 0;
+  renderTrayUnplaced();
+  const stMap = trayRecordStatusMap();
   const grid = $('tray-grid');
   grid.style.gridTemplateColumns = 'repeat(' + tray.cols + ', minmax(52px, 1fr))';
   grid.innerHTML = tray.positions.map((p, i) => {
     const cls = 'tray-cell' + (p ? ' filled' : '') + (i === traySelected ? ' selected' : '') + (i === trayHighlight ? ' highlight' : '');
-    return '<button type="button" class="' + cls + '" data-tray-cell="' + i + '" title="' + esc(p ? p.sampleId : LabTrayCore.posLabel(tray, i)) + '">'
+    const st = p ? stMap.get(LabTrayCore.normalizeId(p.sampleId).toUpperCase()) : null;
+    const tip = p ? (p.sampleId + (st && st.label ? ' · ' + st.label : '')) : LabTrayCore.posLabel(tray, i);
+    const dot = st ? '<span class="tc-dot st-' + st.cls + '"></span>' : '';
+    return '<button type="button" class="' + cls + '" data-tray-cell="' + i + '" title="' + esc(tip) + '">'
+      + dot
       + '<span class="tc-pos">' + esc(LabTrayCore.posLabel(tray, i)) + '</span>'
       + '<span class="tc-id">' + (p ? esc(p.sampleId) : '·') + '</span></button>';
   }).join('');
@@ -11430,17 +12056,20 @@ function createTrayFromForm() {
     trayLabelSize = { w: parts[0], h: parts[1] };
     saveTrayLabelSize();
   }
+  const retVal = $('tf-retention') ? $('tf-retention').value : '';
   const res = LabTrayCore.createTray({
     label: $('tf-label').value,
     rows: parseInt($('tf-rows').value, 10),
     cols: parseInt($('tf-cols').value, 10),
+    retentionDays: retVal ? parseInt(retVal, 10) : null,
     createdBy: currentOperator,
   }, new Date(), trays.map((t) => t.code));
   if (!res.ok) { toast(res.errors.join('. ')); return; }
   trays.push(res.tray);
   saveTrays();
-  audit('tray-create', 'Tạo khay ' + trayDisplayName(res.tray) + ' (' + res.tray.code + '), ' + res.tray.rows + ' hàng × ' + res.tray.cols + ' cột', null);
+  audit('tray-create', 'Tạo khay ' + trayDisplayName(res.tray) + ' (' + res.tray.code + '), ' + res.tray.rows + ' hàng × ' + res.tray.cols + ' cột' + (res.tray.retentionDays ? ', lưu ' + res.tray.retentionDays + ' ngày' : ''), null);
   $('tf-label').value = '';
+  if ($('tf-retention')) $('tf-retention').value = '';
   toast('Đã tạo khay ' + res.tray.code + ' — bấm nút in ở góc phải để in tem barcode dán lên khay');
   openTray(res.tray.code);
 }
@@ -11587,7 +12216,12 @@ function init() {
   });
   $('btn-audit').addEventListener('click', () => switchView('audit'));
   /* F33: tab Lưu mẫu */
-  $('btn-tray-new').addEventListener('click', () => { $('tf-labelsize').value = trayLabelSize.w + 'x' + trayLabelSize.h; updateTrayFormCapacity(); switchView('trayform'); });
+  $('btn-tray-new').addEventListener('click', () => {
+    $('tf-labelsize').value = trayLabelSize.w + 'x' + trayLabelSize.h;
+    if ($('tf-retention')) $('tf-retention').value = '';
+    updateTrayFormCapacity();
+    switchView('trayform');
+  });
   $('btn-trayform-back').addEventListener('click', () => switchView('trays'));
   $('btn-trayform-create').addEventListener('click', createTrayFromForm);
   $('tf-rows').addEventListener('input', updateTrayFormCapacity);
@@ -11608,6 +12242,35 @@ function init() {
   $('btn-tray-undo').addEventListener('click', undoTrayPlacement);
   $('btn-tray-dispose').addEventListener('click', disposeCurrentTray);
   $('btn-tray-delete').addEventListener('click', deleteCurrentTray);
+  if ($('btn-tray-unplaced')) {
+    $('btn-tray-unplaced').addEventListener('click', () => {
+      const list = $('tray-unplaced-list');
+      const open = list.classList.toggle('hidden');
+      $('btn-tray-unplaced').setAttribute('aria-expanded', open ? 'false' : 'true');
+    });
+  }
+  if ($('tray-unplaced-list')) {
+    $('tray-unplaced-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-tray-pick]');
+      if (!btn) return;
+      if (!requireOperator('cắm mẫu')) return;
+      const tray = currentTray();
+      if (!tray) return;
+      const sampleId = btn.dataset.trayPick;
+      const r = trayPlace(sampleId, {});
+      if (r.status === 'placed') {
+        traySelected = r.index;
+        trayHighlight = r.index;
+        renderTrayDetail();
+        toast('Đã cắm ' + sampleId + ' → ô ' + LabTrayCore.posLabel(tray, r.index));
+      } else if (r.status === 'full') {
+        toast('Khay đã đầy — không cắm thêm được');
+      } else if (r.status === 'duplicate') {
+        renderTrayDetail();
+        toast('Mẫu ' + sampleId + ' đã được cắm vào khay ' + r.atCode);
+      }
+    });
+  }
   $('tray-grid').addEventListener('click', (e) => {
     const cell = e.target.closest('[data-tray-cell]');
     if (!cell) return;
@@ -11800,6 +12463,26 @@ function init() {
   $('btn-summary-reject').addEventListener('click', () => { if (summaryUid) openRejectModal(summaryUid); });
   $('summary-modal').addEventListener('click', (e) => { if (e.target === $('summary-modal')) closeSummary(); });
 
+  if ($('export-date-chips')) {
+    $('export-date-chips').addEventListener('click', (e) => {
+      const b = e.target.closest('.date-chip[data-range]');
+      if (b) applyExportDateRange(b.dataset.range);
+    });
+  }
+  if ($('btn-filter-adv') && $('filter-adv')) {
+    $('btn-filter-adv').addEventListener('click', () => {
+      const closed = $('filter-adv').classList.toggle('hidden');
+      $('btn-filter-adv').setAttribute('aria-expanded', closed ? 'false' : 'true');
+    });
+  }
+  ['f-from', 'f-to'].forEach((id) => { if ($(id)) $(id).addEventListener('change', syncExportDateChipState); });
+  ['f-result-text', 'f-recv-from', 'f-recv-to', 'f-result-from', 'f-result-to', 'f-rel-from', 'f-rel-to', 'f-deferred']
+    .forEach((id) => {
+      if ($(id)) {
+        $(id).addEventListener('input', updateAdvFilterBadge);
+        $(id).addEventListener('change', updateAdvFilterBadge);
+      }
+    });
   $('btn-apply-filter').addEventListener('click', applyExport);
   $('btn-print').addEventListener('click', () => { applyExport(); printSheet(); });
   $('btn-export-csv').addEventListener('click', exportCsv);
@@ -11869,6 +12552,7 @@ function init() {
   /* v116: chạm dòng tóm tắt "Đã nhận trong phiên: N" ở panel quét thì mở
      màn hình riêng xem danh sách mã đã nhận trong phiên */
   $('scanner-session').addEventListener('click', openSessionList);
+  $('session-list').addEventListener('click', handleSessionAction);
   $('btn-session-close').addEventListener('click', closeSessionList);
   $('session-modal').addEventListener('click', (e) => { if (e.target === $('session-modal')) closeSessionList(); });
   $('btn-scanner-add').addEventListener('click', () => {
