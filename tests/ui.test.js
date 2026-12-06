@@ -655,7 +655,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     assert.ok($('group-pending').classList.contains('hidden'));
   });
 
-  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v122 và precache đúng URL ?v=122 (v24)', () => {
+  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v123 và precache đúng URL ?v=123 (v24)', () => {
     const link = document.querySelector('link[rel="manifest"]');
     assert.ok(link, 'phải có thẻ link manifest');
     assert.strictEqual(link.getAttribute('href'), 'manifest.webmanifest');
@@ -675,8 +675,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     for (const ic of man.icons) assert.ok(fs.existsSync(path.join(root, ic.src)), 'thiếu file icon ' + ic.src);
     assert.ok(fs.existsSync(path.join(root, 'apple-touch-icon.png')), 'thiếu apple-touch-icon.png');
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-    assert.ok(sw.includes("const VERSION = 'v122'"), 'sw.js phải gắn VERSION v122');
-    for (const a of ['styles.css?v=122', 'print.css?v=122', 'config.js?v=122', 'store.js?v=122', 'sync-core.js?v=122', 'tray-core.js?v=122', 'sync.js?v=122', 'mascot.js?v=122', 'app.js?v=122', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
+    assert.ok(sw.includes("const VERSION = 'v123'"), 'sw.js phải gắn VERSION v123');
+    for (const a of ['styles.css?v=123', 'print.css?v=123', 'config.js?v=123', 'store.js?v=123', 'sync-core.js?v=123', 'tray-core.js?v=123', 'sync.js?v=123', 'mascot.js?v=123', 'app.js?v=123', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
       assert.ok(sw.includes(a), 'sw.js phải precache ' + a);
     }
     assert.ok(sw.includes('skipWaiting') && sw.includes('clients.claim'), 'sw.js phải kích hoạt bản mới ngay');
@@ -1572,14 +1572,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     $3('btn-handover-back').click();
     assert.ok(visible3($3('view-manage')), 'quay lại từ bàn giao phải về tab Quản lý');
 
-    /* --- 5) Tự khóa KTV trực: quá hạn không thao tác thì khóa + ghi log; đang mở hộp thoại thì không khóa --- */
+    /* --- 5) Tự khóa KTV trực: quá hạn không thao tác thì khóa + ghi log; modal Xem tự đóng & khóa; chỉ hộp thoại thao tác (PIN/quét) mới hoãn khóa --- */
     d3.querySelector('[data-view="today"]').click();
     w3.eval('appMeta.autoLockMin = 1; saveMeta(); lastActivityAt = Date.now() - 2 * 60000; timerTick();');
     assert.strictEqual($3('operator-select').value, '', 'quá 1 phút không thao tác (ngưỡng đặt 1 phút) thì KTV trực phải bị tự khóa');
     assert.ok(audit3().some((e) => e.action === 'operator' && e.detail.includes('Tự khóa người trực')), 'tự khóa phải ghi nhật ký operator');
     w3.eval("setOperator('KTV V43'); openSummary(store.getAll().find((r) => r.testId === 'V43-KHAN').uid); lastActivityAt = Date.now() - 2 * 60000; timerTick();");
-    assert.strictEqual($3('operator-select').value, 'KTV V43', 'đang mở hộp thoại Xem thì không được tự khóa giữa chừng');
-    w3.eval('closeSummary(); appMeta.autoLockMin = 10; saveMeta(); lastActivityAt = Date.now();');
+    assert.strictEqual($3('operator-select').value, '', 'đang mở hộp thoại Xem quá giờ tự khóa vẫn phải đóng Xem và tự khóa (v123)');
+    assert.ok($3('summary-modal').classList.contains('hidden'), 'hộp thoại Xem phải tự đóng khi tự khóa');
+    w3.eval("setOperator('KTV V43'); d_pin = document.getElementById('pin-modal'); d_pin.classList.remove('hidden'); lastActivityAt = Date.now() - 2 * 60000; timerTick();");
+    assert.strictEqual($3('operator-select').value, 'KTV V43', 'đang mở hộp thoại nhập PIN thì không được tự khóa giữa chừng');
+    w3.eval("document.getElementById('pin-modal').classList.add('hidden'); appMeta.autoLockMin = 10; saveMeta(); lastActivityAt = Date.now();");
 
     /* --- 5b) v82: mốc thao tác được LƯU xuống máy + khóa ngay khi mở lại app nếu mốc đã quá hạn --- */
     const persistedAct = w3.eval('lastActPersistedAt = 0; noteActivity(); JSON.parse(localStorage.getItem("labentry.meta.v1")).lastActAt');
@@ -2201,7 +2204,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     /* Thanh ứng dụng: logo + tên bản; hai trang con bỏ tiêu đề h2 cũ */
     assert.ok($96('app-bar'), 'có thanh ứng dụng ở đầu app');
-    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v122', 'thanh ứng dụng mang tên bản');
+    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v123', 'thanh ứng dụng mang tên bản');
     assert.ok(!d96.querySelector('#view-display .page-title') && !d96.querySelector('#view-export .page-title'), 'bỏ h2 tiêu đề trang ở Giao diện + Lọc');
 
     /* Avatar KTV trực: chữ cái đầu của tên riêng + màu nền theo tên */
@@ -3882,6 +3885,226 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     evV('closeSessionList(); closeScanner();');
 
     wV.close();
+  });
+
+  test('v123: tạo KTV trên màn hình khóa (Mức an toàn), khóa nhanh, bảo vệ chữ ký, Quản trị PIN & giới hạn sai PIN, TTS tới giờ/quá hạn, lọc từ chối, CSV, sao lưu máy chủ, phát hành hàng loạt & khay linh hoạt', async () => {
+    /* 1) Màn hình khóa trắng (0 KTV): tạo KTV đầu tiên trực tiếp + tự đăng nhập + nút Kết nối LAN */
+    const domLock = new JSDOM(htmlText, {
+      url: 'file://' + htmlPath, runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
+      beforeParse(w) { shimStorage(w, {}); },
+    });
+    const wL = domLock.window;
+    const dL = wL.document;
+    wL.alert = () => {}; wL.confirm = () => true; wL.scrollTo = () => {};
+    await new Promise((res) => { if (dL.readyState === 'complete') res(); else wL.addEventListener('load', res); });
+    await sleep(300);
+    const $l = (id) => dL.getElementById(id);
+
+    assert.ok(!$l('lock-overlay').classList.contains('hidden'), 'máy trắng phải hiện màn hình khóa');
+    assert.ok($l('lock-operator-select').classList.contains('hidden') && $l('lock-operator-label').classList.contains('hidden'), '0 KTV thì ẩn cả nhãn và ô chọn KTV');
+    assert.ok(!$l('lock-sync-btn').classList.contains('hidden'), 'có nút Kết nối máy chủ LAN trên màn hình khóa');
+    $l('lock-sync-btn').click();
+    assert.ok(!$l('sync-modal').classList.contains('hidden'), 'bấm Kết nối LAN trên màn hình khóa mở được hộp thoại đồng bộ');
+    $l('btn-sync-close').click();
+
+    $l('lock-create-btn').click();
+    assert.ok(!$l('lock-create-box').classList.contains('hidden'), 'mở form tạo KTV ngay trên màn hình khóa');
+    assert.ok($l('lock-approver-box').classList.contains('hidden'), '0 KTV thì không đòi xác thực người duyệt');
+    $l('lock-new-name').value = '  Nguyễn   Văn   An  ';
+    $l('lock-new-pin').value = '111111';
+    $l('lock-new-pin2').value = '111111';
+    $l('btn-lock-create-ok').click();
+    await sleep(80);
+    assert.strictEqual(wL.eval('currentOperator'), 'Nguyễn Văn An', 'tạo KTV đầu tiên tự chuẩn hóa tên và đăng nhập luôn');
+    assert.ok($l('lock-overlay').classList.contains('hidden'), 'đăng nhập xong tự mở màn hình khóa');
+
+    /* 2) Nút khóa nhanh trên #app-bar -> khóa ngay -> tạo KTV thứ 2 trên màn hình khóa theo Mức an toàn */
+    assert.ok(!$l('btn-quick-lock').classList.contains('hidden'), 'đã đăng nhập phải hiện nút khóa nhanh');
+    $l('btn-quick-lock').click();
+    assert.strictEqual(wL.eval('currentOperator'), '', 'bấm khóa nhanh đăng xuất ngay');
+    assert.ok(!$l('lock-overlay').classList.contains('hidden'), 'màn hình khóa hiện lại');
+
+    $l('lock-create-btn').click();
+    assert.ok(!$l('lock-approver-box').classList.contains('hidden'), 'đã có >=1 KTV thì phải hiện khối xác thực Mức an toàn');
+    $l('lock-new-name').value = 'Trần Thị Bình';
+    $l('lock-new-pin').value = '222222';
+    $l('lock-new-pin2').value = '222222';
+    $l('lock-approver-pin').value = '999999';
+    $l('btn-lock-create-ok').click();
+    await sleep(60);
+    assert.ok(!$l('lock-create-error').classList.contains('hidden'), 'sai PIN xác nhận phải báo lỗi và chặn tạo');
+    assert.strictEqual(wL.eval('staffList.length'), 1, 'chưa thêm KTV khi sai PIN xác nhận');
+
+    $l('lock-approver-pin').value = '111111';
+    $l('btn-lock-create-ok').click();
+    await sleep(80);
+    assert.strictEqual(wL.eval('staffList.length'), 2, 'đúng PIN xác nhận tạo được KTV mới');
+    assert.strictEqual(wL.eval('currentOperator'), 'Trần Thị Bình', 'tạo xong tự đăng nhập thành KTV mới');
+
+    /* 3) Bảo vệ chữ ký: Bình không sửa/xóa được chữ ký của An khi không có PIN của An */
+    const SIG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    wL.eval("staffList[0].sig = '" + SIG + "'; persistStaff();");
+    wL.eval("openSigDialog('Nguyễn Văn An')");
+    await sleep(40);
+    assert.ok(!$l('pin-modal').classList.contains('hidden'), 'sửa chữ ký KTV khác phải đòi PIN người đó');
+    $l('pin-input').value = '000000';
+    $l('btn-pin-ok').click();
+    await sleep(40);
+    assert.ok($l('sig-modal').classList.contains('hidden'), 'sai PIN thì không mở được hộp chữ ký người khác');
+    $l('btn-pin-cancel').click();
+    wL.eval("sigTarget = 'Nguyễn Văn An'; sigAuthorized = ''; sigDrawn = true; saveSigFromDialog();");
+    assert.strictEqual(wL.eval("staffList[0].sig"), SIG, 'chặn ghi chữ ký nếu chưa xác thực');
+
+    /* Bình mở chữ ký của chính mình -> mở thẳng không đòi PIN */
+    await wL.eval("openSigDialog('Trần Thị Bình')");
+    assert.ok(!$l('sig-modal').classList.contains('hidden'), 'mở chữ ký của chính mình được phép ngay');
+    $l('btn-sig-cancel').click();
+
+    /* 4) Quản trị PIN: đặt mã Quản trị -> đặt lại PIN cho An (quên PIN) -> QT xóa KTV không trực + giới hạn sai PIN */
+    wL.eval('openStaffDialog()');
+    $l('btn-admin-pin').click();
+    await sleep(40);
+    $l('pin-input').value = 'admin6';
+    $l('pin-input2').value = 'admin6';
+    $l('btn-pin-ok').click();
+    await sleep(60);
+    assert.ok(wL.eval('!!(adminPin && adminPin.pinHash)'), 'đã lưu mã Quản trị phòng');
+    assert.ok($l('admin-pin-status').textContent.includes('Đã đặt mã Quản trị phòng'));
+
+    /* Đặt lại PIN cho An bằng mã Quản trị */
+    dL.querySelector('[data-staff-reset="Nguyễn Văn An"]').click();
+    await sleep(40);
+    $l('pin-input').value = 'admin6';
+    $l('btn-pin-ok').click();
+    await sleep(60);
+    $l('pin-input').value = '333333';
+    $l('pin-input2').value = '333333';
+    $l('btn-pin-ok').click();
+    await sleep(80);
+    assert.strictEqual(await wL.eval("verifyStaffPin('Nguyễn Văn An', '333333')"), true, 'đã đặt lại PIN mới cho An');
+    assert.ok(wL.eval('auditLog').some((e) => e.action === 'staff-pin-reset'), 'đặt lại PIN ghi nhật ký staff-pin-reset');
+
+    /* QT xóa An (đang không trực); còn data-staff-del thường vẫn chặn xóa người khác */
+    dL.querySelector('[data-staff-del="Nguyễn Văn An"]').click();
+    assert.strictEqual(wL.eval('staffList.length'), 2, 'nút Xóa thường vẫn không xóa được KTV khác');
+    dL.querySelector('[data-staff-admin-del="Nguyễn Văn An"]').click();
+    await sleep(40);
+    $l('pin-input').value = 'admin6';
+    $l('btn-pin-ok').click();
+    await sleep(60);
+    assert.strictEqual(wL.eval('staffList.length'), 1, 'QT xóa được KTV không trực sau khi xác thực mã Quản trị');
+
+    /* Thử sai PIN 5 lần -> tạm khóa 15 giây */
+    wL.eval("pinFailCount = 4; promptAdminPinVerify();");
+    await sleep(30);
+    $l('pin-input').value = 'wrong!';
+    $l('btn-pin-ok').click();
+    await sleep(40);
+    assert.ok($l('pin-error').textContent.includes('15 giây'), 'sai quá 5 lần phải tạm khóa 15 giây');
+    $l('btn-pin-cancel').click();
+    wL.eval('pinFailCount = 0; pinLockedUntil = 0; closeStaffDialog();');
+
+    /* 5) TTS đọc thành tiếng: tách 10 số, ẩn mã khi khóa, nhắc mẫu quá hạn & loại trừ mẫu từ chối khỏi quá hạn */
+    assert.strictEqual(wL.eval("formatTestIdForSpeech('2611264734')"), '2 6 1 1 2 6 4 7 3 4');
+    assert.strictEqual(wL.eval("formatTestIdForSpeech('V43-DOC')"), 'V43-DOC');
+    const spoken = [];
+    Object.defineProperty(wL, 'speechSynthesis', {
+      configurable: true,
+      value: { cancel() {}, getVoices() { return [{ lang: 'vi-VN' }]; }, speak(u) { spoken.push(u.text); } },
+    });
+    wL.SpeechSynthesisUtterance = function (t) { this.text = t; };
+    wL.eval("appMeta.speakDue = true; appMeta.speakOverdue = true; saveMeta();");
+    const uDue = wL.eval("store.add({ testId: '2612061234', typeId: 'mau-an', results: {} }).record.uid");
+    wL.eval("store.update('" + uDue + "', { timerEndsAt: new Date(Date.now() - 10000).toISOString() })");
+    const uOld = wL.eval("store.add({ testId: '9988776655', typeId: 'cao-tim-nam', results: {} }, new Date(Date.now() - 90 * 60000)).record.uid");
+    const uRejOld = wL.eval("store.add({ testId: 'RJ-OLD-01', typeId: 'cao-tim-nam', results: {} }, new Date(Date.now() - 90 * 60000)).record.uid");
+    wL.eval("store.update('" + uRejOld + "', { rejectReason: 'khong-dat' })");
+
+    /* Khi màn hình khóa -> ẩn mã mẫu */
+    wL.eval("setOperator(''); timerTick();");
+    assert.ok(spoken.some((t) => t.includes('1 mẫu tới giờ') && !t.includes('2 6 1 2')), 'khi khóa màn hình không được đọc lộ mã mẫu');
+    spoken.length = 0;
+    wL.eval("setOperator('Trần Thị Bình'); spokenDueAt.clear(); spokenOverdueUids.clear(); timerTick();");
+    assert.ok(spoken.some((t) => t.includes('2 6 1 2 0 6 1 2 3 4')), 'khi đã đăng nhập đọc rõ từng chữ số của mã tới giờ: ' + JSON.stringify(spoken));
+    /* Đọc quá hạn khi tới lượt checkSpeakOverdue riêng */
+    wL.eval("checkSpeakOverdue(Date.now() + 1000, false)");
+    assert.ok(spoken.some((t) => t.includes('9 9 8 8 7 7 6 6 5 5')), 'đọc nhắc mẫu quá hạn chờ');
+    assert.ok(!wL.eval("overdueRecords().some((r) => r.testId === 'RJ-OLD-01')"), 'mẫu từ chối không tính vào quá hạn');
+    wL.eval("switchView('today')");
+    const rejRow = [...$l('list-today').children].find((x) => x.textContent.includes('RJ-OLD-01'));
+    assert.ok(!rejRow, 'mẫu từ chối không nằm ở danh sách Hôm nay');
+
+    /* 6) Phát hành hàng loạt ở tab Quản lý -> Chờ phát hành */
+    const uP1 = wL.eval("store.add({ testId: 'BR-01', typeId: 'ksk-nuoc-tieu', results: { nt: 'Đã có KQ' } }).record.uid");
+    const uP2 = wL.eval("store.add({ testId: 'BR-02', typeId: 'ksk-shmd', results: { shmd: 'Đã có KQ' } }).record.uid");
+    wL.eval("switchView('manage'); setManagePanel('pending');");
+    assert.ok(!$l('pending-batch-bar').classList.contains('hidden'), 'có mẫu chờ phát hành thì hiện thanh phát hành hàng loạt');
+    $l('btn-pending-select').click();
+    $l('btn-pending-select-all').click();
+    $l('btn-pending-release-sel').click();
+    assert.strictEqual(wL.eval("store.statusOf(store.getByUid('" + uP1 + "'))"), 'released');
+    assert.strictEqual(wL.eval("store.statusOf(store.getByUid('" + uP2 + "'))"), 'released');
+
+    /* 7) Lọc mẫu từ chối + breakdown + nhật ký đầy đủ + CSV cột KTV/ngoại lệ + phục hồi file server + chỉ báo dung lượng */
+    wL.eval("switchView('export')");
+    assert.ok($l('storage-usage').textContent.includes('Dung lượng đã dùng trên máy:'), 'hiện dung lượng bộ nhớ đã dùng');
+    $l('f-rejected').value = 'only';
+    wL.eval('applyExport()');
+    assert.strictEqual($l('list-export').children.length, 1, 'lọc Chỉ mẫu từ chối ra đúng 1 mẫu');
+    assert.ok($l('export-breakdown').textContent.includes('Từ chối: 1'), 'breakdown tách riêng chip Từ chối');
+    $l('f-rejected').value = '';
+    const csv = wL.buildCsv(wL.eval('store.getAll()'));
+    const csvHead = csv.split('\r\n')[0];
+    assert.ok(csvHead.includes('KTV nhận;KTV thực hiện;KTV phát hành;Hẹn lại / Từ chối'), 'CSV có đủ cột KTV và ngoại lệ');
+    const audOpts = [...$l('audit-filter').options].map((o) => o.value);
+    for (const k of ['defer', 'undefer', 'reject', 'unreject', 'staff-sig', 'staff-pin-reset', 'convert', 'tray-edit']) {
+      assert.ok(audOpts.includes(k), 'lọc nhật ký có đủ mục ' + k);
+    }
+    const srvBk = JSON.stringify({
+      app: 'LabEntry', kind: 'labentry-server-backup', exportedAt: new Date().toISOString(),
+      state: {
+        records: { s1: { uid: 's1', testId: 'SB-01', typeId: 'cao-tim-nam', results: { ketQua: 'Âm tính' }, createdAt: new Date().toISOString() } },
+        staff: { an: { entry: { name: 'An Server', salt: 'sa', pinHash: 'ha', sig: '' }, deleted: false } },
+        trays: {},
+        audit: [],
+      },
+    });
+    assert.strictEqual(wL.importBackupText(srvBk, 'replace'), true, 'phục hồi được file sao lưu từ máy chủ LAN');
+    assert.ok(wL.eval("store.getAll().some((r) => r.testId === 'SB-01')"));
+    assert.ok(wL.eval("staffList.some((s) => s.name === 'An Server')"));
+
+    /* 8) Khay linh hoạt: sửa nhãn/hạn lưu + chọn ô trống đích + chế độ Tiếp sau ô cuối + cảnh báo rời form */
+    wL.eval("setOperator('An Server'); switchView('trays'); $('btn-tray-new').click(); $('tf-label').value = 'Khay Gốc'; $('btn-trayform-create').click();");
+    $l('btn-tray-edit').click();
+    $l('tray-edit-label').value = 'Khay Đã Sửa';
+    $l('tray-edit-retention').value = '7';
+    $l('btn-tray-edit-save').click();
+    assert.strictEqual(wL.eval('currentTray().label'), 'Khay Đã Sửa');
+    assert.strictEqual(wL.eval('currentTray().retentionDays'), 7);
+    /* Chọn ô trống thứ 5 (H1-C6) để cắm đúng ô đó */
+    dL.querySelector('[data-tray-cell="5"]').click();
+    assert.ok(!$l('tray-target-bar').classList.contains('hidden'), 'hiện thanh đang chọn ô đích');
+    $l('tray-input').value = 'TARGET-5';
+    $l('btn-tray-place').click();
+    assert.strictEqual(wL.eval('currentTray().positions[5].sampleId'), 'TARGET-5', 'cắm đúng ô đã chọn');
+    /* Bật Tiếp sau ô cuối -> mẫu kế tiếp vào ô 6, không nhảy lùi về ô 0 */
+    $l('chk-tray-append').click();
+    $l('tray-input').value = 'APPEND-6';
+    $l('btn-tray-place').click();
+    assert.strictEqual(wL.eval('currentTray().positions[6].sampleId'), 'APPEND-6', 'cắm tiếp sau ô cuối vào ô 6');
+
+    /* Cảnh báo rời form chưa lưu */
+    wL.eval('openForm(null)');
+    $l('input-testid').value = 'DIRTY-1';
+    assert.strictEqual(wL.eval('formIsDirty()'), true);
+    wL.confirm = () => false;
+    $l('btn-cancel').click();
+    assert.ok(!$l('view-form').classList.contains('hidden'), 'từ chối bỏ dở thì ở lại form');
+    wL.confirm = () => true;
+    $l('btn-cancel').click();
+    assert.ok($l('view-form').classList.contains('hidden'), 'đồng ý bỏ dở thì thoát form');
+
+    wL.close();
   });
 
   await chain;

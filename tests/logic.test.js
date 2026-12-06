@@ -551,4 +551,37 @@ test('v117: chuyển đổi SP -> KSK ở tầng store — đổi loại + xóa 
   assert.strictEqual(s.statusOf(cv.record), 'no-result', 'về trạng thái chưa kết quả để làm quy trình KSK');
 });
 
+test('v123: sửa chính tả nhãn Lactobacilli (giữ key), parseBackup đọc file sao lưu máy chủ & báo lỗi đầy bộ nhớ', () => {
+  const ht = getTestType('soi-tuoi-huyet-trang');
+  const fLac = ht.fields.find((f) => f.key === 'lactobacilli');
+  assert.ok(fLac && fLac.label === 'Lactobacilli', 'nhãn hiển thị là Lactobacilli và giữ nguyên key');
+
+  const s = LabStore.createStore(LabStore.memoryStorage(), getTestType);
+  const srvBackup = JSON.stringify({
+    app: 'LabEntry',
+    kind: 'labentry-server-backup',
+    exportedAt: '2026-12-01T10:00:00.000Z',
+    state: {
+      records: {
+        u1: { uid: 'u1', testId: 'SRV-1', typeId: 'cao-tim-nam', results: { ketQua: 'Âm tính' }, createdAt: '2026-12-01T08:00:00.000Z' },
+        u2: { uid: 'u2', testId: 'SRV-DEL', typeId: 'cao-tim-nam', deleted: true, createdAt: '2026-12-01T08:05:00.000Z' },
+      },
+    },
+  });
+  const parsed = s.parseBackup(srvBackup);
+  assert.strictEqual(parsed.records.length, 1, 'chỉ phục hồi bản ghi sống, bỏ bia mộ deleted');
+  assert.strictEqual(parsed.records[0].testId, 'SRV-1');
+
+  let storageErrCount = 0;
+  const fullStorage = {
+    getItem: () => null,
+    setItem: () => { const e = new Error('QuotaExceededError'); e.name = 'QuotaExceededError'; throw e; },
+  };
+  const sFull = LabStore.createStore(fullStorage, getTestType, { onStorageError: () => { storageErrCount += 1; } });
+  const rFull = sFull.add({ testId: 'FULL-1', typeId: 'cao-tim-nam', results: {} });
+  assert.strictEqual(rFull.ok, false, 'khi đầy bộ nhớ add phải trả ok:false thay vì mất ngầm');
+  assert.strictEqual(storageErrCount, 1, 'phải gọi onStorageError để cảnh báo người dùng');
+  assert.strictEqual(sFull.getAll().length, 0, 'không giữ bản ghi ma trong bộ nhớ khi lưu đĩa thất bại');
+});
+
 console.log('\nTỔNG: ' + passed + ' test logic đạt, 0 lỗi.');

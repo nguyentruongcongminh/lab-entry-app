@@ -45,8 +45,9 @@ const LabSync = (() => {
     const hooks = Object.assign({
       getTypes: () => [], applyRemoteTypes: () => {}, getStaff: () => [], applyRemoteStaff: () => {},
       getTrays: () => [], applyRemoteTrays: () => {},
+      getAdminPin: () => null, applyRemoteAdminPin: () => {},
       getAudit: () => [], mergeAudit: () => {}, getOperator: () => '', onDataChanged: () => {}, onStatus: () => {},
-      onNotice: () => {}, confirmAdopt: async () => true,
+      onNotice: () => {}, onStorageError: () => {}, confirmAdopt: async () => true,
     }, o.hooks || {});
     const fetchFn = o.fetch || (typeof fetch !== 'undefined' ? fetch.bind(globalThis) : null);
     const sleepFn = o.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
@@ -62,7 +63,7 @@ const LabSync = (() => {
     };
 
     let st = Object.assign({
-      enabled: false, paused: false, url: '', deviceId: 'd' + randId(10), serverId: '', since: 0, typesRv: 0, staffSnap: {}, traySnap: {}, lastOkAt: null,
+      enabled: false, paused: false, url: '', passcode: '', deviceId: 'd' + randId(10), serverId: '', since: 0, typesRv: 0, staffSnap: {}, traySnap: {}, adminPinSnap: '', maxRemoteTs: 0, lastOkAt: null,
     }, loadJson(KEY_STATE, {}));
     let queue = loadJson(KEY_QUEUE, []);
     if (!Array.isArray(queue)) queue = [];
@@ -78,8 +79,13 @@ const LabSync = (() => {
     let kick = null;
     let notices = [];
 
-    function saveState() { try { storage.setItem(KEY_STATE, JSON.stringify(st)); } catch (e) { /* đầy bộ nhớ */ } }
-    function saveQueue() { try { storage.setItem(KEY_QUEUE, JSON.stringify(queue)); } catch (e) { /* đầy bộ nhớ */ } }
+    function saveState() { try { storage.setItem(KEY_STATE, JSON.stringify(st)); } catch (e) { try { hooks.onStorageError(e); } catch (ignored) { /* bỏ qua */ } } }
+    function saveQueue() { try { storage.setItem(KEY_QUEUE, JSON.stringify(queue)); } catch (e) { try { hooks.onStorageError(e); } catch (ignored) { /* bỏ qua */ } } }
+    function nextTs() {
+      const t = Math.max(nowMs(), (st.maxRemoteTs || 0) + 1);
+      st.maxRemoteTs = t;
+      return t;
+    }
     function newOpId() { opCounter += 1; return 'o' + st.deviceId.slice(-6) + nowMs().toString(36) + opCounter.toString(36) + randId(4); }
 
     function getStatus() {
@@ -93,14 +99,20 @@ const LabSync = (() => {
     function notice(msg) { notices.push(msg); try { hooks.onNotice(msg); } catch (e) { /* bỏ qua */ } }
 
     /* ---------- Gọi máy chủ ---------- */
-    async function call(method, path, body, timeoutMs, baseUrl) {
+    async function call(method, path, body, timeoutMs, baseUrl, passcodeOverride) {
       if (!fetchFn) throw new Error('Trình duyệt không hỗ trợ fetch');
       const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs || 10000) : null;
+      const key = passcodeOverride !== undefined ? passcodeOverride : st.passcode;
+      const headers = Object.assign(
+        { 'X-LabEntry': '1' },
+        key ? { 'X-LabEntry-Key': key } : {},
+        body !== undefined ? { 'Content-Type': 'application/json' } : {}
+      );
       try {
         const res = await fetchFn((baseUrl || st.url) + path, {
           method,
-          headers: Object.assign({ 'X-LabEntry': '1' }, body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          headers,
           body: body !== undefined ? JSON.stringify(body) : undefined,
           signal: ctrl ? ctrl.signal : undefined,
         });
@@ -178,15 +190,51 @@ const LabSync = (() => {
         if (st.staffSnap[key] === json) return;
         st.staffSnap[key] = json;
         queue = queue.filter((q) => !(q.kind === 'staff' && q.key === key && !q.sent));
-        queue.push({ opId: newOpId(), kind: 'staff', key, name: cur[key].name, entry: clone(cur[key]), ts: nowMs(), sent: false });
+        queue.push({ opId: newOpId(), kind: 'staff', key, name: cur[key].name, entry: clone(cur[key]), ts: nextTs(), sent: false });
       });
       Object.keys(st.staffSnap).forEach((key) => {
         if (cur[key]) return;
         delete st.staffSnap[key];
         queue = queue.filter((q) => !(q.kind === 'staff' && q.key === key && !q.sent));
-        queue.push({ opId: newOpId(), kind: 'staff', key, name: key, entry: null, ts: nowMs(), sent: false });
+        queue.push({ opId: newOpId(), kind: 'staff', key, name: key, entry: null, ts: nextTs(), sent: false });
       });
       saveState(); saveQueue(); emit(); scheduleFlush();
+    }
+    function computeTrayDiff(prev, cur) {
+      if (!prev || !cur || prev.rows !== cur.rows || prev.cols !== cur.cols) return null;
+      const diff = { meta: {}, cells: {}, prevCells: {}, disposedAdded: [] };
+      let hasDiff = false;
+      if (prev.label !== cur.label) { diff.meta.label = cur.label; hasDiff = true; }
+      if (prev.retentionDays !== cur.retentionDays) { diff.meta.retentionDays = cur.retentionDays; hasDiff = true; }
+      const prevPos = Array.isArray(prev.positions) ? prev.positions : [];
+      const curPos = Array.isArray(cur.positions) ? cur.positions : [];
+      for (let i = 0; i < curPos.length; i++) {
+        if (JSON.stringify(prevPos[i] || null) !== JSON.stringify(curPos[i] || null)) {
+          diff.cells[i] = curPos[i] ? clone(curPos[i]) : null;
+          diff.prevCells[i] = prevPos[i] ? clone(prevPos[i]) : null;
+          hasDiff = true;
+        }
+      }
+      const prevDisp = Array.isArray(prev.disposed) ? prev.disposed : [];
+      const curDisp = Array.isArray(cur.disposed) ? cur.disposed : [];
+      if (curDisp.length > prevDisp.length) {
+        diff.disposedAdded = clone(curDisp.slice(prevDisp.length));
+        hasDiff = true;
+      }
+      return hasDiff ? diff : null;
+    }
+    function mergeTrayDiff(target, nextDiff) {
+      if (!target || !nextDiff) return nextDiff || target || null;
+      const out = {
+        meta: Object.assign({}, target.meta || {}, nextDiff.meta || {}),
+        cells: Object.assign({}, target.cells || {}, nextDiff.cells || {}),
+        prevCells: Object.assign({}, target.prevCells || {}),
+        disposedAdded: (target.disposedAdded || []).concat(nextDiff.disposedAdded || []),
+      };
+      Object.keys(nextDiff.prevCells || {}).forEach((k) => {
+        if (!Object.prototype.hasOwnProperty.call(out.prevCells, k)) out.prevCells[k] = nextDiff.prevCells[k];
+      });
+      return out;
     }
     function notifyTrays(list) {
       if (!st.enabled) return;
@@ -196,16 +244,30 @@ const LabSync = (() => {
       Object.keys(cur).forEach((key) => {
         const json = JSON.stringify(cur[key]);
         if (st.traySnap[key] === json) return;
+        let prevObj = null;
+        if (st.traySnap[key]) { try { prevObj = JSON.parse(st.traySnap[key]); } catch (e) { prevObj = null; } }
         st.traySnap[key] = json;
+        const diff = computeTrayDiff(prevObj, cur[key]);
+        const existingPend = queue.find((q) => q.kind === 'tray' && q.key === key && !q.sent);
+        const mergedDiff = existingPend && existingPend.diff && diff ? mergeTrayDiff(existingPend.diff, diff) : (existingPend ? null : diff);
         queue = queue.filter((q) => !(q.kind === 'tray' && q.key === key && !q.sent));
-        queue.push({ opId: newOpId(), kind: 'tray', key, code: key, entry: clone(cur[key]), ts: nowMs(), sent: false });
+        queue.push({ opId: newOpId(), kind: 'tray', key, code: key, entry: clone(cur[key]), diff: mergedDiff, ts: nextTs(), sent: false });
       });
       Object.keys(st.traySnap).forEach((key) => {
         if (cur[key]) return;
         delete st.traySnap[key];
         queue = queue.filter((q) => !(q.kind === 'tray' && q.key === key && !q.sent));
-        queue.push({ opId: newOpId(), kind: 'tray', key, code: key, entry: null, ts: nowMs(), sent: false });
+        queue.push({ opId: newOpId(), kind: 'tray', key, code: key, entry: null, ts: nextTs(), sent: false });
       });
+      saveState(); saveQueue(); emit(); scheduleFlush();
+    }
+    function notifyAdminPin(entry) {
+      if (!st.enabled) return;
+      const json = JSON.stringify(entry || null);
+      if (st.adminPinSnap === json) return;
+      st.adminPinSnap = json;
+      queue = queue.filter((q) => !(q.kind === 'admin-pin' && !q.sent));
+      queue.push({ opId: newOpId(), kind: 'admin-pin', entry: entry ? clone(entry) : null, ts: nextTs(), sent: false });
       saveState(); saveQueue(); emit(); scheduleFlush();
     }
 
@@ -271,7 +333,8 @@ const LabSync = (() => {
       if (q.kind === 'delete') return { opId: q.opId, kind: 'delete', uid: q.uid, base: q.base };
       if (q.kind === 'types') return { opId: q.opId, kind: 'types', base: q.base, merge: !!q.merge, list: hooks.getTypes() };
       if (q.kind === 'staff') return { opId: q.opId, kind: 'staff', name: q.name, entry: q.entry, ts: q.ts };
-      if (q.kind === 'tray') return { opId: q.opId, kind: 'tray', code: q.code, entry: q.entry, ts: q.ts };
+      if (q.kind === 'tray') return Object.assign({ opId: q.opId, kind: 'tray', code: q.code, entry: q.entry, ts: q.ts }, q.diff ? { diff: q.diff } : {});
+      if (q.kind === 'admin-pin') return { opId: q.opId, kind: 'admin-pin', entry: q.entry, ts: q.ts };
       if (q.kind === 'audit') return { opId: q.opId, kind: 'audit', entries: q.entries };
       return { opId: q.opId, kind: q.kind };
     }
@@ -321,6 +384,20 @@ const LabSync = (() => {
             if (!queue.some((x) => x.kind === 'types')) { hooks.applyRemoteTypes(res.types.list); dirty = true; }
           }
           if (bad) { problems += 1; notice('Danh mục xét nghiệm đã được máy khác sửa trước — danh mục chung được giữ, bản của bạn nằm ở mục Xung đột.'); }
+        } else if (q.kind === 'tray') {
+          if (res.tray) {
+            if (Number.isFinite(res.tray.ts) && res.tray.ts > (st.maxRemoteTs || 0)) st.maxRemoteTs = res.tray.ts;
+            if (!queue.some((x) => x.kind === 'tray' && x.key === res.tray.key)) {
+              if (!st.traySnap || typeof st.traySnap !== 'object') st.traySnap = {};
+              if (res.tray.deleted) delete st.traySnap[res.tray.key];
+              else st.traySnap[res.tray.key] = JSON.stringify(res.tray.entry);
+              hooks.applyRemoteTrays([res.tray]);
+              dirty = true;
+            }
+          }
+          if (bad) { problems += 1; notice('Xung đột lưu mẫu theo khay — mở mục Đồng bộ để xem.'); }
+        } else if (q.kind === 'admin-pin') {
+          if (res.adminPin && Number.isFinite(res.adminPin.ts) && res.adminPin.ts > (st.maxRemoteTs || 0)) st.maxRemoteTs = res.adminPin.ts;
         }
       });
       if (problems) notice('Có ' + problems + ' thay đổi chưa được áp dụng do xung đột — mở mục Đồng bộ để xem và chọn.');
@@ -371,15 +448,25 @@ const LabSync = (() => {
       }
       if (typeof resp.typesRv === 'number' && !queue.some((q) => q.kind === 'types') && !resp.types && st.typesRv < resp.typesRv) st.typesRv = resp.typesRv;
       if (resp.staff && resp.staff.length) {
+        resp.staff.forEach((s) => { if (Number.isFinite(s.ts) && s.ts > (st.maxRemoteTs || 0)) st.maxRemoteTs = s.ts; });
         const items = resp.staff.filter((s) => !queue.some((q) => q.kind === 'staff' && q.key === s.key && q.ts >= s.ts));
         items.forEach((s) => { if (s.deleted) delete st.staffSnap[s.key]; else st.staffSnap[s.key] = JSON.stringify(s.entry); });
         if (items.length) { hooks.applyRemoteStaff(items); dirty = true; }
       }
       if (resp.trays && resp.trays.length) {
         if (!st.traySnap || typeof st.traySnap !== 'object') st.traySnap = {};
-        const items = resp.trays.filter((t) => !queue.some((q) => q.kind === 'tray' && q.key === t.key && q.ts >= t.ts));
+        resp.trays.forEach((t) => { if (Number.isFinite(t.ts) && t.ts > (st.maxRemoteTs || 0)) st.maxRemoteTs = t.ts; });
+        const items = resp.trays.filter((t) => !queue.some((q) => q.kind === 'tray' && q.key === t.key));
         items.forEach((t) => { if (t.deleted) delete st.traySnap[t.key]; else st.traySnap[t.key] = JSON.stringify(t.entry); });
         if (items.length) { hooks.applyRemoteTrays(items); dirty = true; }
+      }
+      if (resp.adminPin) {
+        if (Number.isFinite(resp.adminPin.ts) && resp.adminPin.ts > (st.maxRemoteTs || 0)) st.maxRemoteTs = resp.adminPin.ts;
+        if (!queue.some((q) => q.kind === 'admin-pin' && q.ts >= resp.adminPin.ts)) {
+          st.adminPinSnap = JSON.stringify(resp.adminPin.entry || null);
+          hooks.applyRemoteAdminPin(resp.adminPin.entry || null);
+          dirty = true;
+        }
       }
       if (resp.audit && resp.audit.length) hooks.mergeAudit(resp.audit);
       conflicts = resp.conflicts || [];
@@ -406,6 +493,8 @@ const LabSync = (() => {
       st.typesRv = 0;
       st.staffSnap = {};
       st.traySnap = {};
+      const adm = hooks.getAdminPin();
+      st.adminPinSnap = JSON.stringify(adm || null);
       store.clearSyncMeta();
       queue = [];
       store.getAll().forEach((r) => enqueueCreate(r));
@@ -414,6 +503,7 @@ const LabSync = (() => {
         st.staffSnap[s.name.toLowerCase()] = JSON.stringify(s);
         queue.push({ opId: newOpId(), kind: 'staff', key: s.name.toLowerCase(), name: s.name, entry: clone(s), ts: 0, sent: false });
       });
+      if (adm) queue.push({ opId: newOpId(), kind: 'admin-pin', entry: clone(adm), ts: 0, sent: false });
       hooks.getTrays().forEach((t) => {
         if (!t || !t.code) return;
         const key = t.code.toUpperCase();
@@ -465,12 +555,21 @@ const LabSync = (() => {
       return info;
     }
 
-    async function connect(urlInput) {
+    async function connect(urlInput, passcodeInput) {
       const url = normalizeUrl(urlInput);
       if (!url) return { ok: false, error: 'Địa chỉ máy chủ chưa đúng. Ví dụ: 192.168.1.10' };
+      const passcode = typeof passcodeInput === 'string' ? passcodeInput.trim() : '';
       let info;
       try { info = await probe(url); }
       catch (e) { return { ok: false, error: 'Không nối được tới ' + url + (e && e.message ? ' (' + e.message + ')' : '') }; }
+      if (info.authRequired) {
+        if (!passcode) return { ok: false, error: 'Máy chủ yêu cầu mã truy cập phòng — hãy nhập mã truy cập' };
+        try {
+          await call('GET', '/api/sync?since=' + (Number.isInteger(info.seq) ? info.seq : 0) + '&wait=0', undefined, 4000, url, passcode);
+        } catch (e) {
+          return { ok: false, error: e && e.status === 401 ? 'Sai mã truy cập phòng' : ('Không xác thực được với máy chủ (' + ((e && e.message) || 'lỗi') + ')') };
+        }
+      }
       const changed = !!st.serverId && st.serverId !== info.serverId;
       const fresh = !st.serverId || changed;
       if (fresh) {
@@ -480,6 +579,7 @@ const LabSync = (() => {
       }
       stopLoops();
       st.url = url;
+      st.passcode = passcode;
       st.enabled = true;
       st.paused = false;
       if (fresh) adopt(info.serverId); else { saveState(); }
@@ -492,7 +592,7 @@ const LabSync = (() => {
     /* Quên máy chủ: dữ liệu cục bộ giữ nguyên, bỏ hàng đợi (các thay đổi chưa gửi KHÔNG còn được gửi) */
     function forget() {
       stopLoops();
-      st = Object.assign({}, st, { enabled: false, paused: false, url: '', serverId: '', since: 0, typesRv: 0, staffSnap: {}, traySnap: {}, lastOkAt: null });
+      st = Object.assign({}, st, { enabled: false, paused: false, url: '', passcode: '', serverId: '', since: 0, typesRv: 0, staffSnap: {}, traySnap: {}, adminPinSnap: '', maxRemoteTs: 0, lastOkAt: null });
       queue = []; conflicts = [];
       saveState(); saveQueue(); setStatus('off');
     }
@@ -537,7 +637,7 @@ const LabSync = (() => {
     }
 
     return {
-      onStoreChange, setBaseHint, clearBaseHint, notifyTypes, notifyStaff, notifyTrays, notifyAudit, init, connect, disconnect, resume, forget, syncNow, resolveConflict, importRecords, discover, probe,
+      onStoreChange, setBaseHint, clearBaseHint, notifyTypes, notifyStaff, notifyTrays, notifyAdminPin, notifyAudit, init, connect, disconnect, resume, forget, syncNow, resolveConflict, importRecords, discover, probe,
       getStatus, getConflicts: () => conflicts.slice(), getQueue: () => queue.slice(), getState: () => clone(st), normalizeUrl,
       kick: () => { if (kick) kick(); scheduleFlush(); }, _flush: flush, _call: call,
     };

@@ -207,6 +207,47 @@ const LabTrayCore = (() => {
     return -1;
   }
 
+  /* Ô trống ngay sau mẫu cuối cùng đang có trong khay; nếu cuối khay đã kín
+     thì quay về tìm ô trống đầu tiên còn sót ở phía trước (tránh nhảy lùi
+     khi vừa rút 1 ống ở giữa khay). */
+  function nextAfterLastIndex(tray) {
+    if (!tray || !Array.isArray(tray.positions) || !tray.positions.length) return -1;
+    let last = -1;
+    for (let i = tray.positions.length - 1; i >= 0; i--) {
+      if (tray.positions[i]) { last = i; break; }
+    }
+    if (last < 0) return 0;
+    if (last + 1 < tray.positions.length) return last + 1;
+    return nextEmptyIndex(tray);
+  }
+
+  /* Cập nhật nhãn hoặc thời hạn lưu của khay đã tạo */
+  function updateTrayMeta(trays, code, patch, now) {
+    const tray = getTray(trays, code);
+    if (!tray) return { ok: false, errors: ['Không tìm thấy khay'] };
+    const p = patch || {};
+    const errors = [];
+    let label = tray.label;
+    if (Object.prototype.hasOwnProperty.call(p, 'label')) {
+      label = typeof p.label === 'string' ? p.label.trim().slice(0, MAX_LABEL) : '';
+    }
+    let retentionDays = tray.retentionDays;
+    if (Object.prototype.hasOwnProperty.call(p, 'retentionDays')) {
+      const hasRet = p.retentionDays !== undefined && p.retentionDays !== null && p.retentionDays !== '';
+      const ret = hasRet ? Number(p.retentionDays) : null;
+      if (hasRet && (!Number.isInteger(ret) || ret < 1 || ret > MAX_RETENTION_DAYS)) {
+        errors.push('Thời gian lưu mẫu phải là số nguyên từ 1 đến ' + MAX_RETENTION_DAYS + ' ngày');
+      } else {
+        retentionDays = hasRet ? ret : null;
+      }
+    }
+    if (errors.length) return { ok: false, errors };
+    tray.label = label;
+    tray.retentionDays = retentionDays;
+    tray.updatedAt = (now || new Date()).toISOString();
+    return { ok: true, tray };
+  }
+
   /* Ô cắm gần nhất theo thời gian (để hoàn tác) — không có mốc giờ thì lấy
      ô có chỉ số lớn nhất đang có mẫu */
   function lastPlacedIndex(tray) {
@@ -282,9 +323,18 @@ const LabTrayCore = (() => {
     if (!id) return { ok: false, reason: 'empty-id' };
     const dup = findSample(trays, id);
     if (dup) return { ok: false, reason: 'duplicate', at: { code: dup.tray.code, index: dup.index } };
-    const idx = nextEmptyIndex(tray);
-    if (idx < 0) return { ok: false, reason: 'full' };
     const m = meta || {};
+    let idx = -1;
+    if (Number.isInteger(m.atIndex)) {
+      if (m.atIndex < 0 || m.atIndex >= tray.positions.length) return { ok: false, reason: 'invalid-index' };
+      if (tray.positions[m.atIndex]) return { ok: false, reason: 'occupied', at: { code: tray.code, index: m.atIndex } };
+      idx = m.atIndex;
+    } else if (m.appendAfterLast === true) {
+      idx = nextAfterLastIndex(tray);
+    } else {
+      idx = nextEmptyIndex(tray);
+    }
+    if (idx < 0) return { ok: false, reason: 'full' };
     const ts = (now || new Date()).toISOString();
     tray.positions[idx] = {
       sampleId: id,
@@ -416,7 +466,7 @@ const LabTrayCore = (() => {
     normalizeRetentionDays, trayExpiryInfo,
     createTray, sanitizeTray, sanitizeTrays,
     capacity, countFilled, isFull, posOf, posLabel, indexOfPos,
-    nextEmptyIndex, lastPlacedIndex,
+    nextEmptyIndex, nextAfterLastIndex, lastPlacedIndex, updateTrayMeta,
     getTray, findInTray, findSample, findNearPlaced,
     placeSample, removeSample, disposeTray, deleteTray,
     code39Pattern, isCode39Encodable, code39Segments,

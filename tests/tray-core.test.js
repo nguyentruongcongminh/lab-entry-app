@@ -259,4 +259,33 @@ test('retentionDays + updatedAt + trayExpiryInfo', () => {
   assert.strictEqual(sanitized.updatedAt, '2026-12-01T01:00:00Z');
 });
 
+test('v123: updateTrayMeta, nextAfterLastIndex và placeSample theo ô chỉ định / sau ô cuối', () => {
+  const t0 = new Date('2026-12-02T08:00:00Z');
+  const created = T.createTray({ label: 'Cũ', rows: 2, cols: 3, retentionDays: 2 }, t0, []);
+  const trays = [created.tray];
+  const updBad = T.updateTrayMeta(trays, created.tray.code, { retentionDays: 999 });
+  assert.strictEqual(updBad.ok, false);
+  const updOk = T.updateTrayMeta(trays, created.tray.code, { label: '  Mới  ', retentionDays: 7 }, new Date('2026-12-02T09:00:00Z'));
+  assert.strictEqual(updOk.ok, true);
+  assert.strictEqual(created.tray.label, 'Mới');
+  assert.strictEqual(created.tray.retentionDays, 7);
+
+  T.placeSample(trays, created.tray.code, 'S1');
+  T.placeSample(trays, created.tray.code, 'S2');
+  T.placeSample(trays, created.tray.code, 'S3');
+  T.removeSample(trays, created.tray.code, 1); /* bỏ trống ô 1 ở giữa */
+  /* Chế độ appendAfterLast: cắm tiếp sau ô cuối (ô 2) -> vào ô 3, không nhảy lùi vào ô 1 */
+  const rApp = T.placeSample(trays, created.tray.code, 'S4', { appendAfterLast: true });
+  assert.strictEqual(rApp.ok, true);
+  assert.strictEqual(rApp.index, 3);
+  /* Chế độ atIndex: cắm đúng ô chỉ định (ô 5) */
+  const rPick = T.placeSample(trays, created.tray.code, 'S5', { atIndex: 5 });
+  assert.strictEqual(rPick.ok, true);
+  assert.strictEqual(rPick.index, 5);
+  /* Cắm vào ô đã có mẫu -> báo occupied */
+  const rOcc = T.placeSample(trays, created.tray.code, 'S6', { atIndex: 0 });
+  assert.strictEqual(rOcc.ok, false);
+  assert.strictEqual(rOcc.reason, 'occupied');
+});
+
 console.log('\n' + passed + ' tests tray-core PASS');

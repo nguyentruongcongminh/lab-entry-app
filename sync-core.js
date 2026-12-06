@@ -150,7 +150,7 @@ const LabSyncCore = (() => {
   function newState(serverId) {
     return {
       v: 1, serverId: serverId || ('s' + Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36)),
-      seq: 0, records: {}, types: { rv: 0, seq: 0, list: null }, staff: {}, trays: {}, audit: [],
+      seq: 0, records: {}, types: { rv: 0, seq: 0, list: null }, staff: {}, trays: {}, adminPin: { entry: null, ts: 0, seq: 0 }, audit: [],
       ops: {}, opsOrder: [], conflicts: [], conflictSeq: 0,
     };
   }
@@ -392,6 +392,62 @@ const LabSyncCore = (() => {
   }
   const staffPublic = (key, s) => ({ key, entry: s.entry, ts: s.ts, deleted: !!s.deleted, seq: s.seq });
 
+  function normalizeAdminPin(x) {
+    if (!isObj(x)) return null;
+    const pinHash = typeof x.pinHash === 'string' && x.pinHash ? x.pinHash.slice(0, 200) : null;
+    if (!pinHash) return null;
+    return {
+      salt: typeof x.salt === 'string' ? x.salt.slice(0, 100) : '',
+      pinHash,
+    };
+  }
+
+  function applyAdminPin(state, op) {
+    if (!state.adminPin || typeof state.adminPin !== 'object') state.adminPin = { entry: null, ts: 0, seq: 0 };
+    const entry = op.entry === null ? null : normalizeAdminPin(op.entry);
+    if (op.entry !== null && !entry) return { status: 'rejected', reason: 'invalid' };
+    const ts = Number.isFinite(op.ts) ? op.ts : 0;
+    const cur = state.adminPin;
+    if (cur && cur.entry && (cur.ts > ts || ts === 0)) return { status: 'merged', reason: 'stale', adminPin: adminPinPublic(cur) };
+    if (cur && cur.ts === ts && JSON.stringify(cur.entry) === JSON.stringify(entry)) return { status: 'merged', adminPin: adminPinPublic(cur) };
+    state.seq += 1;
+    state.adminPin = { entry, ts, seq: state.seq };
+    return { status: 'applied', adminPin: adminPinPublic(state.adminPin) };
+  }
+  const adminPinPublic = (a) => ({ entry: a.entry, ts: a.ts, seq: a.seq });
+
+  function sanitizeTrayPos(p) {
+    if (!isObj(p)) return null;
+    const sampleId = typeof p.sampleId === 'string' ? p.sampleId.trim().slice(0, 80) : '';
+    if (!sampleId) return null;
+    return {
+      sampleId,
+      typeName: typeof p.typeName === 'string' ? p.typeName.slice(0, 120) : '',
+      at: (typeof p.at === 'string' && !isNaN(Date.parse(p.at))) ? p.at : null,
+      by: typeof p.by === 'string' ? p.by.slice(0, 100) : '',
+    };
+  }
+
+  function findSampleInTrays(state, sampleId, exceptCode, exceptIdx) {
+    const needle = String(sampleId || '').trim().toUpperCase();
+    if (!needle || !state.trays) return null;
+    const codes = Object.keys(state.trays);
+    for (let ci = 0; ci < codes.length; ci++) {
+      const tc = codes[ci];
+      const item = state.trays[tc];
+      if (!item || item.deleted || !item.entry || !Array.isArray(item.entry.positions)) continue;
+      const positions = item.entry.positions;
+      for (let i = 0; i < positions.length; i++) {
+        if (tc === exceptCode && i === exceptIdx) continue;
+        const p = positions[i];
+        if (p && String(p.sampleId || '').trim().toUpperCase() === needle) {
+          return { code: tc, index: i, entry: p };
+        }
+      }
+    }
+    return null;
+  }
+
   function sanitizeTrayEntry(raw, now) {
     if (!isObj(raw)) return null;
     const code = typeof raw.code === 'string' ? raw.code.trim().toUpperCase().slice(0, 40) : '';
@@ -405,16 +461,7 @@ const LabSyncCore = (() => {
     const positions = new Array(cap).fill(null);
     if (Array.isArray(raw.positions)) {
       for (let i = 0; i < Math.min(cap, raw.positions.length); i++) {
-        const p = raw.positions[i];
-        if (!isObj(p)) continue;
-        const sampleId = typeof p.sampleId === 'string' ? p.sampleId.trim().slice(0, 80) : '';
-        if (!sampleId) continue;
-        positions[i] = {
-          sampleId,
-          typeName: typeof p.typeName === 'string' ? p.typeName.slice(0, 120) : '',
-          at: (typeof p.at === 'string' && !isNaN(Date.parse(p.at))) ? p.at : null,
-          by: typeof p.by === 'string' ? p.by.slice(0, 100) : '',
-        };
+        positions[i] = sanitizeTrayPos(raw.positions[i]);
       }
     }
     const disposed = [];
@@ -453,6 +500,99 @@ const LabSyncCore = (() => {
     if (!code || (op.entry !== null && (!entry || entry.code !== code))) return { status: 'rejected', reason: 'invalid' };
     const ts = Number.isFinite(op.ts) ? op.ts : 0;
     const cur = state.trays[code];
+
+    /* v123: gộp theo từng ô + siêu dữ liệu khi máy khách gửi diff (không ghi đè mù cả khay) */
+    if (op.diff && isObj(op.diff) && cur && !cur.deleted && cur.entry && op.entry !== null) {
+      const dst = cur.entry;
+      const conflictIds = [];
+      let appliedAny = false;
+      if (isObj(op.diff.meta)) {
+        if (Object.prototype.hasOwnProperty.call(op.diff.meta, 'label')) {
+          const nextLabel = typeof op.diff.meta.label === 'string' ? op.diff.meta.label.slice(0, 80) : '';
+          if (dst.label !== nextLabel) { dst.label = nextLabel; appliedAny = true; }
+        }
+        if (Object.prototype.hasOwnProperty.call(op.diff.meta, 'retentionDays')) {
+          const rv = op.diff.meta.retentionDays;
+          const ret = (rv === null || rv === undefined || rv === '') ? null : Number(rv);
+          const nextRet = (Number.isInteger(ret) && ret >= 1 && ret <= 365) ? ret : null;
+          if (dst.retentionDays !== nextRet) { dst.retentionDays = nextRet; appliedAny = true; }
+        }
+      }
+      if (Array.isArray(op.diff.disposedAdded)) {
+        const seenDisp = new Set((dst.disposed || []).map((d) => d.at + '|' + (d.by || '')));
+        op.diff.disposedAdded.forEach((rawD) => {
+          if (!isObj(rawD) || typeof rawD.at !== 'string' || isNaN(Date.parse(rawD.at))) return;
+          const d = {
+            at: rawD.at,
+            by: typeof rawD.by === 'string' ? rawD.by.slice(0, 100) : '',
+            count: Number.isInteger(rawD.count) && rawD.count >= 0 ? rawD.count : 0,
+          };
+          const dk = d.at + '|' + d.by;
+          if (seenDisp.has(dk)) return;
+          seenDisp.add(dk);
+          const dMs = Date.parse(d.at);
+          dst.positions = dst.positions.map((p) => {
+            if (!p) return null;
+            const pMs = p.at ? Date.parse(p.at) : NaN;
+            return (!isNaN(pMs) && pMs > dMs) ? p : null;
+          });
+          dst.disposed.push(d);
+          if (dst.disposed.length > 50) dst.disposed = dst.disposed.slice(-50);
+          appliedAny = true;
+        });
+      }
+      if (isObj(op.diff.cells)) {
+        const prevCells = isObj(op.diff.prevCells) ? op.diff.prevCells : {};
+        Object.keys(op.diff.cells).forEach((k) => {
+          const idx = Number(k);
+          if (!Number.isInteger(idx) || idx < 0 || idx >= dst.positions.length) return;
+          const newVal = op.diff.cells[k] === null ? null : sanitizeTrayPos(op.diff.cells[k]);
+          const prevVal = prevCells[k] && isObj(prevCells[k]) ? sanitizeTrayPos(prevCells[k]) : null;
+          const curVal = dst.positions[idx];
+          if (newVal === null) {
+            if (!curVal) return;
+            if (prevVal && curVal.sampleId.toUpperCase() === prevVal.sampleId.toUpperCase()) {
+              dst.positions[idx] = null;
+              appliedAny = true;
+            }
+          } else {
+            const elsewhere = findSampleInTrays(state, newVal.sampleId, code, idx);
+            if (elsewhere) {
+              conflictIds.push(addConflict(state, {
+                kind: 'tray-conflict', uid: '', testId: newVal.sampleId, typeId: '',
+                trayCode: code, slot: idx, reason: 'duplicate-sample',
+                existingTray: elsewhere.code, existingSlot: elsewhere.index,
+                device: op.deviceId || '', operator: op.operator || '', paths: [],
+              }, now));
+              return;
+            }
+            if (!curVal) {
+              dst.positions[idx] = newVal;
+              appliedAny = true;
+            } else if (curVal.sampleId.toUpperCase() !== newVal.sampleId.toUpperCase()) {
+              conflictIds.push(addConflict(state, {
+                kind: 'tray-conflict', uid: '', testId: newVal.sampleId, typeId: '',
+                trayCode: code, slot: idx, reason: 'slot-occupied',
+                existingSampleId: curVal.sampleId,
+                device: op.deviceId || '', operator: op.operator || '', paths: [],
+              }, now));
+            }
+          }
+        });
+      }
+      if (appliedAny) {
+        state.seq += 1;
+        cur.seq = state.seq;
+        cur.ts = Math.max(cur.ts || 0, ts);
+        dst.updatedAt = now;
+      }
+      return {
+        status: conflictIds.length ? (appliedAny ? 'partial' : 'conflict') : (appliedAny ? 'applied' : 'merged'),
+        conflictIds: conflictIds.length ? conflictIds : undefined,
+        tray: trayPublic(code, cur),
+      };
+    }
+
     /* ts = 0: khay đã có sẵn trên máy lúc nối mới — không ghi đè khay đã có trên máy chủ */
     if (cur && (cur.ts > ts || ts === 0)) return { status: 'merged', reason: 'stale', tray: trayPublic(code, cur) };
     if (cur && cur.ts === ts && JSON.stringify(cur.entry) === JSON.stringify(entry)) return { status: 'merged', tray: trayPublic(code, cur) };
@@ -537,6 +677,7 @@ const LabSyncCore = (() => {
     else if (op.kind === 'delete') res = applyDelete(state, op, now);
     else if (op.kind === 'staff') res = applyStaff(state, op, now);
     else if (op.kind === 'tray') res = applyTray(state, op, now);
+    else if (op.kind === 'admin-pin') res = applyAdminPin(state, op);
     else if (op.kind === 'types') res = applyTypes(state, op, now);
     else if (op.kind === 'audit') res = applyAudit(state, op, now);
     else res = { status: 'rejected', reason: 'unknown-kind' };
@@ -560,7 +701,7 @@ const LabSyncCore = (() => {
   function changesSince(state, since) {
     since = Number.isInteger(since) && since >= 0 ? since : 0;
     const out = {
-      serverId: state.serverId, seq: state.seq, records: [], types: null, staff: [], trays: [], audit: [],
+      serverId: state.serverId, seq: state.seq, records: [], types: null, staff: [], trays: [], adminPin: null, audit: [],
       conflicts: state.conflicts.filter((c) => c.status === 'open').map(publicConflict),
     };
     Object.keys(state.records).forEach((uid) => {
@@ -573,6 +714,7 @@ const LabSyncCore = (() => {
     const trayMap = state.trays || {};
     Object.keys(trayMap).forEach((k) => { if (trayMap[k].seq > since) out.trays.push(trayPublic(k, trayMap[k])); });
     out.trays.sort((a, b) => a.seq - b.seq);
+    if (state.adminPin && state.adminPin.seq > since) out.adminPin = adminPinPublic(state.adminPin);
     state.audit.forEach((e) => { if (e.sseq > since) out.audit.push(e); });
     out.typesRv = state.types.rv;
     return out;
@@ -652,7 +794,7 @@ const LabSyncCore = (() => {
 
   return {
     RECORD_FIELDS, flatten, diffRecords, applySet, contentEqual, isReleased, recKey, isContentPath,
-    sanitizeRecord, sanitizeSet, normalizeStaff, sanitizeTrayEntry, validTypes,
+    sanitizeRecord, sanitizeSet, normalizeStaff, normalizeAdminPin, sanitizeTrayEntry, validTypes,
     newState, ensureIndex, publicRecord, applyOp, applyBatch, changesSince, resolveConflict, importRecords,
   };
 })();

@@ -63,7 +63,7 @@ const LAB_CONFIG = {
         { key: 'teBao', label: 'Tế bào', type: 'text' },
         { key: 'hongCau', label: 'Hồng cầu', type: 'chips', levels: ['(+)', '(++)', '(+++)'] },
         { key: 'clueCell', label: 'Clue cell', type: 'chips', levels: ['(+)'] },
-        { key: 'lactobacilli', label: 'Lactobaccilli', type: 'chips', levels: ['(+)', '(++)'] },
+        { key: 'lactobacilli', label: 'Lactobacilli', type: 'chips', levels: ['(+)', '(++)'] },
         { key: 'khac', label: 'Khác', type: 'text' },
       ],
     },

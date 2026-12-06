@@ -3,12 +3,56 @@
 
 /* v87: cầu nối sang bộ đồng bộ LAN (sync.js). Chưa nối máy chủ thì onChange không làm gì cả. */
 const syncBridge = { onChange: null };
-const store = LabStore.createStore(null, getTestType, { onChange: (e) => { if (syncBridge.onChange) syncBridge.onChange(e); } });
+let storageErrorNotifiedAt = 0;
+const store = LabStore.createStore(null, getTestType, {
+  onChange: (e) => { if (syncBridge.onChange) syncBridge.onChange(e); },
+  onStorageError: (e) => notifyStorageError(e),
+});
 let labSync = null; /* bộ đồng bộ LAN (tạo trong initSync) */
 let applyingRemoteStaff = false; /* đang áp KTV từ máy chủ: không gửi ngược lại */
 let applyingRemoteTypes = false; /* đang áp danh mục từ máy chủ: không gửi ngược lại */
 let applyingRemoteTrays = false; /* đang áp khay từ máy chủ: không gửi ngược lại */
+let applyingRemoteAdminPin = false;
 function syncActive() { return !!(labSync && labSync.getState().enabled); }
+
+function notifyStorageError(e) {
+  const now = Date.now();
+  if (now - storageErrorNotifiedAt < 3000) return;
+  storageErrorNotifiedAt = now;
+  const isQuota = !!(e && (e.name === 'QuotaExceededError' || e.code === 22 || e.code === 1014 || /quota/i.test(e.message || '')));
+  toast(isQuota
+    ? '⚠ Bộ nhớ thiết bị đã đầy — không lưu được thay đổi! Hãy sao lưu và dọn bớt dữ liệu cũ.'
+    : '⚠ Lỗi lưu dữ liệu vào bộ nhớ thiết bị.');
+  renderStorageUsage();
+}
+function safeStorageSet(key, val) {
+  try {
+    localStorage.setItem(key, val);
+    return true;
+  } catch (e) {
+    notifyStorageError(e);
+    return false;
+  }
+}
+function estimateStorageUsage() {
+  try {
+    let bytes = 0;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || k.indexOf('labentry.') !== 0) continue;
+      const v = localStorage.getItem(k) || '';
+      bytes += (k.length + v.length) * 2;
+    }
+    return { bytes, mb: bytes / (1024 * 1024), pct: Math.min(100, Math.round((bytes / (5 * 1024 * 1024)) * 100)) };
+  } catch (e) { return { bytes: 0, mb: 0, pct: 0 }; }
+}
+function renderStorageUsage() {
+  const el = $('storage-usage');
+  if (!el) return;
+  const u = estimateStorageUsage();
+  el.textContent = 'Dung lượng đã dùng trên máy: ~' + u.mb.toFixed(2) + ' MB / 5 MB (' + u.pct + '%)' + (u.pct >= 75 ? ' — sắp đầy, nên sao lưu và dọn dữ liệu cũ!' : '');
+  el.classList.toggle('warn', u.pct >= 75);
+}
 
 const $ = (id) => document.getElementById(id);
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -154,11 +198,13 @@ function recordItemHTML(rec, opts) {
   const status = store.statusOf(rec);
   /* Mẫu đang chờ mà quá ngưỡng (mặc định 60 phút) -> cảnh báo để không sót mẫu.
      Mẫu hẹn lại (F37) không tô quá hạn: nó đã có lịch xử lý riêng. */
-  const isOverdue = !isDeferred(rec) && (status === 'no-result' || status === 'pending-release') &&
+  const isOverdue = !isDeferred(rec) && !isRejected(rec) && (status === 'no-result' || status === 'pending-release') &&
     (Date.now() - new Date(rec.createdAt).getTime() > (LAB_CONFIG.overdueMinutes || 60) * 60000);
   const waitLine = isOverdue ? '<div class="record-wait">Đã chờ ' + esc(fmtWait(rec.createdAt)) + '</div>' : '';
+  const selSet = o.selectedSet || selectedUids;
+  const selAttr = o.selectAttr || 'data-select';
   const checkbox = o.selectable
-    ? '<input type="checkbox" data-select="' + rec.uid + '"' + (selectedUids.has(rec.uid) ? ' checked' : '') + '>'
+    ? '<input type="checkbox" ' + selAttr + '="' + rec.uid + '"' + (selSet.has(rec.uid) ? ' checked' : '') + '>'
     : '';
   const releaseBtn = (!o.readonly && status === 'pending-release')
     ? '<button class="icon-btn release-btn" data-action="release" data-uid="' + rec.uid + '" title="Phát hành kết quả" aria-label="Phát hành kết quả">' +
@@ -263,6 +309,12 @@ function handleListClick(e) {
   if (cb) {
     if (cb.checked) selectedUids.add(cb.dataset.select); else selectedUids.delete(cb.dataset.select);
     updateSelectBar();
+    return;
+  }
+  const pcb = e.target.closest('[data-pselect]');
+  if (pcb) {
+    if (pcb.checked) pendingSelectedUids.add(pcb.dataset.pselect); else pendingSelectedUids.delete(pcb.dataset.pselect);
+    updatePendingBatchBar();
   }
 }
 
@@ -425,7 +477,11 @@ function beepDue() {
  *   mở thẳng form của mẫu. Khi app bị thu nhỏ, nhịp kiểm tra do trình duyệt
  *   quyết định nên thông báo có thể chậm — không web app nào đảm bảo tuyệt đối. */
 const notifiedDue = new Set();
-const spokenDue = new Set(); /* (uid|timerEndsAt) đã đọc to rồi (F24) */
+const spokenDueAt = new Map(); /* key -> timestamp lần đọc gần nhất (F24/v123) */
+const spokenOverdueUids = new Set();
+let lastOverdueSpokenAt = 0;
+const SPEAK_DUE_REPEAT_MS = 120000;
+const SPEAK_OVERDUE_REPEAT_MS = 300000;
 let prevDueIds = new Set();
 let lastBurstAt = 0;
 let wakeLock = null;
@@ -686,12 +742,28 @@ function timerTick() {
     if (!notifiedDue.has(key)) { notifiedDue.add(key); showDueNotification(rec); }
     toast('Tới giờ nhập kết quả: ' + rec.testId + ' (' + ((getTestType(rec.typeId) || {}).name || rec.typeId) + ')');
   });
+  const dueToSpeak = shown.filter((r) => {
+    const key = r.uid + '|' + r.timerEndsAt;
+    const last = spokenDueAt.get(key);
+    if (!last) return true;
+    return (now - new Date(r.timerEndsAt).getTime() <= 15 * 60000) && (now - last >= SPEAK_DUE_REPEAT_MS);
+  });
+  const willSpeak = appMeta.speakDue && dueToSpeak.length > 0 && (
+    (window.LabTtsNative && typeof window.LabTtsNative.speak === 'function') ||
+    ('speechSynthesis' in window && typeof SpeechSynthesisUtterance === 'function')
+  );
   const withinBurstWindow = shown.some((r) => now - new Date(r.timerEndsAt).getTime() <= 15 * 60000);
   if (shown.length && withinBurstWindow && (newly.some((r) => shown.includes(r)) || now - lastBurstAt >= 15000)) {
-    beepDue();
+    if (willSpeak) {
+      beep(1560, 120, 0.45);
+      if (navigator.vibrate) navigator.vibrate([300, 120, 300]);
+    } else {
+      beepDue();
+    }
     lastBurstAt = now;
   }
-  speakDue(newly.filter((r) => shown.includes(r))); /* đọc to mã mẫu vừa tới giờ (F24, khi bật) */
+  speakDue(shown, now); /* đọc to mã mẫu tới giờ + nhắc lại mỗi 2 phút nếu chưa nhập (v123) */
+  checkSpeakOverdue(now, willSpeak); /* đọc nhắc mẫu quá hạn chờ nếu đã bật (v123) */
   if (newly.length) refreshCurrent();
   if (now - lastWakeCheckAt >= 5000) { lastWakeCheckAt = now; manageWakeLock(); }
   checkAutoLock(now); /* tự khóa người trực khi không thao tác (F24) */
@@ -771,10 +843,56 @@ function renderStats(all) {
 /* Tab Quản lý chỉ hiện MỘT khung tại một thời điểm (v23): mặc định là khung
    Chưa kết quả (việc cần thao tác trước); khung Chờ phát hành ẩn, mở bằng nút chuyển. */
 let managePanel = 'noresult';
+let pendingSelectMode = false;
+const pendingSelectedUids = new Set();
 
 function setManagePanel(panel) {
   managePanel = panel === 'pending' ? 'pending' : 'noresult';
+  if (managePanel !== 'pending' && pendingSelectMode) {
+    pendingSelectMode = false;
+    pendingSelectedUids.clear();
+  }
   renderManage();
+}
+
+function updatePendingBatchBar() {
+  const bar = $('pending-batch-bar');
+  if (!bar) return;
+  const total = $('list-pending') ? $('list-pending').children.length : 0;
+  bar.classList.toggle('hidden', total === 0);
+  const btnOpen = $('btn-pending-select');
+  const ctrl = $('pending-select-controls');
+  if (btnOpen) btnOpen.classList.toggle('hidden', pendingSelectMode);
+  if (ctrl) ctrl.classList.toggle('hidden', !pendingSelectMode);
+  const cnt = $('pending-sel-count');
+  if (cnt) cnt.textContent = 'Đã chọn ' + pendingSelectedUids.size;
+}
+
+function releaseSelectedPending() {
+  if (!pendingSelectedUids.size) { toast('Chưa chọn mẫu nào để phát hành'); return; }
+  if (!requireOperator('phát hành hàng loạt')) return;
+  const targets = [...pendingSelectedUids]
+    .map((uid) => store.getByUid(uid))
+    .filter((r) => r && !isDeferred(r) && !isRejected(r) && store.statusOf(r) === 'pending-release');
+  if (!targets.length) { pendingSelectedUids.clear(); pendingSelectMode = false; renderManage(); return; }
+  if (!confirm('Phát hành ' + targets.length + ' mẫu đã chọn?')) return;
+  const nowIso = new Date().toISOString();
+  let okCount = 0;
+  targets.forEach((rec) => {
+    const res = store.update(rec.uid, {
+      releaseAt: nowIso, releaser: currentOperator,
+      deferReason: '', deferNote: '', deferAt: null,
+      rejectReason: '', rejectNote: '', rejectAt: null,
+    });
+    if (res.ok) {
+      okCount += 1;
+      audit('release', 'Phát hành hàng loạt', res.record);
+    }
+  });
+  pendingSelectedUids.clear();
+  pendingSelectMode = false;
+  renderManage();
+  toast('Đã phát hành ' + okCount + ' mẫu');
 }
 
 function renderManage() {
@@ -786,7 +904,10 @@ function renderManage() {
     .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
   const noresult = all.filter((r) => !isDeferred(r) && !isRejected(r) && store.statusOf(r) === 'no-result')
     .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
-  fillList($('list-pending'), $('empty-pending'), pending, {});
+  const pendingUidSet = new Set(pending.map((r) => r.uid));
+  Array.from(pendingSelectedUids).forEach((u) => { if (!pendingUidSet.has(u)) pendingSelectedUids.delete(u); });
+  if (!pending.length) pendingSelectMode = false;
+  fillList($('list-pending'), $('empty-pending'), pending, { selectable: pendingSelectMode, selectedSet: pendingSelectedUids, selectAttr: 'data-pselect' });
   fillList($('list-noresult'), $('empty-noresult'), noresult, {});
   /* Áp dụng khung đang chọn + cập nhật số đếm trên 2 nút chuyển */
   $('group-noresult').classList.toggle('hidden', managePanel !== 'noresult');
@@ -797,6 +918,7 @@ function renderManage() {
   $('count-pending').textContent = pending.length;
   $('count-deferred').textContent = deferredRecords().length; /* F37 */
   $('count-rejected').textContent = rejectedRecords().length; /* v117 */
+  updatePendingBatchBar();
 }
 
 /* ================= Tab Lọc & Xuất PDF ================= */
@@ -828,6 +950,7 @@ function currentExportCriteria() {
     relFrom: $('f-rel-from').value || '',
     relTo: $('f-rel-to').value || '',
     defer: $('f-deferred').value || '',
+    reject: $('f-rejected') ? ($('f-rejected').value || '') : '',
   };
 }
 
@@ -884,6 +1007,7 @@ function updateAdvFilterBadge() {
   if ($('f-result-from').value || $('f-result-to').value) n += 1;
   if ($('f-rel-from').value || $('f-rel-to').value) n += 1;
   if ($('f-deferred').value) n += 1;
+  if ($('f-rejected') && $('f-rejected').value) n += 1;
   badge.textContent = String(n);
   badge.classList.toggle('hidden', n === 0);
 }
@@ -900,11 +1024,15 @@ function renderExportBreakdown(recs) {
   let released = 0;
   let pending = 0;
   let noResult = 0;
+  let deferred = 0;
+  let rejected = 0;
   let overdue = 0;
   const byType = new Map();
   recs.forEach((r) => {
     const st = store.statusOf(r);
-    if (st === 'released') released += 1;
+    if (isRejected(r)) rejected += 1;
+    else if (isDeferred(r)) deferred += 1;
+    else if (st === 'released') released += 1;
     else if (st === 'pending-release') pending += 1;
     else noResult += 1;
     if (!isDeferred(r) && !isRejected(r) && (st === 'no-result' || st === 'pending-release')
@@ -918,6 +1046,8 @@ function renderExportBreakdown(recs) {
     '<span class="breakdown-chip warn">Chờ PH: <b>' + pending + '</b></span>',
     '<span class="breakdown-chip muted">Chưa KQ: <b>' + noResult + '</b></span>',
   ];
+  if (deferred > 0) chips.push('<span class="breakdown-chip defer">Hẹn lại: <b>' + deferred + '</b></span>');
+  if (rejected > 0) chips.push('<span class="breakdown-chip rejected">Từ chối: <b>' + rejected + '</b></span>');
   if (overdue > 0) {
     chips.push('<span class="breakdown-chip overdue">Quá hạn (&gt;' + (LAB_CONFIG.overdueMinutes || 60) + 'p): <b>' + overdue + '</b></span>');
   }
@@ -991,13 +1121,17 @@ function buildCsv(recs) {
   const list = recs || [];
   const split = !!(printSettings && printSettings.resultsMode === 'split');
   const splitCols = split ? splitFieldColumns(printSettings, list) : null;
+  const tailCols = ['Ghi chú', 'Giờ nhận', 'Giờ phát hành', 'Trạng thái', 'Thời gian trả kết quả (phút)', 'KTV nhận', 'KTV thực hiện', 'KTV phát hành', 'Hẹn lại / Từ chối'];
   const head = split
-    ? ['STT', 'ID Xét Nghiệm', 'Loại xét nghiệm'].concat(splitCols.map((c) => c.fieldLabel), ['Ghi chú', 'Giờ nhận', 'Giờ phát hành', 'Trạng thái', 'Thời gian trả kết quả (phút)'])
-    : ['STT', 'ID Xét Nghiệm', 'Loại xét nghiệm', 'Kết quả', 'Ghi chú', 'Giờ nhận', 'Giờ phát hành', 'Trạng thái', 'Thời gian trả kết quả (phút)'];
+    ? ['STT', 'ID Xét Nghiệm', 'Loại xét nghiệm'].concat(splitCols.map((c) => c.fieldLabel), tailCols)
+    : ['STT', 'ID Xét Nghiệm', 'Loại xét nghiệm', 'Kết quả'].concat(tailCols);
   const lines = [head.map(cell).join(';')];
   list.forEach((rec, i) => {
     const type = getTestType(rec.typeId);
     const tatMin = rec.releaseAt ? Math.round((new Date(rec.releaseAt) - new Date(rec.createdAt)) / 60000) : '';
+    const excText = isRejected(rec)
+      ? ('Từ chối: ' + rejectReasonLabel(rec) + (rec.rejectNote ? ' (' + rec.rejectNote + ')' : ''))
+      : (isDeferred(rec) ? ('Hẹn lại: ' + deferReasonLabel(rec) + (rec.deferNote ? ' (' + rec.deferNote + ')' : '')) : '');
     const resultCells = split
       ? splitCols.map((c) => fieldCellRawValue(rec, c.fieldLabel))
       : [resultSummaryText(rec)];
@@ -1009,6 +1143,10 @@ function buildCsv(recs) {
           rec.releaseAt ? fmtFull(rec.releaseAt) : '',
           STATUS_LABELS[store.statusOf(rec)] || '',
           tatMin,
+          rec.receiver || '',
+          rec.performer || '',
+          rec.releaser || '',
+          excText,
         ])
         .map(cell).join(';')
     );
@@ -1110,6 +1248,7 @@ function exportBackupFile() {
     obj.printLayout = JSON.parse(JSON.stringify(printSettings)); /* bố cục bản in đi kèm file (đợt 2) */
     obj.printPresets = JSON.parse(JSON.stringify(printPresets)); /* thư viện mẫu bố cục (v30) */
     obj.staff = staffList.slice(); /* danh sách KTV (v30) */
+    obj.adminPin = adminPin; /* mã Quản trị phòng (v123) */
     obj.operator = currentOperator; /* KTV trực đang chọn (v30) */
     obj.auditLog = JSON.parse(JSON.stringify(auditLog)); /* nhật ký thao tác (F22) */
     obj.trays = JSON.parse(JSON.stringify(trays)); /* khay lưu mẫu (F33) */
@@ -1154,14 +1293,29 @@ function importBackupText(text, mode) {
   let filePresets = null;
   let fileAudit = null;
   let fileTrays = null;
+  let fileAdminPin;
   try {
     const raw = JSON.parse(text);
-    if (raw && Array.isArray(raw.types)) fileTypes = raw.types;
-    if (raw && raw.printLayout && typeof raw.printLayout === 'object') fileLayout = raw.printLayout;
-    if (raw && Array.isArray(raw.staff)) fileStaff = sanitizeStaffList(raw.staff);
-    if (raw && Array.isArray(raw.printPresets)) filePresets = raw.printPresets.filter((p) => p && typeof p.name === 'string' && p.name.trim() && p.settings && typeof p.settings === 'object');
-    if (raw && Array.isArray(raw.auditLog)) fileAudit = sanitizeAuditLog(raw.auditLog);
-    if (raw && Array.isArray(raw.trays)) fileTrays = LabTrayCore.sanitizeTrays(raw.trays);
+    if (raw && raw.kind === 'labentry-server-backup' && raw.state && typeof raw.state === 'object') {
+      const st = raw.state;
+      if (st.types && Array.isArray(st.types.list)) fileTypes = st.types.list;
+      if (st.staff && typeof st.staff === 'object') {
+        fileStaff = sanitizeStaffList(Object.values(st.staff).filter((x) => x && !x.deleted && x.entry).map((x) => x.entry));
+      }
+      if (st.trays && typeof st.trays === 'object') {
+        fileTrays = LabTrayCore.sanitizeTrays(Object.values(st.trays).filter((x) => x && !x.deleted && x.entry).map((x) => x.entry));
+      }
+      if (Array.isArray(st.audit)) fileAudit = sanitizeAuditLog(st.audit);
+      if (st.adminPin && st.adminPin.entry) fileAdminPin = normalizeAdminPinObj(st.adminPin.entry);
+    } else {
+      if (raw && Array.isArray(raw.types)) fileTypes = raw.types;
+      if (raw && raw.printLayout && typeof raw.printLayout === 'object') fileLayout = raw.printLayout;
+      if (raw && Array.isArray(raw.staff)) fileStaff = sanitizeStaffList(raw.staff);
+      if (raw && Array.isArray(raw.printPresets)) filePresets = raw.printPresets.filter((p) => p && typeof p.name === 'string' && p.name.trim() && p.settings && typeof p.settings === 'object');
+      if (raw && Array.isArray(raw.auditLog)) fileAudit = sanitizeAuditLog(raw.auditLog);
+      if (raw && Array.isArray(raw.trays)) fileTrays = LabTrayCore.sanitizeTrays(raw.trays);
+      if (raw && Object.prototype.hasOwnProperty.call(raw, 'adminPin')) fileAdminPin = normalizeAdminPinObj(raw.adminPin);
+    }
   } catch (e) { /* JSON hỏng: parseBackup bên dưới sẽ báo lỗi cụ thể */ }
   if (fileTypes) {
     const errs = validateTypeDefs(fileTypes);
@@ -1250,6 +1404,7 @@ function importBackupText(text, mode) {
       fileTrays.forEach((t) => { if (!LabTrayCore.getTray(trays, t.code)) { trays.push(t); addedT += 1; } });
       if (addedT > 0) saveTrays();
     }
+    if (fileAdminPin && !adminPin) { adminPin = fileAdminPin; persistAdminPin(); }
     audit('merge', 'Gộp dữ liệu từ file sao lưu: thêm ' + res.added + ' mẫu mới, bỏ qua ' + res.skipped + ' mẫu trùng', null);
     if (fileTypes) persistTypes();
     refreshTypeSelects();
@@ -1283,6 +1438,7 @@ function importBackupText(text, mode) {
        không có thì GIỮ khay của máy — vị trí mẫu gắn với khay vật lý, tránh
        mất trắng khi phục hồi một file sao lưu cũ */
     if (fileTrays) { trays = fileTrays; saveTrays(); }
+    if (fileAdminPin !== undefined) { adminPin = fileAdminPin; persistAdminPin(); }
     audit('restore', 'Phục hồi toàn bộ từ file sao lưu: ' + res.count + ' bản ghi (file xuất lúc ' + when + ')', null);
     if (fileTypes) persistTypes();
     refreshTypeSelects();
@@ -1394,12 +1550,12 @@ function ensureBuiltinTypes(opts) {
   setTestTypes(cur);
   if (!opts || opts.persist !== false) {
     typesCustom = true;
-    try { localStorage.setItem(TYPES_KEY, JSON.stringify(getTestTypes())); } catch (e) { /* bỏ qua */ }
+    safeStorageSet(TYPES_KEY, JSON.stringify(getTestTypes()));
   }
 }
 
 function persistTypes() {
-  try { localStorage.setItem(TYPES_KEY, JSON.stringify(getTestTypes())); } catch (e) { /* bỏ qua */ }
+  safeStorageSet(TYPES_KEY, JSON.stringify(getTestTypes()));
   typesCustom = true;
   if (labSync && !applyingRemoteTypes) labSync.notifyTypes(); /* v87: danh mục đổi -> gửi cho các máy khác */
 }
@@ -1789,7 +1945,30 @@ function openForm(uid) {
   ['input-receiver', 'input-performer', 'input-releaser'].forEach((id) => { $(id).dataset.prev = $(id).value; });
   hideFormError();
   renderFields();
+  formState.initialSnap = currentFormSnapshot();
   switchView('form');
+}
+
+function currentFormSnapshot() {
+  return JSON.stringify({
+    testId: $('input-testid').value,
+    typeId: formState.typeId,
+    results: formState.results,
+    note: $('input-note').value,
+    urgent: $('input-urgent').checked,
+    releaseAt: $('input-release').value,
+    receiver: $('input-receiver').value,
+    performer: $('input-performer').value,
+    releaser: $('input-releaser').value,
+  });
+}
+function formIsDirty() {
+  return !!formState.initialSnap && currentFormSnapshot() !== formState.initialSnap;
+}
+function leaveForm() {
+  if (formIsDirty() && !confirm('Form đang có thay đổi chưa lưu — bạn muốn bỏ các thay đổi này?')) return;
+  formState.initialSnap = '';
+  switchView(mainView);
 }
 
 /* Bấm một nút nhập nhanh: điền CẢ bộ kết quả theo mẫu đã định cho loại XN
@@ -1998,6 +2177,7 @@ function saveForm() {
     if (oldReleaseAt && !payload.releaseAt) audit('unrelease', 'Xóa giờ phát hành qua form nhập', res.record);
   }
   toast('Đã lưu kết quả');
+  formState.initialSnap = '';
   if (wasAdd) {
     /* Nhận mẫu MỚI (F25, theo yêu cầu của Minh 2026-11-06): dù form được mở từ
        tab Hôm nay hay tab Quản lý, lưu xong là chuyển sang tab Quản lý, khung
@@ -3605,8 +3785,12 @@ function closeScanner() {
    nhận mẫu / lưu kết quả / phát hành đều đóng dấu tên người đó lên bản ghi. */
 const STAFF_KEY = 'labentry.staff.v1';
 const OPERATOR_KEY = 'labentry.operator.v1';
+const ADMIN_PIN_KEY = 'labentry.adminpin.v1';
 let staffList = [];
 let currentOperator = '';
+let adminPin = null;
+let pinFailCount = 0;
+let pinLockedUntil = 0;
 
 function normalizeStaffEntry(x) {
   if (typeof x === 'string' && x.trim()) return { name: x.trim(), salt: '', pinHash: null, sig: '' };
@@ -3621,6 +3805,12 @@ function normalizeStaffEntry(x) {
   }
   return null;
 }
+function normalizeAdminPinObj(x) {
+  if (!x || typeof x !== 'object') return null;
+  const pinHash = typeof x.pinHash === 'string' && x.pinHash ? x.pinHash : null;
+  if (!pinHash) return null;
+  return { salt: typeof x.salt === 'string' ? x.salt : '', pinHash };
+}
 
 function loadStaff() {
   try {
@@ -3629,11 +3819,22 @@ function loadStaff() {
   } catch (e) { staffList = []; }
   try { currentOperator = localStorage.getItem(OPERATOR_KEY) || ''; } catch (e) { currentOperator = ''; }
 }
+function loadAdminPin() {
+  try { adminPin = normalizeAdminPinObj(JSON.parse(localStorage.getItem(ADMIN_PIN_KEY) || 'null')); }
+  catch (e) { adminPin = null; }
+}
+function persistAdminPin() {
+  if (adminPin) safeStorageSet(ADMIN_PIN_KEY, JSON.stringify(adminPin));
+  else { try { localStorage.removeItem(ADMIN_PIN_KEY); } catch (e) { /* bỏ qua */ } }
+  if (labSync && !applyingRemoteAdminPin) labSync.notifyAdminPin(adminPin);
+  renderAdminPinUi();
+  populateLockApprovers();
+}
 function persistStaff() {
-  try { localStorage.setItem(STAFF_KEY, JSON.stringify(staffList)); } catch (e) { /* bỏ qua */ }
+  safeStorageSet(STAFF_KEY, JSON.stringify(staffList));
   if (labSync && !applyingRemoteStaff) labSync.notifyStaff(staffList); /* v87: KTV (tên, PIN băm, chữ ký) dùng chung */
 }
-function persistOperator() { try { localStorage.setItem(OPERATOR_KEY, currentOperator); } catch (e) { /* bỏ qua */ } }
+function persistOperator() { safeStorageSet(OPERATOR_KEY, currentOperator); }
 
 function staffNames() { return staffList.map((x) => x.name); }
 function findStaff(name) { return staffList.find((x) => x.name === name) || null; }
@@ -3656,28 +3857,141 @@ function renderOperatorControls() {
   updateLockOverlay();
 }
 
-/* v103: chưa đăng nhập KTV trực thì KHÓA XEM — phủ một màn hình khóa lên
-   toàn bộ app (danh sách kết quả, banner tới hạn, bản xem trước... đều nằm
-   dưới lớp phủ), chỉ chừa modal nhập PIN và thông báo nổi ở trên. Mở khóa
-   bằng chính ô chọn KTV + PIN trên màn hình khóa. Chưa có KTV nào trong
-   danh sách thì hiện nút mở quản lý KTV để tạo người đầu tiên. */
+function populateLockApprovers() {
+  const sel = $('lock-approver-select');
+  if (!sel) return;
+  const opts = [];
+  if (adminPin && adminPin.pinHash) {
+    opts.push('<option value="__ADMIN__">Mã Quản trị phòng</option>');
+  }
+  staffList.forEach((st) => {
+    if (st.pinHash) opts.push('<option value="staff:' + esc(st.name) + '">KTV: ' + esc(st.name) + '</option>');
+  });
+  sel.innerHTML = opts.length ? opts.join('') : '<option value="">(chưa có PIN xác nhận)</option>';
+}
+
+function showLockCreateError(msg) {
+  const el = $('lock-create-error');
+  if (!el) return;
+  if (!msg) { el.classList.add('hidden'); el.textContent = ''; return; }
+  el.textContent = msg;
+  el.classList.remove('hidden');
+}
+
+function openLockCreateBox() {
+  const loginBox = $('lock-login-box');
+  const createBox = $('lock-create-box');
+  if (!loginBox || !createBox) return;
+  loginBox.classList.add('hidden');
+  createBox.classList.remove('hidden');
+  if ($('lock-new-name')) $('lock-new-name').value = '';
+  if ($('lock-new-pin')) $('lock-new-pin').value = '';
+  if ($('lock-new-pin2')) $('lock-new-pin2').value = '';
+  if ($('lock-approver-pin')) $('lock-approver-pin').value = '';
+  showLockCreateError('');
+  const needApproval = staffList.length > 0;
+  const apBox = $('lock-approver-box');
+  if (apBox) apBox.classList.toggle('hidden', !needApproval);
+  if (needApproval) populateLockApprovers();
+  setTimeout(() => { try { $('lock-new-name').focus(); } catch (e) { /* bỏ qua */ } }, 40);
+}
+
+function closeLockCreateBox() {
+  const loginBox = $('lock-login-box');
+  const createBox = $('lock-create-box');
+  if (loginBox) loginBox.classList.remove('hidden');
+  if (createBox) createBox.classList.add('hidden');
+  showLockCreateError('');
+}
+
+async function submitLockCreate() {
+  const needApproval = staffList.length > 0;
+  if (needApproval && Date.now() < pinLockedUntil) {
+    const sec = Math.ceil((pinLockedUntil - Date.now()) / 1000);
+    showLockCreateError('Nhập sai PIN quá nhiều lần — thử lại sau ' + sec + ' giây.');
+    return;
+  }
+  const name = ($('lock-new-name') ? $('lock-new-name').value : '').trim().replace(/\s+/g, ' ');
+  if (!name) { showLockCreateError('Chưa nhập họ tên KTV mới'); return; }
+  if (staffList.some((x) => x.name.toLowerCase() === name.toLowerCase())) {
+    showLockCreateError('Tên KTV này đã có trong danh sách');
+    return;
+  }
+  const pin = $('lock-new-pin') ? $('lock-new-pin').value : '';
+  const pin2 = $('lock-new-pin2') ? $('lock-new-pin2').value : '';
+  if (pin.length !== 6) { showLockCreateError('PIN phải đúng 6 ký tự'); return; }
+  if (pin !== pin2) { showLockCreateError('Hai lần nhập PIN chưa khớp nhau'); return; }
+
+  let approverDesc = '';
+  if (needApproval) {
+    const approver = $('lock-approver-select') ? $('lock-approver-select').value : '';
+    const apPin = $('lock-approver-pin') ? $('lock-approver-pin').value : '';
+    if (!approver) {
+      showLockCreateError('Chưa có KTV nào đặt PIN hoặc mã Quản trị — hãy đăng nhập trước để thiết lập.');
+      return;
+    }
+    if (apPin.length !== 6) {
+      showLockCreateError('Nhập đủ 6 ký tự PIN của người xác nhận');
+      return;
+    }
+    let ok = false;
+    if (approver === '__ADMIN__') {
+      ok = await verifyAdminPin(apPin);
+      approverDesc = 'Quản trị phòng';
+    } else if (approver.indexOf('staff:') === 0) {
+      const apName = approver.slice(6);
+      ok = await verifyStaffPin(apName, apPin);
+      approverDesc = apName;
+    }
+    if (!ok) {
+      pinFailCount += 1;
+      if ($('lock-approver-pin')) $('lock-approver-pin').value = '';
+      if (pinFailCount >= 5) {
+        pinLockedUntil = Date.now() + 15000;
+        pinFailCount = 0;
+        showLockCreateError('PIN xác nhận sai quá 5 lần — tạm khóa 15 giây.');
+      } else {
+        showLockCreateError('PIN xác nhận chưa đúng — không thể tạo KTV mới.');
+      }
+      return;
+    }
+    pinFailCount = 0;
+    pinLockedUntil = 0;
+  }
+
+  const salt = newSalt();
+  const pinHash = await hashPin(pin, salt);
+  staffList.push({ name, salt, pinHash, sig: '' });
+  persistStaff();
+  closeLockCreateBox();
+  setOperator(name);
+  audit('staff-add', 'Tạo KTV trên màn hình khóa: ' + name + (approverDesc ? ' (xác thực bởi ' + approverDesc + ')' : ' (KTV đầu tiên)'), null);
+  audit('operator', 'Đổi người trực: (chưa chọn) → ' + name, null);
+  toast('Đã tạo và đăng nhập KTV ' + name);
+}
+
+/* v103/v123: chưa đăng nhập KTV trực thì KHÓA XEM — hỗ trợ tạo KTV mới ngay trên
+   màn hình khóa theo Mức an toàn (0 KTV tạo tự do; >=1 KTV cần PIN xác thực). */
 function updateLockOverlay() {
   const ov = $('lock-overlay');
   if (!ov) return;
   const locked = !currentOperator;
   ov.classList.toggle('hidden', !locked);
-  if (!locked) return;
+  if (!locked) { closeLockCreateBox(); return; }
   const empty = staffList.length === 0;
   const sel = $('lock-operator-select');
+  const lbl = $('lock-operator-label');
   if (sel) sel.classList.toggle('hidden', empty);
-  const btn = $('lock-staff-btn');
-  if (btn) btn.classList.toggle('hidden', !empty);
+  if (lbl) lbl.classList.toggle('hidden', empty);
+  const createBtn = $('lock-create-btn');
+  if (createBtn) createBtn.textContent = empty ? 'Tạo KTV đầu tiên' : '+ Tạo KTV mới';
   const txt = $('lock-text');
   if (txt) {
     txt.textContent = empty
-      ? 'Chưa có KTV nào trong danh sách — hãy tạo KTV đầu tiên để bắt đầu.'
+      ? 'Chưa có KTV nào trong danh sách — hãy tạo KTV đầu tiên hoặc kết nối máy chủ LAN.'
       : 'Chọn KTV trực và nhập PIN để xem kết quả xét nghiệm.';
   }
+  populateLockApprovers();
 }
 
 function setOperator(name) {
@@ -3754,18 +4068,33 @@ async function verifyStaffPin(name, pin) {
   return st.pinHash.length === 16 && legacyFallbackHash((st.salt || '') + ':' + pin) === st.pinHash;
 }
 
-let pinSession = null; /* { mode: 'verify' | 'set', name, resolve } */
+async function verifyAdminPin(pin) {
+  if (!adminPin || !adminPin.pinHash) return false;
+  if ((await hashPin(pin, adminPin.salt)) === adminPin.pinHash) return true;
+  return adminPin.pinHash.length === 16 && legacyFallbackHash((adminPin.salt || '') + ':' + pin) === adminPin.pinHash;
+}
+
+let pinSession = null; /* { mode: 'verify' | 'set' | 'admin-verify' | 'admin-set', name, resolve } */
 
 function pinPrompt(mode, name) {
   return new Promise((resolve) => {
     pinSession = { mode, name, resolve };
-    $('pin-title').textContent = mode === 'set' ? 'Tạo mã PIN' : 'Nhập mã PIN';
-    $('pin-desc').textContent = mode === 'set'
-      ? 'Tạo PIN 6 ký tự cho KTV ' + name + '. Từ nay, đổi sang tên này làm KTV trực phải nhập đúng PIN này.'
-      : 'Nhập PIN 6 ký tự của KTV ' + name + ' để tiếp tục.';
+    if (mode === 'admin-set') {
+      $('pin-title').textContent = 'Đặt mã Quản trị phòng';
+      $('pin-desc').textContent = 'Tạo mã PIN 6 ký tự cho Quản trị phòng (dùng để đặt lại PIN KTV quên mật khẩu, xóa KTV cũ hoặc xác thực tạo KTV mới).';
+    } else if (mode === 'admin-verify') {
+      $('pin-title').textContent = 'Xác thực Quản trị phòng';
+      $('pin-desc').textContent = 'Nhập mã Quản trị phòng (6 ký tự) để tiếp tục.';
+    } else if (mode === 'set') {
+      $('pin-title').textContent = 'Tạo mã PIN';
+      $('pin-desc').textContent = 'Tạo PIN 6 ký tự cho KTV ' + name + '. Từ nay, đổi sang tên này làm KTV trực phải nhập đúng PIN này.';
+    } else {
+      $('pin-title').textContent = 'Nhập mã PIN';
+      $('pin-desc').textContent = 'Nhập PIN 6 ký tự của KTV ' + name + ' để tiếp tục.';
+    }
     $('pin-input').value = '';
     $('pin-input2').value = '';
-    $('pin-input2').classList.toggle('hidden', mode !== 'set');
+    $('pin-input2').classList.toggle('hidden', mode !== 'set' && mode !== 'admin-set');
     $('pin-error').classList.add('hidden');
     $('pin-modal').classList.remove('hidden');
     setTimeout(() => { try { $('pin-input').focus(); } catch (e) { /* bỏ qua */ } }, 60);
@@ -3792,18 +4121,48 @@ async function submitPinModal() {
     const pinHash = await hashPin(pin, salt);
     const st = findStaff(name);
     if (st) { st.salt = salt; st.pinHash = pinHash; }
-    else staffList.push({ name, salt, pinHash });
+    else staffList.push({ name, salt, pinHash, sig: '' });
     persistStaff();
     renderStaffList();
     closePinModal(true);
+  } else if (mode === 'admin-set') {
+    if (pin.length !== 6) { err('Mã Quản trị phải đúng 6 ký tự (chữ, số hoặc ký hiệu đều được)'); return; }
+    if (pin !== $('pin-input2').value) { err('Hai lần nhập mã Quản trị chưa khớp nhau'); return; }
+    const salt = newSalt();
+    const pinHash = await hashPin(pin, salt);
+    adminPin = { salt, pinHash };
+    persistAdminPin();
+    renderStaffList();
+    closePinModal(true);
   } else {
-    if (await verifyStaffPin(name, pin)) closePinModal(true);
-    else { err('PIN chưa đúng — mời nhập lại'); $('pin-input').value = ''; }
+    if (Date.now() < pinLockedUntil) {
+      const sec = Math.ceil((pinLockedUntil - Date.now()) / 1000);
+      err('Nhập sai nhiều lần — tạm khóa thử lại sau ' + sec + ' giây');
+      return;
+    }
+    const ok = mode === 'admin-verify' ? await verifyAdminPin(pin) : await verifyStaffPin(name, pin);
+    if (ok) {
+      pinFailCount = 0;
+      pinLockedUntil = 0;
+      closePinModal(true);
+    } else {
+      pinFailCount += 1;
+      $('pin-input').value = '';
+      if (pinFailCount >= 5) {
+        pinLockedUntil = Date.now() + 15000;
+        pinFailCount = 0;
+        err('Nhập sai quá 5 lần — tạm khóa nhập PIN 15 giây');
+      } else {
+        err('PIN chưa đúng — mời nhập lại');
+      }
+    }
   }
 }
 
 function promptPinVerify(name) { return pinPrompt('verify', name); }
 function promptPinSet(name) { return pinPrompt('set', name); }
+function promptAdminPinVerify() { return pinPrompt('admin-verify', ''); }
+function promptAdminPinSet() { return pinPrompt('admin-set', ''); }
 
 /* Đổi KTV trực: phải nhập đúng PIN của người được chọn (chưa có PIN thì tạo luôn).
    Bỏ chọn (về "chưa chọn") thì không hỏi PIN. */
@@ -3839,9 +4198,48 @@ async function changeStaffPin(name) {
   renderStaffList();
 }
 
+async function setupOrChangeAdminPin() {
+  if (adminPin && adminPin.pinHash && !(await promptAdminPinVerify())) return;
+  if (await promptAdminPinSet()) toast('Đã cập nhật mã Quản trị phòng');
+}
+
+async function resetStaffPinByAdmin(name) {
+  if (!adminPin || !adminPin.pinHash) { toast('Chưa đặt mã Quản trị phòng'); return; }
+  const st = findStaff(name);
+  if (!st) return;
+  if (!(await promptAdminPinVerify())) return;
+  if (await promptPinSet(name)) {
+    audit('staff-pin-reset', 'Quản trị đặt lại PIN cho KTV ' + name, null);
+    toast('Đã đặt lại PIN cho KTV ' + name);
+  }
+  renderStaffList();
+}
+
+async function adminDeleteStaff(name) {
+  if (!adminPin || !adminPin.pinHash) { toast('Chưa đặt mã Quản trị phòng'); return; }
+  if (name === currentOperator) { toast('Đang đăng nhập tên này — hãy dùng nút Xóa bình thường'); return; }
+  if (!findStaff(name)) return;
+  if (!(await promptAdminPinVerify())) return;
+  if (!confirm('Quản trị xóa KTV "' + name + '" khỏi danh sách?\n\nCác mẫu đã đóng dấu tên người này trước đây vẫn giữ nguyên.')) return;
+  staffList = staffList.filter((n) => n.name !== name);
+  persistStaff();
+  renderStaffList();
+  renderOperatorControls();
+  audit('staff-del', 'Quản trị xóa KTV: ' + name, null);
+  toast('Đã xóa KTV ' + name);
+}
+
+function renderAdminPinUi() {
+  const statusEl = $('admin-pin-status');
+  const btnEl = $('btn-admin-pin');
+  if (statusEl) statusEl.textContent = adminPin && adminPin.pinHash ? '🛡️ Đã đặt mã Quản trị phòng' : 'Chưa đặt mã Quản trị phòng';
+  if (btnEl) btnEl.textContent = adminPin && adminPin.pinHash ? 'Đổi mã Quản trị' : 'Đặt mã Quản trị';
+}
+
 function renderStaffList() {
   const ul = $('staff-list');
   ul.innerHTML = '';
+  const hasAdmin = !!(adminPin && adminPin.pinHash);
   staffList.forEach((st) => {
     const li = document.createElement('li');
     li.innerHTML = '<span class="staff-name">' + esc(st.name) + '</span>' +
@@ -3850,10 +4248,13 @@ function renderStaffList() {
       '<span class="staff-pin-state">' + (st.sig ? '✍️ đã ký' : 'chưa ký') + '</span>' +
       '<button type="button" class="mini-btn" data-staff-sig="' + esc(st.name) + '">Chữ ký</button>' +
       '<button type="button" class="mini-btn" data-staff-pin="' + esc(st.name) + '">' + (st.pinHash ? 'Đổi PIN' : 'Đặt PIN') + '</button>' +
+      (hasAdmin ? '<button type="button" class="mini-btn" data-staff-reset="' + esc(st.name) + '">Đặt lại PIN</button>' : '') +
+      (hasAdmin && st.name !== currentOperator ? '<button type="button" class="mini-btn danger" data-staff-admin-del="' + esc(st.name) + '">QT xóa</button>' : '') +
       '<button type="button" class="mini-btn danger" data-staff-del="' + esc(st.name) + '">Xóa</button>';
     ul.appendChild(li);
   });
   $('staff-empty').classList.toggle('hidden', staffList.length > 0);
+  renderAdminPinUi();
 }
 
 function openStaffDialog() { renderStaffList(); $('staff-modal').classList.remove('hidden'); }
@@ -3865,6 +4266,7 @@ function closeStaffDialog() { $('staff-modal').classList.add('hidden'); }
  * Vẽ trực tiếp trên khung vẽ hoặc tải ảnh; khi in, ô ký nào gắn với KTV
  * này (ở cấu hình bản in) sẽ hiện ảnh chữ ký trong khoảng ký tên. */
 let sigTarget = '';
+let sigAuthorized = '';
 let sigDrawn = false;
 let sigStroke = null;
 function sigStaff() { return staffList.find((x) => x.name === sigTarget) || null; }
@@ -3886,9 +4288,22 @@ function sigDrawImage(img) {
   g.drawImage(img, (c.width - w) / 2, (c.height - h) / 2, w, h);
   sigDrawn = true;
 }
-function openSigDialog(name) {
-  sigTarget = name;
+async function openSigDialog(name) {
   const st = staffList.find((x) => x.name === name);
+  if (!st) return;
+  if (name !== currentOperator) {
+    if (st.pinHash) {
+      if (!(await promptPinVerify(name))) {
+        toast('Không đúng PIN — không thể sửa chữ ký của ' + name);
+        return;
+      }
+    } else {
+      toast('Chỉ sửa được chữ ký của chính mình');
+      return;
+    }
+  }
+  sigTarget = name;
+  sigAuthorized = name;
   $('sig-title').textContent = 'Chữ ký của ' + name;
   $('btn-sig-remove').classList.toggle('hidden', !(st && st.sig));
   clearSigPad();
@@ -3899,7 +4314,7 @@ function openSigDialog(name) {
     img.src = st.sig;
   }
 }
-function closeSigDialog() { $('sig-modal').classList.add('hidden'); sigTarget = ''; sigStroke = null; }
+function closeSigDialog() { $('sig-modal').classList.add('hidden'); sigTarget = ''; sigAuthorized = ''; sigStroke = null; }
 function sigPadPos(e) {
   const c = $('sig-pad');
   const r = c.getBoundingClientRect();
@@ -3968,7 +4383,7 @@ function sigPadExport() {
 }
 function saveSigFromDialog() {
   const st = sigStaff();
-  if (!st) { closeSigDialog(); return; }
+  if (!st || sigAuthorized !== st.name) { toast('Không có quyền sửa chữ ký KTV này'); closeSigDialog(); return; }
   const url = sigDrawn ? sigPadExport() : '';
   if (!url) { toast('Chưa có chữ ký — hãy vẽ trong khung hoặc tải ảnh lên trước'); return; }
   st.sig = url;
@@ -3981,7 +4396,7 @@ function saveSigFromDialog() {
 }
 function removeSigFromDialog() {
   const st = sigStaff();
-  if (!st) { closeSigDialog(); return; }
+  if (!st || sigAuthorized !== st.name) { toast('Không có quyền sửa chữ ký KTV này'); closeSigDialog(); return; }
   st.sig = '';
   persistStaff();
   audit('staff-sig', 'Xóa chữ ký của KTV ' + st.name, null);
@@ -4001,7 +4416,7 @@ function sigFileToPad(file) {
 
 async function addStaffFromDialog() {
   const inp = $('input-staff-name');
-  const name = inp.value.trim();
+  const name = inp.value.trim().replace(/\s+/g, ' ');
   if (!name) { toast('Chưa nhập họ tên KTV'); return; }
   if (staffList.some((n) => n.name.toLowerCase() === name.toLowerCase())) { toast('Đã có KTV này trong danh sách'); return; }
   const pin = $('input-staff-pin').value;
@@ -4009,7 +4424,7 @@ async function addStaffFromDialog() {
   if (pin !== $('input-staff-pin2').value) { toast('Hai lần nhập PIN chưa khớp nhau'); return; }
   const salt = newSalt();
   const pinHash = await hashPin(pin, salt);
-  staffList.push({ name, salt, pinHash });
+  staffList.push({ name, salt, pinHash, sig: '' });
   persistStaff();
   inp.value = '';
   $('input-staff-pin').value = '';
@@ -4049,11 +4464,11 @@ const AUDIT_KEY = 'labentry.audit.v1';
 const AUDIT_CAP = 2000;
 const AUDIT_LABELS = {
   receive: 'Nhận mẫu', save: 'Nhập/sửa kết quả', release: 'Phát hành', unrelease: 'Hủy phát hành',
-  delete: 'Xóa mẫu', 'staff-add': 'Thêm KTV', 'staff-del': 'Xóa KTV', 'staff-sig': 'Chữ ký KTV', operator: 'Đổi người trực',
+  delete: 'Xóa mẫu', 'staff-add': 'Thêm KTV', 'staff-del': 'Xóa KTV', 'staff-sig': 'Chữ ký KTV', 'staff-pin-reset': 'Đặt lại PIN KTV', operator: 'Đổi người trực',
   defer: 'Hẹn lại mẫu', undefer: 'Bỏ hẹn lại',
   reject: 'Từ chối mẫu', unreject: 'Bỏ từ chối', convert: 'Chuyển loại mẫu',
   restore: 'Phục hồi dữ liệu', merge: 'Gộp dữ liệu',
-  'tray-create': 'Tạo khay', 'tray-place': 'Cắm mẫu vào khay', 'tray-remove': 'Rút mẫu khỏi khay', 'tray-dispose': 'Hủy mẫu trong khay', 'tray-delete': 'Xóa khay',
+  'tray-create': 'Tạo khay', 'tray-edit': 'Sửa khay', 'tray-place': 'Cắm mẫu vào khay', 'tray-remove': 'Rút mẫu khỏi khay', 'tray-dispose': 'Hủy mẫu trong khay', 'tray-delete': 'Xóa khay',
 };
 let auditLog = [];
 
@@ -4082,7 +4497,7 @@ function loadAuditLog() {
 }
 
 function saveAuditLog() {
-  try { localStorage.setItem(AUDIT_KEY, JSON.stringify(auditLog)); } catch (e) { /* đầy bộ nhớ: bỏ qua */ }
+  safeStorageSet(AUDIT_KEY, JSON.stringify(auditLog));
 }
 
 function audit(action, detail, rec) {
@@ -4214,7 +4629,7 @@ let printSettings = null;
  *    chưa có thì mở form nhập); không thấy thì báo ngay tại màn hình quét.
  * (Mục 2 trong danh sách đề xuất ban đầu — hoãn báo động — Minh không chọn.) */
 const META_KEY = 'labentry.meta.v1';
-let appMeta = { lastBackupAt: null, autoLockMin: 10, speakDue: false, backupNagUntil: '', deferDay: '', lastActAt: 0 };
+let appMeta = { lastBackupAt: null, autoLockMin: 10, speakDue: false, speakOverdue: false, trayAppend: false, backupNagUntil: '', deferDay: '', lastActAt: 0 };
 
 function loadMeta() {
   try {
@@ -4223,6 +4638,8 @@ function loadMeta() {
       if (typeof m.lastBackupAt === 'string' && !isNaN(Date.parse(m.lastBackupAt))) appMeta.lastBackupAt = m.lastBackupAt;
       if ([0, 5, 10, 15, 30].indexOf(m.autoLockMin) >= 0) appMeta.autoLockMin = m.autoLockMin;
       appMeta.speakDue = m.speakDue === true;
+      appMeta.speakOverdue = m.speakOverdue === true;
+      appMeta.trayAppend = m.trayAppend === true;
       if (typeof m.backupNagUntil === 'string') appMeta.backupNagUntil = m.backupNagUntil;
       if (typeof m.deferDay === 'string') appMeta.deferDay = m.deferDay; /* F37: ngày linh vật đã báo cáo mẫu hẹn lại */
       if (typeof m.lastActAt === 'number' && m.lastActAt > 0) appMeta.lastActAt = m.lastActAt; /* v82: mốc thao tác thật gần nhất (cho tự khóa qua lần mở app) */
@@ -4231,7 +4648,7 @@ function loadMeta() {
 }
 
 function saveMeta() {
-  try { localStorage.setItem(META_KEY, JSON.stringify(appMeta)); } catch (e) { /* bỏ qua */ }
+  safeStorageSet(META_KEY, JSON.stringify(appMeta));
 }
 
 /* ---- 1) Nhắc sao lưu ---- */
@@ -4257,6 +4674,7 @@ function renderBackupNag() {
 }
 
 function renderBackupLast() {
+  renderStorageUsage();
   const el = $('backup-last');
   if (!el) return;
   el.textContent = appMeta.lastBackupAt
@@ -4284,11 +4702,27 @@ function anyModalOpen() {
   return !!document.querySelector('.modal:not(.hidden)');
 }
 
+function anyBlockingModalOpen() {
+  return ['scanner-modal', 'pin-modal', 'defer-modal', 'reject-modal', 'sig-modal', 'tray-edit-modal']
+    .some((id) => { const el = $(id); return el && !el.classList.contains('hidden'); });
+}
+
+function closeNonBlockingModals() {
+  closeSummary();
+  closeStaffDialog();
+  closeSessionList();
+  closeConvertModal();
+  if ($('more-modal')) $('more-modal').classList.add('hidden');
+  if ($('cal-guide-modal')) $('cal-guide-modal').classList.add('hidden');
+  if ($('sync-modal')) $('sync-modal').classList.add('hidden');
+}
+
 function checkAutoLock(now) {
   if (!currentOperator || !appMeta.autoLockMin) return;
-  if (scannerState || anyModalOpen()) return; /* đang quét/xem/nhập PIN thì không khóa giữa chừng */
+  if (scannerState || anyBlockingModalOpen()) return; /* đang quét hoặc đang nhập thao tác trong hộp thoại thì không khóa giữa chừng */
   if (now - lastActivityAt < appMeta.autoLockMin * 60000) return;
   const name = currentOperator;
+  closeNonBlockingModals();
   audit('operator', 'Tự khóa người trực sau ' + appMeta.autoLockMin + ' phút không thao tác (' + name + ')', null);
   setOperator('');
   toast('Đã tự khóa KTV trực do không thao tác — hãy chọn lại người trực để tiếp tục');
@@ -4302,22 +4736,105 @@ function restoreActivityClock() {
   checkAutoLock(Date.now());
 }
 
-/* ---- 6) Đọc to mã mẫu khi tới giờ ---- */
-function speakDue(recs) {
+/* ---- 6) Đọc to mã mẫu khi tới giờ & quá hạn chờ ---- */
+function formatTestIdForSpeech(id) {
+  return String(id || '').trim().replace(/\d{4,}/g, (m) => m.split('').join(' '));
+}
+
+function speakText(text) {
+  if (!text) return false;
   try {
-    if (!appMeta.speakDue || !recs.length) return;
-    if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance !== 'function') return;
-    const fresh = recs.filter((r) => !spokenDue.has(r.uid + '|' + r.timerEndsAt));
-    if (!fresh.length) return;
-    fresh.forEach((r) => spokenDue.add(r.uid + '|' + r.timerEndsAt));
-    const text = fresh.length === 1
-      ? 'Mẫu ' + fresh[0].testId + ' tới giờ nhập kết quả'
-      : 'Có ' + fresh.length + ' mẫu tới giờ nhập kết quả: ' + fresh.map((r) => r.testId).join(', ');
+    if (window.LabTtsNative && typeof window.LabTtsNative.speak === 'function') {
+      if (window.LabTtsNative.speak(text) === 'OK') return true;
+    }
+  } catch (e) { /* rơi xuống Web Speech API */ }
+  try {
+    if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance !== 'function') return false;
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'vi-VN';
+    u.rate = 0.95;
+    if (typeof window.speechSynthesis.getVoices === 'function') {
+      const voices = window.speechSynthesis.getVoices() || [];
+      const vi = voices.find((v) => v && v.lang && /^vi/i.test(v.lang));
+      if (vi) u.voice = vi;
+    }
     window.speechSynthesis.speak(u);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function speakDue(recs, nowMs) {
+  try {
+    if (!appMeta.speakDue || !recs.length) return;
+    const now = typeof nowMs === 'number' ? nowMs : Date.now();
+    const toSpeak = recs.filter((r) => {
+      const key = r.uid + '|' + r.timerEndsAt;
+      const last = spokenDueAt.get(key);
+      if (!last) return true;
+      const overdueMs = now - new Date(r.timerEndsAt).getTime();
+      return overdueMs <= 15 * 60000 && (now - last >= SPEAK_DUE_REPEAT_MS);
+    });
+    if (!toSpeak.length) return;
+    const isRepeat = toSpeak.every((r) => spokenDueAt.has(r.uid + '|' + r.timerEndsAt));
+    toSpeak.forEach((r) => spokenDueAt.set(r.uid + '|' + r.timerEndsAt, now));
+    let text = '';
+    if (!currentOperator) {
+      text = (isRepeat ? 'Nhắc lại: có ' : 'Có ') + toSpeak.length + ' mẫu tới giờ nhập kết quả';
+    } else if (toSpeak.length === 1) {
+      const r = toSpeak[0];
+      const type = getTestType(r.typeId);
+      const tName = type ? type.name : '';
+      text = (isRepeat ? 'Nhắc lại: mẫu ' : 'Mẫu ') + formatTestIdForSpeech(r.testId) +
+        (tName ? ', ' + tName : '') +
+        (isRepeat ? ' đã quá giờ nhập kết quả' : ' tới giờ nhập kết quả');
+    } else {
+      const ids = toSpeak.slice(0, 3).map((r) => formatTestIdForSpeech(r.testId)).join(', ');
+      text = (isRepeat ? 'Nhắc lại: có ' : 'Có ') + toSpeak.length + ' mẫu tới giờ nhập kết quả: ' + ids +
+        (toSpeak.length > 3 ? ' và ' + (toSpeak.length - 3) + ' mẫu nữa' : '');
+    }
+    speakText(text);
   } catch (e) { /* thiết bị không đọc được: bỏ qua */ }
+}
+
+function overdueRecords(nowMs) {
+  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  const overMs = (LAB_CONFIG.overdueMinutes || 60) * 60000;
+  return store.getAll().filter((r) => {
+    if (isDeferred(r) || isRejected(r)) return false;
+    const st = store.statusOf(r);
+    if (st !== 'no-result' && st !== 'pending-release') return false;
+    return now - new Date(r.createdAt).getTime() > overMs;
+  }).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+}
+
+function checkSpeakOverdue(nowMs, alreadySpoke) {
+  if (!appMeta.speakOverdue || alreadySpoke) return;
+  const now = typeof nowMs === 'number' ? nowMs : Date.now();
+  const ov = overdueRecords(now);
+  if (!ov.length) return;
+  const hasNew = ov.some((r) => !spokenOverdueUids.has(r.uid));
+  if (!hasNew && (now - lastOverdueSpokenAt < SPEAK_OVERDUE_REPEAT_MS)) return;
+  ov.forEach((r) => spokenOverdueUids.add(r.uid));
+  lastOverdueSpokenAt = now;
+  let text = '';
+  if (!currentOperator) {
+    text = 'Có ' + ov.length + ' mẫu chờ quá hạn chưa xong';
+  } else if (ov.length === 1) {
+    text = 'Mẫu ' + formatTestIdForSpeech(ov[0].testId) + ' đã chờ quá ' + (LAB_CONFIG.overdueMinutes || 60) + ' phút';
+  } else {
+    const ids = ov.slice(0, 3).map((r) => formatTestIdForSpeech(r.testId)).join(', ');
+    text = 'Có ' + ov.length + ' mẫu quá hạn chờ xử lý: ' + ids + (ov.length > 3 ? ' và ' + (ov.length - 3) + ' mẫu nữa' : '');
+  }
+  speakText(text);
+}
+
+function testSpeakVoice() {
+  const ok = speakText('LabEntry kiểm tra giọng đọc tiếng Việt. Mẫu 2 6 1 1 2 6 4 7 3 4 tới giờ nhập kết quả.');
+  if (!ok) toast('Thiết bị hoặc trình duyệt này chưa hỗ trợ đọc thành tiếng');
+  else toast('Đang phát giọng đọc thử');
 }
 
 /* ---- 3) Bàn giao ca ---- */
@@ -4725,6 +5242,10 @@ function runConvertSpToKsk() {
   let okCount = 0;
   const failed = [];
   list.forEach((r) => {
+    if (syncActive() && r.releaseAt) {
+      failed.push(r.testId + ': đã phát hành — hãy hủy phát hành trước khi chuyển');
+      return;
+    }
     const res = store.update(r.uid, {
       typeId: 'ksk-nuoc-tieu', results: {}, releaseAt: null, releaser: '', performer: '',
       timerEndsAt: null, deferReason: '', deferNote: '', deferAt: null,
@@ -4876,7 +5397,7 @@ function loadPrintSettings() {
 }
 
 function savePrintSettings() {
-  try { localStorage.setItem(PRINT_KEY, JSON.stringify(printSettings)); } catch (e) { /* logo quá lớn có thể làm đầy bộ nhớ */ }
+  safeStorageSet(PRINT_KEY, JSON.stringify(printSettings));
 }
 
 function printCellValue(colId, rec, idx) {
@@ -5329,7 +5850,7 @@ function loadPresets() {
     printPresets = Array.isArray(list) ? list.filter((p) => p && typeof p.name === 'string' && p.settings) : [];
   } catch (e) { printPresets = []; }
 }
-function savePresets() { try { localStorage.setItem(PRESETS_KEY, JSON.stringify(printPresets)); } catch (e) { /* bỏ qua */ } }
+function savePresets() { safeStorageSet(PRESETS_KEY, JSON.stringify(printPresets)); }
 
 function renderPresetOptions() {
   const el = $('pcfg-preset');
@@ -5717,8 +6238,7 @@ function loadMascotSettings() {
 }
 
 function saveMascotSettings() {
-  try { localStorage.setItem(MASCOT_KEY, JSON.stringify(mascotSettings)); return true; }
-  catch (e) { return false; }
+  return safeStorageSet(MASCOT_KEY, JSON.stringify(mascotSettings));
 }
 
 function mascotRemainText(ms) {
@@ -5941,7 +6461,7 @@ function loadAppearance() {
 }
 let appearance = loadAppearance();
 function saveAppearance() {
-  try { localStorage.setItem(APPEAR_KEY, JSON.stringify(appearance)); } catch (e) { /* bỏ qua */ }
+  safeStorageSet(APPEAR_KEY, JSON.stringify(appearance));
 }
 function appearanceDark() {
   if (appearance.mode === 'dark') return true;
@@ -5974,8 +6494,10 @@ function initAppearance() {
 const AVATAR_COLORS = ['#1e88e5', '#00897b', '#7b1fa2', '#c2185b', '#ef6c00', '#43a047', '#5e35b1', '#00838f'];
 function updateOpAvatar() {
   const b = $('op-avatar');
-  if (!b) return;
+  const ql = $('btn-quick-lock');
   const name = (typeof currentOperator !== 'undefined' && currentOperator) ? String(currentOperator).trim() : '';
+  if (ql) ql.classList.toggle('hidden', !name);
+  if (!b) return;
   if (!name) { b.classList.add('hidden'); b.textContent = ''; return; }
   const parts = name.split(/\s+/);
   b.textContent = (parts[parts.length - 1].charAt(0) || '?').toUpperCase();
@@ -6361,6 +6883,15 @@ function describeConflict(c) {
   } else if (c.kind === 'types-conflict') {
     text = 'Danh mục xét nghiệm đã được sửa ở máy khác lúc ' + esc(syncWho(c)) + ' cũng sửa. Danh mục chung được giữ — chọn:';
     choices = [['keep-server', 'Giữ danh mục chung'], ['apply-mine', 'Dùng danh mục của ' + (c.operator ? c.operator : 'máy kia')]];
+  } else if (c.kind === 'tray-conflict') {
+    if (c.reason === 'duplicate-sample') {
+      text = 'Không cắm được mẫu <b>' + esc(c.testId || '') + '</b> vào khay ' + esc(c.trayCode || '') +
+        ': mẫu này vừa được ' + esc(syncWho(c)) + ' cắm ở khay ' + esc(c.existingTray || '') +
+        (Number.isInteger(c.existingSlot) ? ' (vị trí số ' + (c.existingSlot + 1) + ')' : '') + '.';
+    } else {
+      text = 'Ô trên khay ' + esc(c.trayCode || '') + ' đã có mẫu <b>' + esc(c.existingSampleId || '') +
+        '</b> từ ' + esc(syncWho(c)) + ' — giữ mẫu đang có, mẫu <b>' + esc(c.testId || '') + '</b> chưa được ghi đè.';
+    }
   } else {
     text = 'Có thay đổi chưa áp dụng được.';
   }
@@ -6404,9 +6935,12 @@ function renderSyncStatus(s) {
 function renderSyncDialog() {
   if (!labSync) return;
   const s = labSync.getStatus();
+  const st = labSync.getState();
   $('sync-status-line').textContent = syncStatusText(s);
   const urlEl = $('sync-url');
   if (urlEl && document.activeElement !== urlEl && !urlEl.value) urlEl.value = (s.url || '').replace(/^http:\/\//, '').replace(/:8787$/, '');
+  const passEl = $('sync-passcode');
+  if (passEl && document.activeElement !== passEl && !passEl.value && st.passcode) passEl.value = st.passcode;
   $('btn-sync-now').classList.toggle('hidden', !s.enabled);
   $('btn-sync-pause').classList.toggle('hidden', !s.enabled);
   $('btn-sync-pause').textContent = (s.paused || s.mode === 'paused') ? '▶ Nối lại' : '⏸ Tạm ngắt';
@@ -6429,9 +6963,11 @@ function closeSyncDialog() { $('sync-modal').classList.add('hidden'); }
 async function syncConnectClicked() {
   const msg = $('sync-discover-msg');
   const val = $('sync-url').value.trim();
+  const passEl = $('sync-passcode');
+  const passcode = passEl ? passEl.value : '';
   if (!val) { msg.textContent = 'Nhập địa chỉ máy chủ (ví dụ 192.168.1.10) — máy chủ hiện địa chỉ này trên màn hình của nó.'; return; }
   msg.textContent = 'Đang nối…';
-  const r = await labSync.connect(val);
+  const r = await labSync.connect(val, passcode);
   msg.textContent = r.ok ? '✅ Đã nối máy chủ. Dữ liệu từ giờ dùng chung.' : '❌ ' + r.error;
   renderSyncDialog();
 }
@@ -6542,10 +7078,17 @@ function initSync() {
       },
       getAudit: () => auditLog,
       mergeAudit: mergeRemoteAudit,
+      getAdminPin: () => adminPin,
+      applyRemoteAdminPin: (entry) => {
+        applyingRemoteAdminPin = true;
+        try { adminPin = normalizeAdminPinObj(entry); persistAdminPin(); } finally { applyingRemoteAdminPin = false; }
+        if (!$('staff-modal').classList.contains('hidden')) renderStaffList();
+      },
       getOperator: () => currentOperator,
       onDataChanged: scheduleSyncRefresh,
       onStatus: renderSyncStatus,
       onNotice: (m) => toast(m),
+      onStorageError: (e) => notifyStorageError(e),
       confirmAdopt: (info) => {
         if (!info.localRecords) return Promise.resolve(true);
         return Promise.resolve(confirm('Máy này đang có ' + info.localRecords + ' mẫu.\n\nNối vào máy chủ LabEntry sẽ GỬI các mẫu này vào dữ liệu chung' +
@@ -6569,7 +7112,7 @@ async function trySameOriginConnect() {
     let info;
     try { info = await labSync.probe(location.origin, 2500); } catch (e) { return; }
     if (st.enabled && st.serverId && info.serverId !== st.serverId) return; /* máy chủ khác: để KTV tự quyết trong hộp thoại */
-    const r = await labSync.connect(location.origin);
+    const r = await labSync.connect(location.origin, st.passcode || '');
     if (r.ok && !st.enabled) toast('Đã nối máy chủ LabEntry ' + location.host + ' — dữ liệu dùng chung với các máy khác');
     else if (!r.ok && r.error) toast(r.error);
   } catch (e) { /* không nối được: giữ chế độ riêng */ }
@@ -6590,6 +7133,7 @@ let trays = [];
 let currentTrayCode = '';  /* khay đang mở ở màn hình chi tiết */
 let trayHighlight = -1;     /* ô được làm nổi bật (vừa tìm thấy / vừa cắm) */
 let traySelected = -1;      /* ô đang chọn xem chi tiết */
+let trayTargetCell = -1;    /* ô trống đang chọn trước để cắm mẫu kế tiếp (v123) */
 let trayLabelSize = { w: 50, h: 30 };  /* khổ tem khay (mm), nhớ theo máy */
 
 function loadTrays() {
@@ -6597,7 +7141,7 @@ function loadTrays() {
   catch (e) { trays = []; }
 }
 function saveTrays() {
-  try { localStorage.setItem(TRAYS_KEY, JSON.stringify(trays)); } catch (e) { /* đầy bộ nhớ: bỏ qua */ }
+  safeStorageSet(TRAYS_KEY, JSON.stringify(trays));
   if (labSync && !applyingRemoteTrays) labSync.notifyTrays(trays);
 }
 function loadTrayLabelSize() {
@@ -6607,7 +7151,7 @@ function loadTrayLabelSize() {
   } catch (e) { /* giữ mặc định 50x30 */ }
 }
 function saveTrayLabelSize() {
-  try { localStorage.setItem(TRAYLABEL_KEY, JSON.stringify(trayLabelSize)); } catch (e) { /* bỏ qua */ }
+  safeStorageSet(TRAYLABEL_KEY, JSON.stringify(trayLabelSize));
 }
 
 function trayDisplayName(tray) { return tray && tray.label ? tray.label : (tray ? tray.code : ''); }
@@ -6658,7 +7202,13 @@ function trayPlace(code, opts) {
       if (nearRec) return { status: 'near', nearId: nearRec };
     }
   }
-  const res = LabTrayCore.placeSample(trays, tray.code, id, { typeName: trayRecordTypeName(id), by: currentOperator });
+  const placeMeta = { typeName: trayRecordTypeName(id), by: currentOperator };
+  if (trayTargetCell >= 0 && trayTargetCell < tray.positions.length && !tray.positions[trayTargetCell]) {
+    placeMeta.atIndex = trayTargetCell;
+  } else if (appMeta.trayAppend) {
+    placeMeta.appendAfterLast = true;
+  }
+  const res = LabTrayCore.placeSample(trays, tray.code, id, placeMeta);
   if (!res.ok) {
     if (res.reason === 'duplicate') {
       const at = LabTrayCore.getTray(trays, res.at.code);
@@ -6666,6 +7216,7 @@ function trayPlace(code, opts) {
     }
     return { status: res.reason };
   }
+  trayTargetCell = -1;
   saveTrays();
   audit('tray-place', 'Cắm mẫu ' + id + ' vào khay ' + trayDisplayName(tray) + ' (' + tray.code + '), ô ' + LabTrayCore.posLabel(tray, res.index), { testId: id, typeId: '' });
   return { status: 'placed', index: res.index };
@@ -6773,6 +7324,7 @@ function openTray(code, highlightIndex) {
   currentTrayCode = tray.code;
   trayHighlight = Number.isInteger(highlightIndex) ? highlightIndex : -1;
   traySelected = trayHighlight;
+  trayTargetCell = -1;
   switchView('tray');
 }
 
@@ -6874,12 +7426,22 @@ function renderTrayDetail() {
   $('btn-tray-undo').disabled = filled === 0;
   $('btn-tray-dispose').disabled = filled === 0;
   $('btn-tray-delete').disabled = filled > 0;
+  if (trayTargetCell >= 0 && (trayTargetCell >= tray.positions.length || tray.positions[trayTargetCell])) {
+    trayTargetCell = -1;
+  }
+  const tBar = $('tray-target-bar');
+  const tText = $('tray-target-text');
+  if (tBar && tText) {
+    tBar.classList.toggle('hidden', trayTargetCell < 0);
+    tText.textContent = trayTargetCell >= 0 ? ('Đang chọn ô ' + LabTrayCore.posLabel(tray, trayTargetCell) + ' để cắm mẫu kế tiếp') : '';
+  }
+  if ($('chk-tray-append')) $('chk-tray-append').checked = !!appMeta.trayAppend;
   renderTrayUnplaced();
   const stMap = trayRecordStatusMap();
   const grid = $('tray-grid');
   grid.style.gridTemplateColumns = 'repeat(' + tray.cols + ', minmax(52px, 1fr))';
   grid.innerHTML = tray.positions.map((p, i) => {
-    const cls = 'tray-cell' + (p ? ' filled' : '') + (i === traySelected ? ' selected' : '') + (i === trayHighlight ? ' highlight' : '');
+    const cls = 'tray-cell' + (p ? ' filled' : '') + (i === traySelected ? ' selected' : '') + (i === trayHighlight ? ' highlight' : '') + (!p && i === trayTargetCell ? ' target' : '');
     const st = p ? stMap.get(LabTrayCore.normalizeId(p.sampleId).toUpperCase()) : null;
     const tip = p ? (p.sampleId + (st && st.label ? ' · ' + st.label : '')) : LabTrayCore.posLabel(tray, i);
     const dot = st ? '<span class="tc-dot st-' + st.cls + '"></span>' : '';
@@ -6969,8 +7531,36 @@ function placeFromTrayInput() {
     }
     return;
   }
+  if (r.status === 'occupied') { toast('Ô đã chọn vừa có mẫu khác — hãy chọn lại ô trống'); trayTargetCell = -1; renderTrayDetail(); return; }
   if (r.status === 'full') { toast('Khay đã đầy — không cắm thêm được'); return; }
   toast('Không cắm được mẫu ' + code);
+}
+
+function openTrayEditModal() {
+  const tray = currentTray();
+  if (!tray) return;
+  if (!requireOperator('sửa khay')) return;
+  if ($('tray-edit-label')) $('tray-edit-label').value = tray.label || '';
+  if ($('tray-edit-retention')) $('tray-edit-retention').value = tray.retentionDays ? String(tray.retentionDays) : '';
+  $('tray-edit-modal').classList.remove('hidden');
+}
+function closeTrayEditModal() {
+  $('tray-edit-modal').classList.add('hidden');
+}
+function saveTrayEditModal() {
+  const tray = currentTray();
+  if (!tray) { closeTrayEditModal(); return; }
+  const retRaw = $('tray-edit-retention') ? $('tray-edit-retention').value : '';
+  const res = LabTrayCore.updateTrayMeta(trays, tray.code, {
+    label: $('tray-edit-label') ? $('tray-edit-label').value : '',
+    retentionDays: retRaw ? parseInt(retRaw, 10) : null,
+  });
+  if (!res.ok) { toast(res.errors.join('. ')); return; }
+  saveTrays();
+  audit('tray-edit', 'Sửa thông tin khay ' + trayDisplayName(res.tray) + ' (' + res.tray.code + ')' + (res.tray.retentionDays ? ', lưu ' + res.tray.retentionDays + ' ngày' : ', không giới hạn hạn lưu'), null);
+  closeTrayEditModal();
+  renderTrayDetail();
+  toast('Đã cập nhật khay ' + trayDisplayName(res.tray));
 }
 
 function removeSelectedTrayCell() {
@@ -6986,6 +7576,7 @@ function removeSelectedTrayCell() {
   toast('Đã rút mẫu ' + entry.sampleId + ' khỏi ô ' + LabTrayCore.posLabel(tray, idx));
   traySelected = -1;
   trayHighlight = -1;
+  trayTargetCell = -1;
   renderTrayDetail();
 }
 
@@ -7002,6 +7593,7 @@ function undoTrayPlacement() {
   audit('tray-remove', 'Hoàn tác: rút mẫu ' + entry.sampleId + ' khỏi khay ' + trayDisplayName(tray) + ' (' + tray.code + '), ô ' + LabTrayCore.posLabel(tray, idx), { testId: entry.sampleId, typeId: '' });
   traySelected = -1;
   trayHighlight = -1;
+  trayTargetCell = -1;
   renderTrayDetail();
   toast('Đã hoàn tác mẫu ' + entry.sampleId + ' (ô ' + LabTrayCore.posLabel(tray, idx) + ')');
 }
@@ -7020,6 +7612,7 @@ function disposeCurrentTray() {
   audit('tray-dispose', 'Hủy ' + res.count + ' mẫu trong khay ' + trayDisplayName(tray) + ' (' + tray.code + ')', null);
   traySelected = -1;
   trayHighlight = -1;
+  trayTargetCell = -1;
   renderTrayDetail();
   toast('Đã hủy ' + res.count + ' mẫu — khay dùng lại được');
 }
@@ -7131,6 +7724,7 @@ function init() {
   loadSavedTypes(); /* nạp danh mục tự tạo (nếu có) TRƯỚC khi dựng các ô chọn loại */
   ensureBuiltinTypes(); /* v117: bổ sung loại hệ thống (KSK) nếu danh mục đã lưu chưa có */
   loadStaff(); /* danh sách KTV + KTV trực đã lưu */
+  loadAdminPin(); /* mã Quản trị phòng (v123) */
   loadAuditLog(); /* nhật ký kiểm toán (F22) */
   loadTrays(); /* khay lưu mẫu (F33) */
   loadTrayLabelSize();
@@ -7139,6 +7733,7 @@ function init() {
   loadPrintSettings(); /* cấu hình bản in (mặc định nếu chưa tùy chỉnh) */
   loadPresets(); /* các mẫu bố cục đã lưu */
   renderOperatorControls();
+  renderAdminPinUi();
   bindPrintCfg();
   initWedgeListener(); /* nhận mã từ máy quét cầm tay khi màn hình quét đang mở */
   initMascot(); /* Bot (F31) */
@@ -7150,6 +7745,13 @@ function init() {
     const sel = $('operator-select');
     if (sel) { sel.focus(); sel.scrollIntoView({ block: 'center' }); }
   });
+  if ($('btn-quick-lock')) {
+    $('btn-quick-lock').addEventListener('click', () => {
+      if (!currentOperator) return;
+      requestOperatorChange('');
+      toast('Đã khóa màn hình');
+    });
+  }
   initKeyboardFix(); /* chống bàn phím che ô nhập (v66) */
   wrapWithMic($('input-note')); /* ô ghi chú cũng nhập giọng nói được */
   buildTypeOptions($('select-type'), false);
@@ -7235,7 +7837,20 @@ function init() {
     const card = e.target.closest('[data-tray-open]');
     if (card) openTray(card.dataset.trayOpen);
   });
-  $('btn-tray-back').addEventListener('click', () => switchView('trays'));
+  $('btn-tray-back').addEventListener('click', () => { trayTargetCell = -1; switchView('trays'); });
+  if ($('btn-tray-edit')) $('btn-tray-edit').addEventListener('click', openTrayEditModal);
+  if ($('btn-tray-edit-save')) $('btn-tray-edit-save').addEventListener('click', saveTrayEditModal);
+  if ($('btn-tray-edit-cancel')) $('btn-tray-edit-cancel').addEventListener('click', closeTrayEditModal);
+  if ($('tray-edit-label')) $('tray-edit-label').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveTrayEditModal(); } });
+  if ($('btn-tray-target-clear')) $('btn-tray-target-clear').addEventListener('click', () => { trayTargetCell = -1; renderTrayDetail(); });
+  if ($('chk-tray-append')) {
+    $('chk-tray-append').checked = !!appMeta.trayAppend;
+    $('chk-tray-append').addEventListener('change', () => {
+      appMeta.trayAppend = $('chk-tray-append').checked;
+      saveMeta();
+      toast(appMeta.trayAppend ? 'Đã bật cắm tiếp sau ô cuối' : 'Đã về cắm vào ô trống đầu tiên');
+    });
+  }
   $('btn-tray-print').addEventListener('click', printTrayLabel);
   $('btn-tray-place').addEventListener('click', placeFromTrayInput);
   $('tray-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') placeFromTrayInput(); });
@@ -7277,7 +7892,17 @@ function init() {
     if (!cell) return;
     const idx = parseInt(cell.dataset.trayCell, 10);
     const tray = currentTray();
-    if (tray && tray.positions[idx]) { traySelected = idx; trayHighlight = -1; renderTrayDetail(); }
+    if (!tray) return;
+    if (tray.positions[idx]) {
+      traySelected = idx;
+      trayHighlight = -1;
+      trayTargetCell = -1;
+      renderTrayDetail();
+    } else {
+      trayTargetCell = (trayTargetCell === idx) ? -1 : idx;
+      traySelected = -1;
+      renderTrayDetail();
+    }
   });
   $('btn-audit-back').addEventListener('click', () => switchView('manage'));
   /* F24: bàn giao ca + quét tìm mẫu + nhắc sao lưu + tự khóa + đọc to */
@@ -7403,11 +8028,25 @@ function init() {
     toast(appMeta.autoLockMin ? 'Tự khóa KTV trực sau ' + appMeta.autoLockMin + ' phút không thao tác' : 'Đã tắt tự khóa KTV trực');
   });
   $('chk-speak-due').checked = appMeta.speakDue;
-  $('chk-speak-due').addEventListener('change', () => {
-    appMeta.speakDue = $('chk-speak-due').checked;
+  if ($('chk-speak-due-2')) $('chk-speak-due-2').checked = appMeta.speakDue;
+  const onSpeakDueChange = (checked) => {
+    appMeta.speakDue = checked;
+    $('chk-speak-due').checked = checked;
+    if ($('chk-speak-due-2')) $('chk-speak-due-2').checked = checked;
     saveMeta();
     toast(appMeta.speakDue ? 'Đã bật đọc to mã mẫu khi tới giờ' : 'Đã tắt đọc to mã mẫu khi tới giờ');
-  });
+  };
+  $('chk-speak-due').addEventListener('change', () => onSpeakDueChange($('chk-speak-due').checked));
+  if ($('chk-speak-due-2')) $('chk-speak-due-2').addEventListener('change', () => onSpeakDueChange($('chk-speak-due-2').checked));
+  if ($('chk-speak-overdue')) {
+    $('chk-speak-overdue').checked = appMeta.speakOverdue;
+    $('chk-speak-overdue').addEventListener('change', () => {
+      appMeta.speakOverdue = $('chk-speak-overdue').checked;
+      saveMeta();
+      toast(appMeta.speakOverdue ? 'Đã bật đọc nhắc mẫu quá hạn chờ' : 'Đã tắt đọc nhắc mẫu quá hạn chờ');
+    });
+  }
+  if ($('btn-speak-test')) $('btn-speak-test').addEventListener('click', testSpeakVoice);
   ['pointerdown', 'keydown', 'touchstart'].forEach((ev) =>
     document.addEventListener(ev, noteActivity, { passive: true }));
   renderBackupNag();
@@ -7416,18 +8055,28 @@ function init() {
   $('operator-select').addEventListener('change', () => requestOperatorChange($('operator-select').value));
   const lockSel = $('lock-operator-select');
   if (lockSel) lockSel.addEventListener('change', () => requestOperatorChange(lockSel.value));
-  const lockStaffBtn = $('lock-staff-btn');
-  if (lockStaffBtn) lockStaffBtn.addEventListener('click', () => openStaffDialog());
+  if ($('lock-create-btn')) $('lock-create-btn').addEventListener('click', openLockCreateBox);
+  if ($('btn-lock-create-cancel')) $('btn-lock-create-cancel').addEventListener('click', closeLockCreateBox);
+  if ($('btn-lock-create-ok')) $('btn-lock-create-ok').addEventListener('click', submitLockCreate);
+  if ($('lock-sync-btn')) $('lock-sync-btn').addEventListener('click', openSyncDialog);
+  ['lock-new-name', 'lock-new-pin', 'lock-new-pin2', 'lock-approver-pin'].forEach((id) => {
+    if ($(id)) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submitLockCreate(); } });
+  });
   $('scanner-operator-select').addEventListener('change', () => requestOperatorChange($('scanner-operator-select').value));
   $('btn-staff-manage').addEventListener('click', openStaffDialog);
   $('btn-staff-close').addEventListener('click', closeStaffDialog);
   $('btn-staff-add').addEventListener('click', addStaffFromDialog);
+  if ($('btn-admin-pin')) $('btn-admin-pin').addEventListener('click', setupOrChangeAdminPin);
   $('input-staff-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addStaffFromDialog(); } });
   $('staff-list').addEventListener('click', (e) => {
     const sg = e.target.closest('[data-staff-sig]');
     if (sg) { openSigDialog(sg.dataset.staffSig); return; }
     const pb = e.target.closest('[data-staff-pin]');
     if (pb) { changeStaffPin(pb.dataset.staffPin); return; }
+    const rb = e.target.closest('[data-staff-reset]');
+    if (rb) { resetStaffPinByAdmin(rb.dataset.staffReset); return; }
+    const adb = e.target.closest('[data-staff-admin-del]');
+    if (adb) { adminDeleteStaff(adb.dataset.staffAdminDel); return; }
     const b = e.target.closest('[data-staff-del]');
     if (b) deleteStaff(b.dataset.staffDel);
   });
@@ -7477,7 +8126,7 @@ function init() {
     });
   }
   ['f-from', 'f-to'].forEach((id) => { if ($(id)) $(id).addEventListener('change', syncExportDateChipState); });
-  ['f-result-text', 'f-recv-from', 'f-recv-to', 'f-result-from', 'f-result-to', 'f-rel-from', 'f-rel-to', 'f-deferred']
+  ['f-result-text', 'f-recv-from', 'f-recv-to', 'f-result-from', 'f-result-to', 'f-rel-from', 'f-rel-to', 'f-deferred', 'f-rejected']
     .forEach((id) => {
       if ($(id)) {
         $(id).addEventListener('input', updateAdvFilterBadge);
@@ -7489,6 +8138,30 @@ function init() {
   $('btn-export-csv').addEventListener('click', exportCsv);
   $('btn-panel-noresult').addEventListener('click', () => setManagePanel('noresult'));
   $('btn-panel-pending').addEventListener('click', () => setManagePanel('pending'));
+  if ($('btn-pending-select')) {
+    $('btn-pending-select').addEventListener('click', () => {
+      pendingSelectMode = true;
+      pendingSelectedUids.clear();
+      renderManage();
+    });
+  }
+  if ($('btn-pending-cancel-sel')) {
+    $('btn-pending-cancel-sel').addEventListener('click', () => {
+      pendingSelectMode = false;
+      pendingSelectedUids.clear();
+      renderManage();
+    });
+  }
+  if ($('btn-pending-select-all')) {
+    $('btn-pending-select-all').addEventListener('click', () => {
+      const boxes = $('list-pending').querySelectorAll('[data-pselect]');
+      const allChecked = boxes.length > 0 && pendingSelectedUids.size === boxes.length;
+      pendingSelectedUids.clear();
+      if (!allChecked) boxes.forEach((cb) => pendingSelectedUids.add(cb.dataset.pselect));
+      renderManage();
+    });
+  }
+  if ($('btn-pending-release-sel')) $('btn-pending-release-sel').addEventListener('click', releaseSelectedPending);
   $('btn-types').addEventListener('click', openTypes);
   $('btn-types-back').addEventListener('click', () => switchView(mainView));
   $('btn-type-add').addEventListener('click', () => openTypeForm(null));
@@ -7539,8 +8212,8 @@ function init() {
     }
   });
 
-  $('btn-back').addEventListener('click', () => switchView(mainView));
-  $('btn-cancel').addEventListener('click', () => switchView(mainView));
+  $('btn-back').addEventListener('click', leaveForm);
+  $('btn-cancel').addEventListener('click', leaveForm);
   $('btn-save').addEventListener('click', saveForm);
   $('select-type').addEventListener('change', () => {
     formState.typeId = $('select-type').value;
@@ -7582,6 +8255,7 @@ function init() {
   $('btn-sync-close').addEventListener('click', closeSyncDialog);
   $('btn-sync-connect').addEventListener('click', syncConnectClicked);
   $('sync-url').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); syncConnectClicked(); } });
+  if ($('sync-passcode')) $('sync-passcode').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); syncConnectClicked(); } });
   $('btn-sync-discover').addEventListener('click', syncDiscoverClicked);
   $('btn-sync-now').addEventListener('click', async () => { await labSync.syncNow(); toast('Đã đồng bộ'); renderSyncDialog(); });
   $('btn-sync-pause').addEventListener('click', async () => {

@@ -58,6 +58,7 @@ const LabStore = (() => {
   function createStore(storage, getTestTypeFn, opts) {
     const store = storage || defaultStorage();
     const onChange = opts && typeof opts.onChange === 'function' ? opts.onChange : null;
+    const onStorageError = opts && typeof opts.onStorageError === 'function' ? opts.onStorageError : null;
     let records = load();
 
     function emit(kind, uid, before, after) {
@@ -77,7 +78,16 @@ const LabStore = (() => {
     }
 
     function persist() {
-      store.setItem(STORAGE_KEY, JSON.stringify(records));
+      try {
+        store.setItem(STORAGE_KEY, JSON.stringify(records));
+        return true;
+      } catch (e) {
+        if (onStorageError) {
+          try { onStorageError(e); } catch (ignored) { /* bỏ qua */ }
+          return false;
+        }
+        throw e;
+      }
     }
 
     /* Trùng = đã có bản ghi KHÁC cùng ID Xét Nghiệm + cùng loại xét nghiệm */
@@ -153,7 +163,10 @@ const LabStore = (() => {
       const errors = validate(rec);
       if (errors.length) return { ok: false, errors };
       records.push(rec);
-      persist();
+      if (!persist()) {
+        records.pop();
+        return { ok: false, errors: ['Bộ nhớ thiết bị đã đầy — không lưu được bản ghi mới. Hãy sao lưu và dọn bớt dữ liệu cũ.'] };
+      }
       emit('create', rec.uid, null, rec);
       return { ok: true, record: rec };
     }
@@ -193,7 +206,10 @@ const LabStore = (() => {
       if (errors.length) return { ok: false, errors };
       const prevRec = records[idx];
       records[idx] = rec;
-      persist();
+      if (!persist()) {
+        records[idx] = prevRec;
+        return { ok: false, errors: ['Bộ nhớ thiết bị đã đầy — không lưu được thay đổi.'] };
+      }
       emit('update', uid, prevRec, rec);
       return { ok: true, record: rec };
     }
@@ -256,7 +272,14 @@ const LabStore = (() => {
     function parseBackup(text) {
       let data;
       try { data = JSON.parse(text); } catch (e) { throw new Error('file không phải định dạng JSON hợp lệ'); }
-      const list = Array.isArray(data) ? data : (data && Array.isArray(data.records) ? data.records : null);
+      let list = null;
+      if (Array.isArray(data)) {
+        list = data;
+      } else if (data && Array.isArray(data.records)) {
+        list = data.records;
+      } else if (data && data.kind === 'labentry-server-backup' && data.state && data.state.records && typeof data.state.records === 'object' && !Array.isArray(data.state.records)) {
+        list = Object.values(data.state.records).filter((r) => r && !r.deleted);
+      }
       if (!list) throw new Error('file không chứa danh sách bản ghi');
       const okDate = (v) => (typeof v === 'string' && !isNaN(Date.parse(v)) ? v : null);
       const seenUids = new Set();

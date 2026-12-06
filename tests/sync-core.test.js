@@ -459,5 +459,60 @@ test('v122: đồng bộ khay lưu mẫu (tạo, cắm/hủy, xóa, chống ghi 
   assert.strictEqual(Core.changesSince(legacy, 0).trays.length, 1);
 });
 
+test('v123: gộp khay theo từng ô qua diff (hai máy cắm cùng lúc giữ đủ; trùng ô/trùng mẫu sinh tray-conflict) + admin-pin', () => {
+  const s = fresh();
+  const baseTray = {
+    code: 'KH261202-01', label: 'Huyết thanh', rows: 2, cols: 2, retentionDays: 3,
+    createdAt: T(0), updatedAt: T(0), createdBy: 'An',
+    positions: [null, null, null, null], disposed: [],
+  };
+  Core.applyOp(s, { opId: 't0', kind: 'tray', code: 'KH261202-01', entry: baseTray, ts: 1000 }, T(0));
+
+  /* Máy A cắm S1 vào ô 0 (ngay cả khi đồng hồ A chậm hơn: ts=500) */
+  const rA = Core.applyOp(s, {
+    opId: 'tA', kind: 'tray', code: 'KH261202-01', entry: baseTray, ts: 500, deviceId: 'A', operator: 'An',
+    diff: { meta: {}, cells: { 0: { sampleId: 'S1', typeName: 'SP', at: T(1), by: 'An' } }, prevCells: { 0: null }, disposedAdded: [] },
+  }, T(1));
+  assert.strictEqual(rA.status, 'applied');
+
+  /* Máy B cùng lúc cắm S2 vào ô 1 -> giữ cả S1 và S2 */
+  const rB = Core.applyOp(s, {
+    opId: 'tB', kind: 'tray', code: 'KH261202-01', entry: baseTray, ts: 1200, deviceId: 'B', operator: 'Bình',
+    diff: { meta: {}, cells: { 1: { sampleId: 'S2', typeName: 'SP', at: T(2), by: 'Bình' } }, prevCells: { 1: null }, disposedAdded: [] },
+  }, T(2));
+  assert.strictEqual(rB.status, 'applied');
+  assert.strictEqual(s.trays['KH261202-01'].entry.positions[0].sampleId, 'S1');
+  assert.strictEqual(s.trays['KH261202-01'].entry.positions[1].sampleId, 'S2');
+
+  /* Máy C cắm đè S3 vào ô 0 đang có S1 -> giữ S1 và lập xung đột slot-occupied */
+  const rC = Core.applyOp(s, {
+    opId: 'tC', kind: 'tray', code: 'KH261202-01', entry: baseTray, ts: 1300, deviceId: 'C', operator: 'Chi',
+    diff: { meta: {}, cells: { 0: { sampleId: 'S3', typeName: 'SP', at: T(3), by: 'Chi' } }, prevCells: { 0: null }, disposedAdded: [] },
+  }, T(3));
+  assert.strictEqual(rC.status, 'conflict');
+  assert.strictEqual(s.trays['KH261202-01'].entry.positions[0].sampleId, 'S1');
+  assert.ok(s.conflicts.some((c) => c.kind === 'tray-conflict' && c.reason === 'slot-occupied' && c.status === 'open'));
+
+  /* Máy C cắm trùng S2 vào ô 2 -> từ chối và lập xung đột duplicate-sample */
+  const rDup = Core.applyOp(s, {
+    opId: 'tD', kind: 'tray', code: 'KH261202-01', entry: baseTray, ts: 1400, deviceId: 'C', operator: 'Chi',
+    diff: { meta: {}, cells: { 2: { sampleId: 's2', typeName: 'SP', at: T(4), by: 'Chi' } }, prevCells: { 2: null }, disposedAdded: [] },
+  }, T(4));
+  assert.strictEqual(rDup.status, 'conflict');
+  assert.strictEqual(s.trays['KH261202-01'].entry.positions[2], null);
+  assert.ok(s.conflicts.some((c) => c.kind === 'tray-conflict' && c.reason === 'duplicate-sample'));
+
+  /* Xác nhận xung đột tray-conflict */
+  const cid = rDup.conflictIds[0];
+  const resC = Core.resolveConflict(s, cid, 'keep-server', 'An', T(5));
+  assert.strictEqual(resC.ok, true);
+  assert.strictEqual(resC.conflict.status, 'resolved');
+
+  /* admin-pin đồng bộ qua changesSince */
+  const rAdm = Core.applyOp(s, { opId: 'adm1', kind: 'admin-pin', entry: { salt: 'sa', pinHash: 'ha' }, ts: 2000 }, T(6));
+  assert.strictEqual(rAdm.status, 'applied');
+  assert.strictEqual(Core.changesSince(s, 0).adminPin.entry.pinHash, 'ha');
+});
+
 console.log('\nTỔNG: ' + passed + ' test lõi đồng bộ đạt, ' + failures.length + ' lỗi.');
 if (failures.length) { console.error('Lỗi: ' + failures.join(' | ')); process.exit(1); }

@@ -51,7 +51,8 @@ function lanAddresses() {
 }
 
 function createLabServer(opts) {
-  const o = Object.assign({ port: 8787, host: '0.0.0.0', dataDir: path.join(__dirname, 'data'), appDir: null, allowAny: false, origins: [], quiet: false, now: null }, opts || {});
+  const o = Object.assign({ port: 8787, host: '0.0.0.0', dataDir: path.join(__dirname, 'data'), appDir: null, allowAny: false, passcode: '', origins: [], quiet: false, now: null }, opts || {});
+  const passcode = typeof o.passcode === 'string' ? o.passcode.trim() : '';
   const nowIso = () => (o.now ? o.now() : new Date().toISOString());
   const log = (...a) => { if (!o.quiet) console.log(...a); };
   fs.mkdirSync(o.dataDir, { recursive: true });
@@ -181,15 +182,16 @@ function createLabServer(opts) {
       '<h1>🧪 LabEntry — Máy chủ LAN đang chạy</h1>' +
       '<div class="card"><b>Mở ứng dụng trên các máy khác (cùng Wi-Fi / mạng LAN):</b>' + urls.map((u) => '<span class="url">' + u + '</span>').join('') +
       '<div>Trên chính máy này có thể dùng <code>http://localhost:' + o.port + '/</code></div></div>' +
-      '<div class="card">Mẫu đang lưu: <b>' + live + '</b> · Xung đột chờ xử lý: <b>' + openC + '</b> · Dữ liệu chung số: <b>' + state.seq + '</b></div>' +
+      '<div class="card">Mẫu đang lưu: <b>' + live + '</b> · Xung đột chờ xử lý: <b>' + openC + '</b> · Dữ liệu chung số: <b>' + state.seq + '</b>' + (passcode ? ' · <b>🔒 Đang bật mã truy cập phòng</b>' : '') + '</div>' +
       '<div class="card"><a href="/api/backup?X=1" id="dl">Tải bản sao lưu toàn bộ dữ liệu (JSON)</a><div style="margin-top:8px;color:#566">Máy chủ tự sao lưu mỗi ngày vào thư mục <code>data/backup</code>.</div></div>' +
-      '<script>document.getElementById("dl").addEventListener("click",function(e){e.preventDefault();fetch("/api/backup",{headers:{"X-LabEntry":"1"}}).then(function(r){return r.blob()}).then(function(b){var a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="labentry-server-backup.json";a.click();});});</script>';
+      '<script>var auth=' + (passcode ? 'true' : 'false') + ';document.getElementById("dl").addEventListener("click",function(e){e.preventDefault();var h={"X-LabEntry":"1"};if(auth){var k=prompt("Nhập mã truy cập phòng để tải sao lưu:");if(k===null)return;h["X-LabEntry-Key"]=k;}fetch("/api/backup",{headers:h}).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.blob()}).then(function(b){var a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="labentry-server-backup.json";a.click();}).catch(function(err){alert("Không tải được bản sao lưu: "+err.message);});});</script>';
   }
 
   async function handleApi(req, res, url) {
     const p = url.pathname;
     if (req.method === 'GET' && p === '/api/hello') {
-      return send(res, 200, { app: 'LabEntry-LAN', proto: 1, serverId: state.serverId, seq: state.seq, time: nowIso(), records: Object.keys(state.records).length });
+      const liveCount = Object.keys(state.records).filter((k) => !state.records[k].deleted).length;
+      return send(res, 200, { app: 'LabEntry-LAN', proto: 1, serverId: state.serverId, seq: state.seq, time: nowIso(), records: liveCount, authRequired: !!passcode });
     }
     if (req.method === 'GET' && p === '/api/sync') {
       const since = parseInt(url.searchParams.get('since') || '0', 10) || 0;
@@ -248,7 +250,7 @@ function createLabServer(opts) {
         if (!originAllowed(origin, req.headers.host)) return send(res, 403, 'Nguồn không được phép');
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Vary', 'Origin');
-        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-LabEntry');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-LabEntry, X-LabEntry-Key');
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
         res.setHeader('Access-Control-Allow-Private-Network', 'true');
         res.setHeader('Access-Control-Max-Age', '600');
@@ -256,6 +258,9 @@ function createLabServer(opts) {
       if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
       if (isApi) {
         if (req.headers['x-labentry'] !== '1') return send(res, 403, { error: 'thiếu header X-LabEntry' });
+        if (passcode && !(req.method === 'GET' && url.pathname === '/api/hello') && req.headers['x-labentry-key'] !== passcode) {
+          return send(res, 401, { error: 'Sai hoặc thiếu mã truy cập phòng' });
+        }
         return await handleApi(req, res, url);
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Không hỗ trợ');
@@ -295,7 +300,7 @@ if (require.main === module) {
   const port = parseInt(process.env.PORT || process.argv[2] || '8787', 10) || 8787;
   let lab;
   try {
-    lab = createLabServer({ port, dataDir: process.env.LAB_DATA || path.join(__dirname, 'data'), allowAny: process.env.LAB_ALLOW_ANY === '1' });
+    lab = createLabServer({ port, dataDir: process.env.LAB_DATA || path.join(__dirname, 'data'), allowAny: process.env.LAB_ALLOW_ANY === '1', passcode: process.env.LAB_PASSCODE || '' });
   } catch (e) {
     console.error('LỖI: ' + e.message);
     process.exit(1);

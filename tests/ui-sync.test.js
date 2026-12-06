@@ -254,6 +254,32 @@ const seed = (name) => ({ 'labentry.staff.v1': STAFF, 'labentry.operator.v1': na
     B.close();
   });
 
+  test('v123: hai cửa sổ cắm mẫu vào cùng khay cùng lúc tự gộp đủ cả hai mẫu qua LAN', async () => {
+    const [A, B] = await Promise.all([openPage(url, seed('Lan')), openPage(url, seed('Mai'))]);
+    await waitFor(() => A.ev("labSync.getState().enabled") && B.ev("labSync.getState().enabled"), 'hai trang tự nối LAN');
+
+    A.ev("switchView('trays'); $('btn-tray-new').click(); $('tf-label').value = 'KH-GOP'; $('btn-trayform-create').click();");
+    await waitFor(() => B.ev("trays.some((t) => t.label === 'KH-GOP')"), 'B nhận được khay KH-GOP');
+
+    const code = A.ev("trays.find((t) => t.label === 'KH-GOP').code");
+    B.ev("openTray('" + code + "'); labSync.disconnect();");
+    A.ev("openTray('" + code + "'); trayTargetCell = 0; trayPlace('GOP-1', {});");
+    B.ev("trayTargetCell = 1; trayPlace('GOP-2', {});");
+    await waitFor(() => A.ev("trays.find((t) => t.code === '" + code + "').positions[0] !== null"), 'GOP-1 lên máy chủ');
+    await B.ev("labSync.resume()");
+
+    await waitFor(() => {
+      const okA = A.ev("(() => { const p = trays.find((t) => t.code === '" + code + "').positions; return !!(p[0] && p[1]); })()");
+      const okB = B.ev("(() => { const p = trays.find((t) => t.code === '" + code + "').positions; return !!(p[0] && p[1]); })()");
+      return okA && okB;
+    }, 'cả A và B giữ đủ cả GOP-1 và GOP-2 trên cùng khay');
+    assert.strictEqual(A.ev("trays.find((t) => t.code === '" + code + "').positions[0].sampleId"), 'GOP-1');
+    assert.strictEqual(A.ev("trays.find((t) => t.code === '" + code + "').positions[1].sampleId"), 'GOP-2');
+
+    A.close();
+    B.close();
+  });
+
   await chain;
   await (srv.__replacement ? srv.__replacement.close() : Promise.resolve());
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* bỏ qua */ }

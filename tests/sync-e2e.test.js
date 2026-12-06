@@ -611,6 +611,71 @@ const typed = (id) => ({ testId: id, typeId: 'cao-tim-nam', results: {}, receive
     await srv.close();
   });
 
+  test('v123: gộp khay đồng thời qua LAN giữa A và B + mã truy cập phòng (passcode) + /api/hello đếm mẫu sống', async () => {
+    const dir = tmpDir();
+    const srv = createLabServer({ port: 0, host: '127.0.0.1', dataDir: dir, quiet: true, passcode: 'phong-xn-123' });
+    const port = await srv.listen();
+    const url = 'http://127.0.0.1:' + port;
+
+    const raw = (p, headers) => new Promise((resolve, reject) => {
+      const r = http.request({ host: '127.0.0.1', port, path: p, method: 'GET', headers: headers || {} }, (res) => {
+        const chunks = [];
+        res.on('data', (d) => chunks.push(d));
+        res.on('end', () => resolve({ code: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
+      });
+      r.on('error', reject); r.end();
+    });
+
+    const hello = JSON.parse((await raw('/api/hello', { 'X-LabEntry': '1' })).body);
+    assert.strictEqual(hello.authRequired, true, '/api/hello báo authRequired:true khi có passcode');
+    assert.strictEqual(hello.records, 0);
+    assert.strictEqual((await raw('/api/sync?since=0&wait=0', { 'X-LabEntry': '1' })).code, 401, 'thiếu mã truy cập phải bị chặn 401');
+    assert.strictEqual((await raw('/api/sync?since=0&wait=0', { 'X-LabEntry': '1', 'X-LabEntry-Key': 'sai' })).code, 401);
+
+    const seedTray = {
+      code: 'KH261202-01', label: 'Chung', rows: 2, cols: 2, retentionDays: 5,
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), createdBy: 'A',
+      positions: [null, null, null, null], disposed: [],
+    };
+    const A = makeClient('A', url, { trays: [seedTray] });
+    const B = makeClient('B', url);
+    const badConn = await A.sync.connect(url, 'sai-pass');
+    assert.strictEqual(badConn.ok, false, 'sai mã truy cập thì connect từ chối');
+
+    assert.strictEqual((await A.sync.connect(url, 'phong-xn-123')).ok, true);
+    assert.strictEqual((await B.sync.connect(url, 'phong-xn-123')).ok, true);
+    await waitFor(() => B.trays.length === 1 && B.trays[0].code === 'KH261202-01', 'B nhận được khay chung');
+
+    /* Cắm đồng thời khác ô giữa A và B (tắt mạng tạm thời ở B rồi nối lại) */
+    B.net.up = false;
+    A.trays[0].positions[0] = { sampleId: 'CONC-A', typeName: 'SP', at: new Date().toISOString(), by: 'A' };
+    A.sync.notifyTrays(A.trays);
+    B.trays[0].positions[1] = { sampleId: 'CONC-B', typeName: 'SP', at: new Date().toISOString(), by: 'B' };
+    B.sync.notifyTrays(B.trays);
+    await waitFor(() => srv.state.trays['KH261202-01'].entry.positions[0] && srv.state.trays['KH261202-01'].entry.positions[0].sampleId === 'CONC-A', 'mẫu A lên server trước');
+    B.net.up = true;
+    B.sync.kick();
+
+    await waitFor(() => {
+      const tA = A.trays[0] && A.trays[0].positions;
+      const tB = B.trays[0] && B.trays[0].positions;
+      return tA && tA[0] && tA[1] && tB && tB[0] && tB[1];
+    }, 'cả 2 máy đều hội tụ đủ cả CONC-A ở ô 0 và CONC-B ở ô 1');
+    assert.strictEqual(A.trays[0].positions[0].sampleId, 'CONC-A');
+    assert.strictEqual(A.trays[0].positions[1].sampleId, 'CONC-B');
+
+    /* /api/hello chỉ đếm mẫu sống (tạo rồi xóa -> records = 0) */
+    const rTmp = A.add('TEMP-DEL');
+    await settle(srv, [A, B]);
+    A.store.remove(rTmp.record.uid);
+    await settle(srv, [A, B]);
+    const helloAfter = JSON.parse((await raw('/api/hello', { 'X-LabEntry': '1' })).body);
+    assert.strictEqual(helloAfter.records, 0, '/api/hello không đếm bản ghi đã xóa');
+
+    A.sync.disconnect(); B.sync.disconnect();
+    await srv.close();
+  });
+
   await chain;
   tmpRoots.forEach((d) => { try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { /* bỏ qua */ } });
   console.log('\nTỔNG: ' + passed + ' test đồng bộ đầu-cuối đạt, ' + failures.length + ' lỗi.');

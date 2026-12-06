@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="LabEntry">
-<link rel="stylesheet" href="styles.css?v=122">
-<link rel="stylesheet" href="print.css?v=122">
+<link rel="stylesheet" href="styles.css?v=123">
+<link rel="stylesheet" href="print.css?v=123">
 <style id="print-page-style"></style>
 </head>
 <body>
@@ -41,8 +41,9 @@
 <!-- Thanh ứng dụng (v96): logo + tên bản + avatar KTV trực -->
 <header id="app-bar">
   <img class="app-bar-logo" src="icon-192.png" alt="" width="26" height="26">
-  <span class="app-version">LabEntry v122</span>
+  <span class="app-version">LabEntry v123</span>
   <button type="button" id="op-avatar" class="op-avatar hidden" aria-label="KTV trực hiện tại"></button>
+  <button type="button" id="btn-quick-lock" class="quick-lock-btn hidden" title="Khóa màn hình ngay" aria-label="Khóa màn hình ngay">🔒 Khóa</button>
 </header>
 
 <!-- ============ TAB: KẾT QUẢ HÔM NAY ============ -->
@@ -143,6 +144,15 @@
 
   <div id="group-pending" class="hidden">
     <h2 class="group-title">Chờ phát hành</h2>
+    <div id="pending-batch-bar" class="pending-batch-bar hidden">
+      <button type="button" id="btn-pending-select" class="mini-btn">Chọn phát hành hàng loạt</button>
+      <div id="pending-select-controls" class="pending-select-controls hidden">
+        <span id="pending-sel-count">Đã chọn 0</span>
+        <button type="button" id="btn-pending-select-all" class="mini-btn">Chọn tất cả</button>
+        <button type="button" id="btn-pending-release-sel" class="mini-btn primary">Phát hành đã chọn</button>
+        <button type="button" id="btn-pending-cancel-sel" class="mini-btn">Hủy</button>
+      </div>
+    </div>
     <ul id="list-pending" class="record-list"></ul>
     <div id="empty-pending" class="empty-msg hidden">Không có kết quả</div>
   </div>
@@ -172,6 +182,18 @@
     <label class="appear-row"><span>Chế độ màu</span><select id="appearance-mode"><option value="light">Sáng</option><option value="dark">Tối (ca đêm)</option><option value="auto">Theo máy</option></select></label>
     <label class="appear-row"><span>Hiệu ứng chuyển động</span><select id="appearance-anim"><option value="on">Bật</option><option value="off">Tắt</option></select></label>
     <p class="mascot-set-note">Chế độ tối dịu mắt khi trực đêm; chủ đề lễ hội vẫn tự bật theo ngày. Cài đặt chỉ lưu trên máy này.</p>
+  </div>
+
+  <div class="mascot-settings">
+    <div class="mascot-set-head">
+      <span class="mascot-settings-title">🔊 Âm thanh &amp; giọng đọc</span>
+    </div>
+    <label class="appear-row"><span>Đọc mã mẫu khi tới giờ</span><input type="checkbox" id="chk-speak-due-2"></label>
+    <label class="appear-row"><span>Đọc nhắc mẫu quá hạn chờ (&gt;60p)</span><input type="checkbox" id="chk-speak-overdue"></label>
+    <div class="mascot-set-btns">
+      <button type="button" id="btn-speak-test" class="mascot-set-btn">🔊 Thử giọng đọc</button>
+    </div>
+    <p class="mascot-set-note">Tự dùng giọng đọc hệ thống Android khi chạy trong app, hoặc giọng trình duyệt trên web. Khi màn hình đang khóa, chỉ đọc số lượng để bảo mật mã mẫu.</p>
   </div>
 
   </div>
@@ -215,6 +237,13 @@
           <option value="none">Không tính mẫu hẹn lại</option>
         </select>
       </label>
+      <label class="filter-row"><span>Mẫu từ chối</span>
+        <select id="f-rejected">
+          <option value="">Tất cả</option>
+          <option value="none">Không tính mẫu từ chối</option>
+          <option value="only">Chỉ mẫu từ chối</option>
+        </select>
+      </label>
       <p class="filter-note">Khoảng giờ tính theo giờ trong ngày, áp cho mọi ngày trong khoảng Từ–Đến ngày. Ca đêm để qua nửa đêm (vd 22:00 đến 06:00).</p>
     </div>
     <div class="filter-actions">
@@ -233,6 +262,7 @@
   <div class="backup-card">
     <h3>Sao lưu &amp; phục hồi dữ liệu</h3>
     <div id="backup-last" class="backup-last"></div>
+    <div id="storage-usage" class="storage-usage"></div>
     <p class="backup-note">Dữ liệu chỉ lưu trên máy này — hãy tải file sao lưu (.json) định kỳ để phòng mất dữ liệu hoặc chuyển máy.</p>
     <details class="hint-details">
       <summary>Giải thích Phục hồi vs Gộp dữ liệu ▾</summary>
@@ -724,9 +754,17 @@
       <option value="operator">Đổi người trực</option>
       <option value="staff-add">Thêm KTV</option>
       <option value="staff-del">Xóa KTV</option>
+      <option value="staff-sig">Chữ ký KTV</option>
+      <option value="staff-pin-reset">Đặt lại PIN KTV</option>
+      <option value="defer">Hẹn lại mẫu</option>
+      <option value="undefer">Bỏ hẹn lại</option>
+      <option value="reject">Từ chối mẫu</option>
+      <option value="unreject">Bỏ từ chối</option>
+      <option value="convert">Chuyển loại mẫu</option>
       <option value="restore">Phục hồi dữ liệu</option>
       <option value="merge">Gộp dữ liệu</option>
       <option value="tray-create">Tạo khay</option>
+      <option value="tray-edit">Sửa khay</option>
       <option value="tray-place">Cắm mẫu vào khay</option>
       <option value="tray-remove">Rút mẫu khỏi khay</option>
       <option value="tray-dispose">Hủy mẫu trong khay</option>
@@ -822,6 +860,9 @@
     </button>
     <span class="toolbar-title" id="tray-title">Khay</span>
     <span class="toolbar-spacer"></span>
+    <button id="btn-tray-edit" class="icon-btn" title="Sửa nhãn / hạn lưu khay" aria-label="Sửa khay">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17z"/><path d="M13.5 6.5l3 3"/></svg>
+    </button>
     <button id="btn-tray-print" class="icon-btn" title="In tem barcode khay" aria-label="In tem khay">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 8V3h10v5"/><rect x="4" y="8" width="16" height="8" rx="2"/><path d="M7 13h10v8H7z"/></svg>
     </button>
@@ -846,9 +887,15 @@
     <div id="tray-unplaced-list" class="tray-unplaced-list hidden"></div>
   </div>
 
+  <div id="tray-target-bar" class="tray-target-bar hidden">
+    <span id="tray-target-text"></span>
+    <button type="button" id="btn-tray-target-clear" class="mini-btn">Bỏ chọn</button>
+  </div>
+
   <div class="tray-actions-row">
     <span id="tray-count" class="tray-count"></span>
     <span class="toolbar-spacer"></span>
+    <label class="tray-append-opt"><input type="checkbox" id="chk-tray-append"> Tiếp sau ô cuối</label>
     <button id="btn-tray-undo" class="text-btn">Hoàn tác mẫu cuối</button>
   </div>
 
@@ -1012,7 +1059,10 @@
     <button type="button" id="btn-audit" class="audit-open-btn"> <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 11h6M9 15h4"/></svg> Nhật ký thao tác</button>
     <button type="button" id="btn-handover" class="audit-open-btn"> <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/></svg> Bàn giao ca</button>
     <button type="button" id="btn-sync" class="audit-open-btn sync-open-btn"> <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.6-5.6L12 7.2"/><path d="M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.6 5.6L12 16.8"/></svg> Đồng bộ LAN</button>
-    <button type="button" id="btn-convert" class="audit-open-btn"> <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h11M11 3l4 4-4 4M20 17H9M13 13l-4 4 4 4"/></svg> Chuyển SP → KSK</button>
+    <details class="more-maint">
+      <summary>Công cụ bảo trì (ít dùng)</summary>
+      <button type="button" id="btn-convert" class="audit-open-btn"> <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h11M11 3l4 4-4 4M20 17H9M13 13l-4 4 4 4"/></svg> Chuyển SP → KSK</button>
+    </details>
     <p class="more-note">Đồng bộ LAN: dùng chung dữ liệu nhiều máy trong cùng một mạng.</p>
     <button type="button" id="btn-more-close" class="btn-ghost">Đóng</button>
   </div>
@@ -1025,6 +1075,8 @@
     <div class="sync-connect">
       <label class="sync-url-label" for="sync-url">Địa chỉ máy chủ LabEntry (hiện trên màn hình máy chủ)</label>
       <input id="sync-url" type="text" inputmode="url" autocomplete="off" placeholder="Ví dụ: 192.168.1.10">
+      <label class="sync-url-label" for="sync-passcode" style="margin-top:8px">Mã truy cập phòng (nếu máy chủ có đặt)</label>
+      <input id="sync-passcode" type="password" autocomplete="off" placeholder="Để trống nếu máy chủ không đặt mã">
       <div class="sync-btns">
         <button type="button" id="btn-sync-connect" class="primary-btn small">Kết nối</button>
         <button type="button" id="btn-sync-discover" class="mini-btn">🔍 Tìm máy chủ</button>
@@ -1059,6 +1111,10 @@
     <ul id="staff-list" class="staff-list"></ul>
     <div id="staff-empty" class="empty-msg hidden">Chưa có KTV nào — nhập tên ở ô trên để thêm.</div>
     <p class="staff-note">Mỗi KTV có một mã PIN 6 ký tự (chữ/số/ký hiệu đều được): đổi sang tên KTV nào làm người trực cũng phải nhập đúng PIN của người đó. Tên KTV được dùng để đóng dấu KTV nhận / thực hiện / phát hành trên từng mẫu. Xóa một tên khỏi danh sách không làm đổi các mẫu đã đóng dấu.</p>
+    <div id="staff-admin-box" class="staff-admin-box">
+      <span id="admin-pin-status" class="staff-pin-state">Chưa đặt mã Quản trị phòng</span>
+      <button type="button" id="btn-admin-pin" class="mini-btn">Đặt mã Quản trị</button>
+    </div>
     <div class="summary-actions">
       <button id="btn-staff-close" class="secondary-btn">Đóng</button>
     </div>
@@ -1136,14 +1192,54 @@
     </div>
   </div>
 </div>
+<div id="tray-edit-modal" class="modal hidden">
+  <div class="modal-box">
+    <h3 class="staff-title">Sửa thông tin khay</h3>
+    <label class="defer-note-label" for="tray-edit-label">Nhãn khay</label>
+    <input type="text" id="tray-edit-label" class="defer-note-input" maxlength="80" placeholder="VD: NT, mẫu soi HT...">
+    <label class="defer-note-label" for="tray-edit-retention">Thời hạn lưu mẫu</label>
+    <select id="tray-edit-retention" class="defer-note-input">
+      <option value="">Không giới hạn</option>
+      <option value="1">1 ngày</option>
+      <option value="2">2 ngày</option>
+      <option value="3">3 ngày</option>
+      <option value="5">5 ngày</option>
+      <option value="7">7 ngày</option>
+      <option value="14">14 ngày</option>
+      <option value="30">30 ngày</option>
+    </select>
+    <div class="summary-actions" style="margin-top:12px">
+      <button type="button" id="btn-tray-edit-save" class="primary-btn">Lưu thay đổi</button>
+      <button type="button" id="btn-tray-edit-cancel" class="secondary-btn">Hủy</button>
+    </div>
+  </div>
+</div>
 <div id="lock-overlay" class="lock-overlay hidden">
   <div class="lock-card">
     <div class="lock-icon" aria-hidden="true">🔒</div>
     <h3 class="lock-title">Chưa đăng nhập</h3>
     <p id="lock-text" class="lock-text">Chọn KTV trực và nhập PIN để xem kết quả xét nghiệm.</p>
-    <label class="lock-label" for="lock-operator-select">KTV trực</label>
-    <select id="lock-operator-select"></select>
-    <button type="button" id="lock-staff-btn" class="primary-btn hidden">Quản lý KTV — tạo KTV đầu tiên</button>
+    <div id="lock-login-box">
+      <label id="lock-operator-label" class="lock-label" for="lock-operator-select">KTV trực</label>
+      <select id="lock-operator-select"></select>
+      <button type="button" id="lock-create-btn" class="primary-btn">+ Tạo KTV mới</button>
+      <button type="button" id="lock-sync-btn" class="secondary-btn lock-sync-btn">🔗 Kết nối máy chủ LAN</button>
+    </div>
+    <div id="lock-create-box" class="lock-create-box hidden">
+      <input id="lock-new-name" type="text" placeholder="Họ tên KTV mới" autocomplete="off">
+      <input id="lock-new-pin" type="password" maxlength="6" placeholder="PIN 6 ký tự" autocomplete="off">
+      <input id="lock-new-pin2" type="password" maxlength="6" placeholder="Nhập lại PIN 6 ký tự" autocomplete="off">
+      <div id="lock-approver-box" class="lock-approver-box hidden">
+        <label class="lock-label" for="lock-approver-select">Xác thực tạo KTV mới (Mức an toàn)</label>
+        <select id="lock-approver-select"></select>
+        <input id="lock-approver-pin" type="password" maxlength="6" placeholder="Nhập PIN của người xác nhận" autocomplete="off">
+      </div>
+      <div id="lock-create-error" class="form-error hidden"></div>
+      <div class="summary-actions lock-create-actions">
+        <button type="button" id="btn-lock-create-ok" class="primary-btn">Tạo KTV &amp; vào ca</button>
+        <button type="button" id="btn-lock-create-cancel" class="secondary-btn">Quay lại</button>
+      </div>
+    </div>
   </div>
 </div>
 <div id="pin-modal" class="modal hidden">
@@ -1189,14 +1285,13 @@
 
 <!-- ============ VÙNG IN PDF ============ -->
 <div id="print-area"></div>
-</div>
 
-<script src="config.js?v=122"></script>
-<script src="store.js?v=122"></script>
-<script src="sync-core.js?v=122"></script>
-<script src="tray-core.js?v=122"></script>
-<script src="sync.js?v=122"></script>
-<script src="mascot.js?v=122"></script>
-<script src="app.js?v=122"></script>
+<script src="config.js?v=123"></script>
+<script src="store.js?v=123"></script>
+<script src="sync-core.js?v=123"></script>
+<script src="tray-core.js?v=123"></script>
+<script src="sync.js?v=123"></script>
+<script src="mascot.js?v=123"></script>
+<script src="app.js?v=123"></script>
 </body>
 </html>
