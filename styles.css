@@ -1139,10 +1139,13 @@ svg { width: 24px; height: 24px; display: block; }
 
 /* Thẻ Hiển thị (tab Giao diện): hàng chọn chế độ màu / hiệu ứng */
 .appear-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  display: flex; align-items: center; justify-content: space-between; gap: 6px 10px; flex-wrap: wrap;
   padding: 5px 0; font-size: 14px; font-weight: 600; color: #0A3556;
 }
-.appear-row select { font-size: 14px; padding: 4px 8px; border-radius: 8px; border: 1px solid #B9CCDB; background: #fff; color: var(--text); }
+.appear-row > span { flex: 1 1 auto; min-width: 0; }
+.appear-row select { font-size: 14px; padding: 6px 8px; border-radius: 8px; border: 1px solid #B9CCDB; background: #fff; color: var(--text); max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+.appear-row-stack { flex-direction: column; align-items: stretch; gap: 6px; }
+.appear-row-stack select { width: 100%; }
 
 /* Ý 5: chuyển động nhỏ — mở tab/hộp thoại mượt, nút có phản hồi chạm.
    Tắt bằng cài đặt (body.no-anim) hoặc khi hệ thống yêu cầu giảm chuyển động. */
@@ -1515,7 +1518,7 @@ body.dark .tray-expiry-chip.expired { background: #331618; color: #f87171; }
 .breakdown-chip.rejected { border-color: #9e9e9e; color: #424242; background: #f2f2f2; }
 .more-maint { margin-top: 10px; border-top: 1px dashed var(--line); padding-top: 8px; }
 .more-maint summary { font-size: 13px; color: var(--muted); cursor: pointer; user-select: none; }
-.appear-row input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--blue); }
+.appear-row input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--blue); flex: none; }
 
 body.dark .quick-lock-btn { background: #262b33; border-color: var(--line); color: var(--text); }
 body.dark .lock-approver-box, body.dark .staff-admin-box { background: #14171c; border-color: var(--line); }

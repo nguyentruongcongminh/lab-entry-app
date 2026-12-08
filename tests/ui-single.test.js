@@ -660,7 +660,7 @@ const todayCode = (tail, hyphen) => {
     assert.ok($('group-pending').classList.contains('hidden'));
   });
 
-  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v125 và precache đúng URL ?v=125 (v24)', () => {
+  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v126 và precache đúng URL ?v=126 (v24)', () => {
     const link = document.querySelector('link[rel="manifest"]');
     assert.ok(link, 'phải có thẻ link manifest');
     assert.strictEqual(link.getAttribute('href'), 'manifest.webmanifest');
@@ -680,8 +680,8 @@ const todayCode = (tail, hyphen) => {
     for (const ic of man.icons) assert.ok(fs.existsSync(path.join(root, ic.src)), 'thiếu file icon ' + ic.src);
     assert.ok(fs.existsSync(path.join(root, 'apple-touch-icon.png')), 'thiếu apple-touch-icon.png');
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-    assert.ok(sw.includes("const VERSION = 'v125'"), 'sw.js phải gắn VERSION v125');
-    for (const a of ['styles.css?v=125', 'print.css?v=125', 'config.js?v=125', 'store.js?v=125', 'sync-core.js?v=125', 'tray-core.js?v=125', 'sync.js?v=125', 'mascot.js?v=125', 'app.js?v=125', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
+    assert.ok(sw.includes("const VERSION = 'v126'"), 'sw.js phải gắn VERSION v126');
+    for (const a of ['styles.css?v=126', 'print.css?v=126', 'config.js?v=126', 'store.js?v=126', 'sync-core.js?v=126', 'tray-core.js?v=126', 'sync.js?v=126', 'mascot.js?v=126', 'app.js?v=126', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
       assert.ok(sw.includes(a), 'sw.js phải precache ' + a);
     }
     assert.ok(sw.includes('skipWaiting') && sw.includes('clients.claim'), 'sw.js phải kích hoạt bản mới ngay');
@@ -695,6 +695,14 @@ const todayCode = (tail, hyphen) => {
     const maRule = css.match(/\.manage-actions\s*\{[^}]*\}/);
     assert.ok(maRule && maRule[0].includes('grid-template-columns: repeat(4, 1fr)'),
       'styles.css: .manage-actions phải là lưới 4 cột (1 hàng duy nhất)');
+    const apSelRule = css.match(/\.appear-row select\s*\{[^}]*\}/);
+    assert.ok(apSelRule && apSelRule[0].includes('max-width: 100%'), 'styles.css: .appear-row select phải giới hạn max-width: 100% (v126)');
+    const apStackRule = css.match(/\.appear-row-stack\s*\{[^}]*\}/);
+    assert.ok(apStackRule && apStackRule[0].includes('flex-direction: column'), 'styles.css: .appear-row-stack phải xếp dọc (v126)');
+    const apStackSelRule = css.match(/\.appear-row-stack select\s*\{[^}]*\}/);
+    assert.ok(apStackSelRule && apStackSelRule[0].includes('width: 100%'), 'styles.css: .appear-row-stack select phải width: 100% (v126)');
+    const scanSel = document.getElementById('scan-date-check');
+    assert.ok(scanSel && scanSel.closest('label').classList.contains('appear-row-stack'), '#scan-date-check phải dùng .appear-row-stack để không tràn màn hình Android');
     /* v67 F34: ảnh chữ ký trong ô ký tên phải bị giới hạn chiều cao */
     const sigRule = css.match(/\.sh-sig-img\s*\{[^}]*\}/);
     assert.ok(sigRule && sigRule[0].includes('max-height: 56px'), 'styles.css: .sh-sig-img phải có max-height 56px (F34)');
@@ -2209,7 +2217,7 @@ const todayCode = (tail, hyphen) => {
 
     /* Thanh ứng dụng: logo + tên bản; hai trang con bỏ tiêu đề h2 cũ */
     assert.ok($96('app-bar'), 'có thanh ứng dụng ở đầu app');
-    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v125', 'thanh ứng dụng mang tên bản');
+    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v126', 'thanh ứng dụng mang tên bản');
     assert.ok(!d96.querySelector('#view-display .page-title') && !d96.querySelector('#view-export .page-title'), 'bỏ h2 tiêu đề trang ở Giao diện + Lọc');
 
     /* Avatar KTV trực: chữ cái đầu của tên riêng + màu nền theo tên */
