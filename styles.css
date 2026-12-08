@@ -499,6 +499,7 @@ svg { width: 24px; height: 24px; display: block; }
   display: flex; align-items: baseline; gap: 10px;
   padding: 9px 2px; border-bottom: 1px solid var(--line); font-size: 15.5px;
 }
+.session-list .session-idx { color: var(--muted); font-weight: 700; min-width: 24px; font-variant-numeric: tabular-nums; }
 .session-list li strong { font-size: 17px; letter-spacing: .4px; }
 .session-list .session-type { color: var(--muted); }
 .session-list .session-time { color: var(--muted); margin-left: auto; white-space: nowrap; font-size: 14px; }

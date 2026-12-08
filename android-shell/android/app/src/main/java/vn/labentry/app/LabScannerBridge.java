@@ -1,6 +1,7 @@
 package vn.labentry.app;
 
 import android.Manifest;
+import android.app.AlertDialog;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
@@ -85,7 +86,9 @@ public class LabScannerBridge {
     private TextView titleView;
     private TextView typeView;
     private TextView statusView;
-    private TextView countView;
+    private Button switchTypeBtn;
+    private Button listBtn;
+    private AlertDialog activeTypeDialog;
     private Button torchBtn;
     private Button zoomBtn;
     private Button captureBtn;
@@ -96,6 +99,7 @@ public class LabScannerBridge {
     private volatile boolean open = false;
     private volatile boolean paused = false;
     private volatile boolean destroyed = false;
+    private volatile boolean pickerOpen = false;
     private volatile boolean allowCode39 = true;
     private volatile boolean pendingCapture = false;
     private volatile boolean resetConsensusFlag = false;
@@ -115,8 +119,14 @@ public class LabScannerBridge {
     private final float[] zoomSteps = new float[]{1.0f, 1.5f, 2.0f};
 
     private String pendingOptionsJson = "{}";
+    private String curMode = "receive";
     private String curTitle = "Quét mã mẫu";
+    private String curTypeId = "";
     private String curTypeLabel = "";
+    private boolean canSwitchType = false;
+    private boolean showListBtn = true;
+    private final List<String> typeIds = new ArrayList<>();
+    private final List<String> typeNames = new ArrayList<>();
     private int curCount = 0;
 
     public LabScannerBridge(MainActivity activity) {
@@ -171,6 +181,18 @@ public class LabScannerBridge {
         });
     }
 
+    public boolean handleBackPress() {
+        if (!open) return false;
+        if (paused) {
+            JSONObject ev = new JSONObject();
+            try { ev.put("type", "back-while-paused"); } catch (Exception ignored) {}
+            emitEvent(ev);
+            return true;
+        }
+        closeFromBackPress();
+        return true;
+    }
+
     @JavascriptInterface
     public void setPaused(boolean pause) {
         this.paused = pause;
@@ -188,7 +210,7 @@ public class LabScannerBridge {
         curCount = count;
         if (typeLabel != null) curTypeLabel = typeLabel;
         activity.runOnUiThread(() -> {
-            if (countView != null) countView.setText("Đã nhận: " + curCount);
+            if (listBtn != null) listBtn.setText(formatListBtnText(curCount));
             if (typeView != null) {
                 typeView.setText(curTypeLabel);
                 typeView.setVisibility(curTypeLabel.isEmpty() ? View.GONE : View.VISIBLE);
@@ -211,7 +233,7 @@ public class LabScannerBridge {
 
     @JavascriptInterface
     public void captureNow() {
-        if (!open || paused || destroyed) return;
+        if (!open || paused || destroyed || pickerOpen) return;
         if (captureInFlight.get()) return;
         pendingCapture = true;
         activity.runOnUiThread(() -> {
@@ -263,15 +285,43 @@ public class LabScannerBridge {
     }
 
     private void openInternal(String json) {
+        typeIds.clear();
+        typeNames.clear();
+        curMode = "receive";
+        curTypeId = "";
+        canSwitchType = false;
+        showListBtn = true;
         try {
             JSONObject obj = new JSONObject(json);
+            curMode = obj.optString("mode", "receive");
             curTitle = obj.optString("title", "Quét mã mẫu");
+            curTypeId = obj.optString("typeId", "");
             curTypeLabel = obj.optString("typeLabel", "");
+            canSwitchType = obj.optBoolean("canSwitchType", false);
+            boolean defaultList = !("single".equals(curMode) || "find".equals(curMode));
+            showListBtn = obj.optBoolean("showList", defaultList);
             allowCode39 = obj.optBoolean("allowCode39", true);
             curCount = obj.optInt("count", 0);
+            JSONArray typesArr = obj.optJSONArray("types");
+            if (typesArr != null) {
+                for (int i = 0; i < typesArr.length(); i++) {
+                    JSONObject t = typesArr.optJSONObject(i);
+                    if (t == null) continue;
+                    String id = t.optString("id", "").trim();
+                    String name = t.optString("name", "").trim();
+                    if (id.isEmpty()) continue;
+                    typeIds.add(id);
+                    typeNames.add(name.isEmpty() ? id : name);
+                }
+            }
         } catch (Exception ignored) {}
 
         ensureOverlay();
+        if (activeTypeDialog != null) {
+            try { activeTypeDialog.dismiss(); } catch (Exception ignored) {}
+            activeTypeDialog = null;
+        }
+        pickerOpen = false;
         open = true;
         paused = false;
         pendingCapture = false;
@@ -286,7 +336,13 @@ public class LabScannerBridge {
             typeView.setText(curTypeLabel);
             typeView.setVisibility(curTypeLabel.isEmpty() ? View.GONE : View.VISIBLE);
         }
-        if (countView != null) countView.setText("Đã nhận: " + curCount);
+        if (switchTypeBtn != null) {
+            switchTypeBtn.setVisibility((canSwitchType && typeIds.size() > 1) ? View.VISIBLE : View.GONE);
+        }
+        if (listBtn != null) {
+            listBtn.setText(formatListBtnText(curCount));
+            listBtn.setVisibility(showListBtn ? View.VISIBLE : View.GONE);
+        }
         if (statusView != null) {
             statusView.setText("Đưa mã vạch vào khung hoặc bấm Chụp để đọc chữ/mã");
             statusView.setTextColor(0xFFE2E8F0);
@@ -306,8 +362,13 @@ public class LabScannerBridge {
     private void closeInternal() {
         open = false;
         paused = false;
+        pickerOpen = false;
         pendingCapture = false;
         torchOn = false;
+        if (activeTypeDialog != null) {
+            try { activeTypeDialog.dismiss(); } catch (Exception ignored) {}
+            activeTypeDialog = null;
+        }
         if (activeCamera != null) {
             try {
                 activeCamera.getCameraControl().enableTorch(false);
@@ -375,17 +436,12 @@ public class LabScannerBridge {
         titleBox.addView(typeView);
         topBar.addView(titleBox, tbLp);
 
-        Button minBtn = makePillButton("Đổi loại", 0xFF1E293B, 0xFFE2E8F0);
-        minBtn.setOnClickListener(v -> {
-            closeInternal();
-            JSONObject ev = new JSONObject();
-            try { ev.put("type", "minimize"); } catch (Exception ignored) {}
-            emitEvent(ev);
-        });
+        switchTypeBtn = makePillButton("Đổi loại", 0xFF1E293B, 0xFFE2E8F0);
+        switchTypeBtn.setOnClickListener(v -> showTypePickerDialog());
         LinearLayout.LayoutParams minLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
         minLp.setMarginEnd(dp(8));
-        topBar.addView(minBtn, minLp);
+        topBar.addView(switchTypeBtn, minLp);
 
         Button closeBtn = makePillButton("✕", 0xFF334155, 0xFFFFFFFF);
         closeBtn.setOnClickListener(v -> {
@@ -436,15 +492,30 @@ public class LabScannerBridge {
         bottomBar.addView(statusView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        countView = new TextView(activity);
-        countView.setTextColor(0xFF94A3B8);
-        countView.setTextSize(13f);
-        countView.setTypeface(Typeface.DEFAULT_BOLD);
+        listBtn = new Button(activity);
+        listBtn.setAllCaps(false);
+        listBtn.setTextSize(14f);
+        listBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        listBtn.setTextColor(0xFFE0F2FE);
+        GradientDrawable listBg = makeRoundedBg(0xFF1E293B, dp(10));
+        listBg.setStroke(dp(1), 0xFF38BDF8);
+        listBtn.setBackground(listBg);
+        listBtn.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        listBtn.setPadding(dp(14), 0, dp(14), 0);
+        listBtn.setMinHeight(0);
+        listBtn.setMinimumHeight(0);
+        listBtn.setOnClickListener(v -> {
+            if (!open || paused || destroyed || pickerOpen) return;
+            setPaused(true);
+            JSONObject ev = new JSONObject();
+            try { ev.put("type", "open-list"); } catch (Exception ignored) {}
+            emitEvent(ev);
+        });
         LinearLayout.LayoutParams cntLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
         cntLp.topMargin = dp(8);
         cntLp.bottomMargin = dp(10);
-        bottomBar.addView(countView, cntLp);
+        bottomBar.addView(listBtn, cntLp);
 
         LinearLayout btnRow = new LinearLayout(activity);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -519,10 +590,13 @@ public class LabScannerBridge {
                 cameraProvider = future.get();
                 bindCameraUseCases();
             } catch (Exception e) {
-                if (statusView != null) {
-                    statusView.setText("Không mở được camera native — bấm Đổi loại để dùng camera web");
-                    statusView.setTextColor(0xFFFCA5A5);
-                }
+                closeInternal();
+                JSONObject ev = new JSONObject();
+                try {
+                    ev.put("type", "native-error");
+                    ev.put("message", e != null && e.getMessage() != null ? e.getMessage() : "camera-error");
+                } catch (Exception ignored) {}
+                emitEvent(ev);
             }
         }, ContextCompat.getMainExecutor(activity));
     }
@@ -585,8 +659,63 @@ public class LabScannerBridge {
         }
     }
 
+    private String formatListBtnText(int count) {
+        if ("tray".equals(curMode)) {
+            return "📋 Danh sách đã cắm (" + count + ")  ›";
+        }
+        return "📋 Danh sách đã quét (" + count + ")  ›";
+    }
+
+    private void showTypePickerDialog() {
+        activity.runOnUiThread(() -> {
+            if (!open || paused || destroyed || typeIds.isEmpty()) return;
+            if (activeTypeDialog != null) {
+                try { activeTypeDialog.dismiss(); } catch (Exception ignored) {}
+                activeTypeDialog = null;
+            }
+            int checked = -1;
+            for (int i = 0; i < typeIds.size(); i++) {
+                if (typeIds.get(i).equals(curTypeId)) {
+                    checked = i;
+                    break;
+                }
+            }
+            CharSequence[] labels = typeNames.toArray(new CharSequence[0]);
+            pickerOpen = true;
+            resetConsensusFlag = true;
+            AlertDialog.Builder builder = new AlertDialog.Builder(
+                    activity, android.R.style.Theme_DeviceDefault_Dialog_Alert);
+            builder.setTitle("Chọn loại xét nghiệm");
+            builder.setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                if (which >= 0 && which < typeIds.size()) {
+                    curTypeId = typeIds.get(which);
+                    curTypeLabel = typeNames.get(which);
+                    resetConsensusFlag = true;
+                    if (typeView != null) {
+                        typeView.setText(curTypeLabel);
+                        typeView.setVisibility(curTypeLabel.isEmpty() ? View.GONE : View.VISIBLE);
+                    }
+                    JSONObject ev = new JSONObject();
+                    try {
+                        ev.put("type", "select-type");
+                        ev.put("typeId", curTypeId);
+                        ev.put("typeName", curTypeLabel);
+                    } catch (Exception ignored) {}
+                    emitEvent(ev);
+                }
+                dialog.dismiss();
+            });
+            builder.setNegativeButton("Đóng", null);
+            builder.setOnDismissListener(dialog -> {
+                pickerOpen = false;
+                activeTypeDialog = null;
+            });
+            activeTypeDialog = builder.show();
+        });
+    }
+
     private void analyzeFrame(ImageProxy imageProxy) {
-        if (!open || paused || destroyed) {
+        if (!open || paused || destroyed || pickerOpen) {
             imageProxy.close();
             return;
         }
@@ -594,6 +723,8 @@ public class LabScannerBridge {
             resetConsensusFlag = false;
             consCode = "";
             consHits.clear();
+            lastDeliveredCode = "";
+            lastDeliveredMs = 0L;
         }
 
         boolean doCapture = pendingCapture;
@@ -640,7 +771,7 @@ public class LabScannerBridge {
     }
 
     private void handleLiveBarcodes(List<Barcode> barcodes, Bitmap upright) {
-        if (!open || paused || destroyed || barcodes == null || barcodes.isEmpty()) {
+        if (!open || paused || destroyed || pickerOpen || barcodes == null || barcodes.isEmpty()) {
             consCode = "";
             consHits.clear();
             return;
@@ -963,6 +1094,15 @@ public class LabScannerBridge {
         destroyed = true;
         open = false;
         paused = false;
+        pickerOpen = false;
+        if (activeTypeDialog != null) {
+            activity.runOnUiThread(() -> {
+                if (activeTypeDialog != null) {
+                    try { activeTypeDialog.dismiss(); } catch (Exception ignored) {}
+                    activeTypeDialog = null;
+                }
+            });
+        }
         if (cameraProvider != null) {
             try { cameraProvider.unbindAll(); } catch (Exception ignored) {}
         }

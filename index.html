@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="LabEntry">
-<link rel="stylesheet" href="styles.css?v=124">
-<link rel="stylesheet" href="print.css?v=124">
+<link rel="stylesheet" href="styles.css?v=125">
+<link rel="stylesheet" href="print.css?v=125">
 <style id="print-page-style"></style>
 </head>
 <body>
@@ -41,7 +41,7 @@
 <!-- Thanh ứng dụng (v96): logo + tên bản + avatar KTV trực -->
 <header id="app-bar">
   <img class="app-bar-logo" src="icon-192.png" alt="" width="26" height="26">
-  <span class="app-version">LabEntry v124</span>
+  <span class="app-version">LabEntry v125</span>
   <button type="button" id="op-avatar" class="op-avatar hidden" aria-label="KTV trực hiện tại"></button>
   <button type="button" id="btn-quick-lock" class="quick-lock-btn hidden" title="Khóa màn hình ngay" aria-label="Khóa màn hình ngay">🔒 Khóa</button>
 </header>
@@ -202,15 +202,15 @@
     </div>
     <label class="appear-row"><span>Cảnh báo lệch ngày/năm (mã 10 số, 6-4)</span>
       <select id="scan-date-check">
-        <option value="0">Tắt</option>
-        <option value="3">Lệch quá 3 ngày</option>
-        <option value="7">Lệch quá 7 ngày (mặc định)</option>
+        <option value="year">Sai năm / ngày sai / tương lai (mặc định)</option>
+        <option value="7">Lệch quá 7 ngày</option>
         <option value="14">Lệch quá 14 ngày</option>
         <option value="30">Lệch quá 30 ngày</option>
+        <option value="0">Tắt</option>
       </select>
     </label>
     <label class="appear-row"><span>Cho phép mã vạch Code 39 khi tiếp nhận</span><input type="checkbox" id="chk-scan-code39"></label>
-    <p class="mascot-set-note">Chặn tự nhận mã có ngày bất thường hoặc khác lô đang quét. Nếu tem ống dùng Code 128, tắt Code 39 để giảm đọc nhầm chữ số (quét tem khay vẫn tự bật Code 39).</p>
+    <p class="mascot-set-note">Chặn tự nhận mã sai năm (vd 26→25), ngày không hợp lệ hoặc khác lô đang quét — vẫn cho qua mã cũ hợp lệ cùng năm (vd 260812…). Nếu tem ống dùng Code 128, tắt Code 39 để giảm đọc nhầm chữ số (quét tem khay vẫn tự bật Code 39).</p>
   </div>
 
   </div>
@@ -1315,12 +1315,12 @@
 <!-- ============ VÙNG IN PDF ============ -->
 <div id="print-area"></div>
 
-<script src="config.js?v=124"></script>
-<script src="store.js?v=124"></script>
-<script src="sync-core.js?v=124"></script>
-<script src="tray-core.js?v=124"></script>
-<script src="sync.js?v=124"></script>
-<script src="mascot.js?v=124"></script>
-<script src="app.js?v=124"></script>
+<script src="config.js?v=125"></script>
+<script src="store.js?v=125"></script>
+<script src="sync-core.js?v=125"></script>
+<script src="tray-core.js?v=125"></script>
+<script src="sync.js?v=125"></script>
+<script src="mascot.js?v=125"></script>
+<script src="app.js?v=125"></script>
 </body>
 </html>

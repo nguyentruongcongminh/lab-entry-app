@@ -2553,6 +2553,7 @@ function updateScanCount() {
   const n = scannerState ? scannerState.count : 0;
   $('scanner-count').textContent = 'Đã nhận trong phiên: ' + n;
   renderSessionList();
+  syncNativeScannerStatus();
 }
 
 /* v116: danh sách mã đã nhận trong phiên chuyển sang MÀN HÌNH RIÊNG
@@ -2573,9 +2574,19 @@ function renderSessionList() {
   if (!list) return;
   const box = document.querySelector('.session-box');
   const keepScroll = box ? box.scrollTop : 0;
-  const items = scannerState && scannerState.items ? scannerState.items : [];
+  const rawItems = scannerState && scannerState.items ? scannerState.items : [];
+  /* Đảm bảo luôn hiện đúng thứ tự giờ phút giây nhận trước lên đầu tiên */
+  const indexed = rawItems.map((it, origIdx) => ({ it, origIdx }));
+  indexed.sort((a, b) => {
+    const ta = Date.parse((a.it && a.it.at) || '');
+    const tb = Date.parse((b.it && b.it.at) || '');
+    const va = Number.isFinite(ta) ? ta : 0;
+    const vb = Number.isFinite(tb) ? tb : 0;
+    if (va !== vb) return va - vb;
+    return a.origIdx - b.origIdx;
+  });
   list.innerHTML = '';
-  items.forEach((it, idx) => {
+  indexed.forEach(({ it, origIdx }, pos) => {
     const li = document.createElement('li');
     let btns = '';
     if (it.uid) {
@@ -2592,16 +2603,16 @@ function renderSessionList() {
       const t = LabTrayCore.getTray(trays, it.trayCode);
       if (t && t.positions[it.index] && LabTrayCore.sameId(t.positions[it.index].sampleId, it.code)) {
         btns = '<span class="session-item-btns">'
-          + '<button type="button" class="session-act-btn danger" data-session-untray="' + idx + '">Rút</button>'
+          + '<button type="button" class="session-act-btn danger" data-session-untray="' + origIdx + '">Rút</button>'
           + '</span>';
       }
     }
-    li.innerHTML = '<strong>' + esc(it.code) + '</strong><span class="session-type">' + esc(it.typeName) + '</span>'
+    li.innerHTML = '<span class="session-idx">' + (pos + 1) + '.</span><strong>' + esc(it.code) + '</strong><span class="session-type">' + esc(it.typeName) + '</span>'
       + '<span class="session-time">' + esc(fmtTimeOfDay(it.at)) + '</span>' + btns;
     list.appendChild(li);
   });
-  $('session-empty').classList.toggle('hidden', items.length > 0);
-  $('session-count').textContent = items.length ? items.length + ' mẫu' : '';
+  $('session-empty').classList.toggle('hidden', rawItems.length > 0);
+  $('session-count').textContent = rawItems.length ? rawItems.length + ' mẫu' : '';
   if (box) box.scrollTop = keepScroll;
 }
 function handleSessionAction(e) {
@@ -2609,7 +2620,7 @@ function handleSessionAction(e) {
   if (editBtn) {
     const uid = editBtn.dataset.sessionEdit;
     if (!store.getByUid(uid)) { toast('Mẫu không còn tồn tại'); renderSessionList(); return; }
-    closeSessionList();
+    closeSessionList({ skipResume: true });
     closeScanner();
     openForm(uid);
     return;
@@ -2655,11 +2666,21 @@ function openSessionList() {
   renderSessionList();
   $('session-modal').classList.remove('hidden');
 }
-function closeSessionList() {
+function closeSessionList(opts) {
   $('session-modal').classList.add('hidden');
+  const resumeNative = nativePausedForList && !(opts && opts.skipResume);
+  nativePausedForList = false;
+  if (resumeNative && scannerState && nativeScanActive && window.LabScannerNative && typeof window.LabScannerNative.setPaused === 'function') {
+    try {
+      window.LabScannerNative.setPaused(false);
+      syncNativeScannerStatus();
+    } catch (e) { /* bỏ qua */ }
+  }
 }
 
 let nativeScanActive = false;
+let nativeScanMinimized = false;
+let nativePausedForList = false;
 function nativeScannerAvailable() {
   try {
     return !!(window.LabScannerNative && typeof window.LabScannerNative.isAvailable === 'function' && window.LabScannerNative.isAvailable());
@@ -2679,13 +2700,19 @@ function syncNativeScannerStatus() {
 }
 function openNativeScanner() {
   if (!scannerState || !nativeScannerAvailable()) return false;
-  const type = getTestType($('scanner-type-select') ? $('scanner-type-select').value : '');
+  const typeId = $('scanner-type-select') ? $('scanner-type-select').value : '';
+  const type = getTestType(typeId);
+  const canSwitchType = !(scannerState.find || scannerState.tray);
   const typeLabel = scannerState.tray ? ('Khay ' + trayDisplayName(currentTray()))
     : (scannerState.find ? 'Quét tìm mẫu' : (type ? type.name : ''));
   const payload = {
     mode: scannerState.tray ? 'tray' : (scannerState.find ? 'find' : (scannerState.single ? 'single' : 'receive')),
     title: $('scanner-title') ? $('scanner-title').textContent : 'Quét mã',
+    typeId,
     typeLabel,
+    canSwitchType,
+    types: canSwitchType ? getTestTypes().map((t) => ({ id: t.id, name: t.name })) : [],
+    showList: !scannerState.single && !scannerState.find,
     allowCode39: !!(scannerState.find || scannerState.tray || (appMeta.scanAllowCode39 !== false)),
     count: scannerState.count || 0,
   };
@@ -2693,7 +2720,10 @@ function openNativeScanner() {
     const r = window.LabScannerNative.open(JSON.stringify(payload));
     if (r === 'OK' || r === 'PENDING_PERM') {
       nativeScanActive = true;
+      nativeScanMinimized = false;
+      nativePausedForList = false;
       stopScanCamera();
+      if ($('scan-frame')) $('scan-frame').classList.add('hidden');
       return true;
     }
   } catch (e) { /* rơi xuống Web camera */ }
@@ -2707,12 +2737,63 @@ function handleNativeScanEvent(raw) {
   if (!ev || typeof ev !== 'object') return;
   if (ev.type === 'closed') {
     nativeScanActive = false;
+    nativeScanMinimized = false;
+    nativePausedForList = false;
     if (scannerState) closeScanner();
+    return;
+  }
+  if (ev.type === 'select-type') {
+    if (scannerState && ev.typeId) {
+      const sel = $('scanner-type-select');
+      if (sel && Array.from(sel.options).some((opt) => opt.value === ev.typeId)) {
+        sel.value = ev.typeId;
+      }
+      scannerState.lastCode = '';
+      scannerState.lastAt = 0;
+      const t = getTestType(ev.typeId);
+      setScanMsg('Đã đổi loại: ' + (t ? t.name : ev.typeId), 'ok');
+      syncNativeScannerStatus();
+    }
+    return;
+  }
+  if (ev.type === 'open-list') {
+    if (scannerState) {
+      nativePausedForList = true;
+      openSessionList();
+    }
+    return;
+  }
+  if (ev.type === 'back-while-paused') {
+    const sess = $('session-modal');
+    if (sess && !sess.classList.contains('hidden')) {
+      closeSessionList();
+    } else if (pendingOcrConfirm) {
+      confirmOcrCode(false);
+    } else if (scannerState) {
+      closeScanner();
+    }
     return;
   }
   if (ev.type === 'minimize') {
     nativeScanActive = false;
+    nativePausedForList = false;
+    if (nativeScannerAvailable()) {
+      nativeScanMinimized = true;
+      if ($('scan-frame')) $('scan-frame').classList.add('hidden');
+      setScanMsg('Chọn loại xét nghiệm ở trên rồi bấm "⚡ Quét thông minh (ML Kit)" để quét tiếp.');
+      return;
+    }
     if (scannerState && !scanStream) startCamera();
+    return;
+  }
+  if (ev.type === 'native-error') {
+    nativeScanActive = false;
+    nativeScanMinimized = false;
+    nativePausedForList = false;
+    setScanMsg('Không mở được camera native — đang chuyển sang camera web...', 'err');
+    setTimeout(() => {
+      if (scannerState && !nativeScanActive && !scanStream) startCamera();
+    }, 450);
     return;
   }
   if (ev.type === 'perm-denied') {
@@ -2914,7 +2995,7 @@ function extractDatePrefix(code) {
   return m ? m[1] : '';
 }
 
-function analyzeScanCodeDate(code, nowDate, maxDays) {
+function analyzeScanCodeDate(code, nowDate, modeOrDays) {
   const c = normalizeScanCode(code);
   const m = /^(\d{2})(\d{2})(\d{2})-?\d{4}$/.exec(c);
   if (!m) return { ok: true, hasDate: false, prefix: '', dateStr: '' };
@@ -2931,18 +3012,21 @@ function analyzeScanCodeDate(code, nowDate, maxDays) {
   if (dt.getFullYear() !== year || dt.getMonth() !== mm - 1 || dt.getDate() !== dd) {
     return { ok: false, hasDate: true, reason: 'invalid-date', prefix: pfx, dateStr, msg: 'Ngày không tồn tại (' + dateStr + ')' };
   }
-  const limit = (typeof maxDays === 'number') ? maxDays : appMeta.scanDateCheckDays;
-  if (!(limit > 0)) return { ok: true, hasDate: true, prefix: pfx, dateStr };
+  const rawMode = (modeOrDays !== undefined && modeOrDays !== null) ? modeOrDays : appMeta.scanDateMode;
+  if (rawMode === 0 || rawMode === '0') return { ok: true, hasDate: true, prefix: pfx, dateStr };
+  const isYearOnly = (rawMode === 'year' || rawMode === -1);
+  const dayLimit = isYearOnly ? 0 : (Number(rawMode) > 0 ? Number(rawMode) : 0);
   const now = nowDate instanceof Date ? nowDate : new Date();
   const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const diffDays = Math.round((todayMid - dt.getTime()) / 86400000);
   if (diffDays < -1) {
     return { ok: false, hasDate: true, reason: 'future-date', prefix: pfx, dateStr, diffDays, msg: 'Ngày ở tương lai (' + dateStr + ')' };
   }
-  if (year !== now.getFullYear() && Math.abs(diffDays) > limit) {
+  const yearGrace = isYearOnly ? 7 : dayLimit;
+  if (year !== now.getFullYear() && Math.abs(diffDays) > yearGrace) {
     return { ok: false, hasDate: true, reason: 'year-mismatch', prefix: pfx, dateStr, diffDays, msg: 'Lệch năm (' + dateStr + ' vs ' + now.getFullYear() + ')' };
   }
-  if (diffDays > limit) {
+  if (!isYearOnly && dayLimit > 0 && diffDays > dayLimit) {
     return { ok: false, hasDate: true, reason: 'stale-date', prefix: pfx, dateStr, diffDays, msg: 'Lệch quá ' + diffDays + ' ngày (' + dateStr + ')' };
   }
   return { ok: true, hasDate: true, prefix: pfx, dateStr, diffDays };
@@ -4372,13 +4456,15 @@ function initWedgeListener() {
 function closeScanner() {
   const added = scannerState ? scannerState.count : 0;
   const wasTray = !!(scannerState && scannerState.tray);
+  nativeScanMinimized = false;
+  nativePausedForList = false;
   if (nativeScanActive) {
     nativeScanActive = false;
     try { if (window.LabScannerNative && typeof window.LabScannerNative.close === 'function') window.LabScannerNative.close(); }
     catch (e) { /* bỏ qua */ }
   }
   clearOcrConfirm();
-  closeSessionList();
+  closeSessionList({ skipResume: true });
   hideScanFreeze();
   setScanProgress(null);
   $('scanner-modal').classList.add('hidden');
@@ -5253,7 +5339,7 @@ let printSettings = null;
  *    chưa có thì mở form nhập); không thấy thì báo ngay tại màn hình quét.
  * (Mục 2 trong danh sách đề xuất ban đầu — hoãn báo động — Minh không chọn.) */
 const META_KEY = 'labentry.meta.v1';
-let appMeta = { lastBackupAt: null, autoLockMin: 10, speakDue: false, speakOverdue: false, trayAppend: false, backupNagUntil: '', deferDay: '', lastActAt: 0, scanDateCheckDays: 7, scanAllowCode39: true };
+let appMeta = { lastBackupAt: null, autoLockMin: 10, speakDue: false, speakOverdue: false, trayAppend: false, backupNagUntil: '', deferDay: '', lastActAt: 0, scanDateMode: 'year', scanDateCheckDays: -1, scanAllowCode39: true };
 
 function loadMeta() {
   try {
@@ -5264,7 +5350,16 @@ function loadMeta() {
       appMeta.speakDue = m.speakDue === true;
       appMeta.speakOverdue = m.speakOverdue === true;
       appMeta.trayAppend = m.trayAppend === true;
-      if ([0, 3, 7, 14, 30].indexOf(m.scanDateCheckDays) >= 0) appMeta.scanDateCheckDays = m.scanDateCheckDays;
+      if (['year', '0', '3', '7', '14', '30'].indexOf(String(m.scanDateMode)) >= 0) {
+        appMeta.scanDateMode = String(m.scanDateMode);
+        appMeta.scanDateCheckDays = appMeta.scanDateMode === 'year' ? -1 : Number(appMeta.scanDateMode);
+      } else if (m.scanDateCheckDays === 0) {
+        appMeta.scanDateMode = '0';
+        appMeta.scanDateCheckDays = 0;
+      } else {
+        appMeta.scanDateMode = 'year';
+        appMeta.scanDateCheckDays = -1;
+      }
       if (typeof m.scanAllowCode39 === 'boolean') appMeta.scanAllowCode39 = m.scanAllowCode39;
       if (typeof m.backupNagUntil === 'string') appMeta.backupNagUntil = m.backupNagUntil;
       if (typeof m.deferDay === 'string') appMeta.deferDay = m.deferDay; /* F37: ngày linh vật đã báo cáo mẫu hẹn lại */
@@ -8818,11 +8913,17 @@ function init() {
   }
   if ($('btn-speak-test')) $('btn-speak-test').addEventListener('click', testSpeakVoice);
   if ($('scan-date-check')) {
-    $('scan-date-check').value = String(appMeta.scanDateCheckDays);
+    $('scan-date-check').value = String(appMeta.scanDateMode || 'year');
     $('scan-date-check').addEventListener('change', () => {
-      appMeta.scanDateCheckDays = Number($('scan-date-check').value) || 0;
+      const val = $('scan-date-check').value;
+      appMeta.scanDateMode = ['year', '0', '3', '7', '14', '30'].indexOf(val) >= 0 ? val : 'year';
+      appMeta.scanDateCheckDays = appMeta.scanDateMode === 'year' ? -1 : Number(appMeta.scanDateMode);
       saveMeta();
-      toast(appMeta.scanDateCheckDays ? 'Cảnh báo mã lệch quá ' + appMeta.scanDateCheckDays + ' ngày' : 'Đã tắt kiểm tra ngày trên mã quét');
+      toast(appMeta.scanDateMode === '0'
+        ? 'Đã tắt kiểm tra ngày trên mã quét'
+        : (appMeta.scanDateMode === 'year'
+          ? 'Kiểm tra sai năm, ngày không hợp lệ & ngày tương lai'
+          : 'Cảnh báo mã lệch quá ' + appMeta.scanDateMode + ' ngày'));
     });
   }
   if ($('chk-scan-code39')) {
@@ -9009,6 +9110,16 @@ function init() {
   $('btn-scan').addEventListener('click', () => openScanner('form'));
   $('btn-scan-today').addEventListener('click', () => openScanner('today'));
   $('btn-scanner-close').addEventListener('click', closeScanner);
+  $('scanner-type-select').addEventListener('change', () => {
+    if (!scannerState) return;
+    scannerState.lastCode = '';
+    scannerState.lastAt = 0;
+    if (nativeScanMinimized && nativeScannerAvailable() && !nativeScanActive) {
+      openNativeScanner();
+    } else if (nativeScanActive) {
+      syncNativeScannerStatus();
+    }
+  });
   /* v116: chạm dòng tóm tắt "Đã nhận trong phiên: N" ở panel quét thì mở
      màn hình riêng xem danh sách mã đã nhận trong phiên */
   $('scanner-session').addEventListener('click', openSessionList);

@@ -37,8 +37,7 @@ public class MainActivity extends BridgeActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (scannerBridge != null && scannerBridge.isOpen()) {
-                    scannerBridge.closeFromBackPress();
+                if (scannerBridge != null && scannerBridge.handleBackPress()) {
                     return;
                 }
                 setEnabled(false);

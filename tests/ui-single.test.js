@@ -660,7 +660,7 @@ const todayCode = (tail, hyphen) => {
     assert.ok($('group-pending').classList.contains('hidden'));
   });
 
-  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v124 và precache đúng URL ?v=124 (v24)', () => {
+  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v125 và precache đúng URL ?v=125 (v24)', () => {
     const link = document.querySelector('link[rel="manifest"]');
     assert.ok(link, 'phải có thẻ link manifest');
     assert.strictEqual(link.getAttribute('href'), 'manifest.webmanifest');
@@ -680,8 +680,8 @@ const todayCode = (tail, hyphen) => {
     for (const ic of man.icons) assert.ok(fs.existsSync(path.join(root, ic.src)), 'thiếu file icon ' + ic.src);
     assert.ok(fs.existsSync(path.join(root, 'apple-touch-icon.png')), 'thiếu apple-touch-icon.png');
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-    assert.ok(sw.includes("const VERSION = 'v124'"), 'sw.js phải gắn VERSION v124');
-    for (const a of ['styles.css?v=124', 'print.css?v=124', 'config.js?v=124', 'store.js?v=124', 'sync-core.js?v=124', 'tray-core.js?v=124', 'sync.js?v=124', 'mascot.js?v=124', 'app.js?v=124', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
+    assert.ok(sw.includes("const VERSION = 'v125'"), 'sw.js phải gắn VERSION v125');
+    for (const a of ['styles.css?v=125', 'print.css?v=125', 'config.js?v=125', 'store.js?v=125', 'sync-core.js?v=125', 'tray-core.js?v=125', 'sync.js?v=125', 'mascot.js?v=125', 'app.js?v=125', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
       assert.ok(sw.includes(a), 'sw.js phải precache ' + a);
     }
     assert.ok(sw.includes('skipWaiting') && sw.includes('clients.claim'), 'sw.js phải kích hoạt bản mới ngay');
@@ -2209,7 +2209,7 @@ const todayCode = (tail, hyphen) => {
 
     /* Thanh ứng dụng: logo + tên bản; hai trang con bỏ tiêu đề h2 cũ */
     assert.ok($96('app-bar'), 'có thanh ứng dụng ở đầu app');
-    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v124', 'thanh ứng dụng mang tên bản');
+    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v125', 'thanh ứng dụng mang tên bản');
     assert.ok(!d96.querySelector('#view-display .page-title') && !d96.querySelector('#view-export .page-title'), 'bỏ h2 tiêu đề trang ở Giao diện + Lọc');
 
     /* Avatar KTV trực: chữ cái đầu của tên riêng + màu nền theo tên */
@@ -4221,9 +4221,10 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     $124('scan-date-check').value = '14';
     $124('scan-date-check').dispatchEvent(new w.Event('change'));
     $124('chk-scan-code39').click();
+    assert.strictEqual(JSON.parse(w.localStorage.getItem('labentry.meta.v1')).scanDateMode, '14');
     assert.strictEqual(JSON.parse(w.localStorage.getItem('labentry.meta.v1')).scanDateCheckDays, 14);
     assert.strictEqual(JSON.parse(w.localStorage.getItem('labentry.meta.v1')).scanAllowCode39, false);
-    $124('scan-date-check').value = '7';
+    $124('scan-date-check').value = 'year';
     $124('scan-date-check').dispatchEvent(new w.Event('change'));
     $124('chk-scan-code39').click();
 
@@ -4290,6 +4291,112 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     assert.ok(nativeCalls.some((x) => x[0] === 'close'), 'đóng scanner trên web phải đóng luôn HUD native');
 
     dom124.window.close();
+  });
+
+  test('v125: Đổi loại trực tiếp trong Quét thông minh, không chặn mã cũ cùng năm 2026 & danh sách đã quét đúng thứ tự HH:mm:ss', async () => {
+    const dom125 = new JSDOM(htmlText, {
+      url: 'file://' + htmlPath,
+      runScripts: 'dangerously',
+      resources: 'usable',
+      pretendToBeVisual: true,
+      beforeParse(w) {
+        shimStorage(w, {
+          'labentry.staff.v1': JSON.stringify([{ name: 'KTV Minh 125', salt: 's', pinHash: 'h' }]),
+          'labentry.operator.v1': 'KTV Minh 125',
+          'labentry.meta.v1': JSON.stringify({ scanDateCheckDays: 7 }),
+        });
+      },
+    });
+    const w = dom125.window;
+    const d = w.document;
+    for (let i = 0; i < 60 && !d.getElementById('select-type').options.length; i++) await sleep(50);
+
+    /* 1) Migration meta v124 -> v125 mặc định 'year' và giữ tắt nếu scanDateCheckDays === 0 */
+    assert.strictEqual(w.eval('appMeta.scanDateMode'), 'year', 'legacy scanDateCheckDays: 7 phải tự chuyển sang year');
+    assert.strictEqual(w.eval('appMeta.scanDateCheckDays'), -1);
+    const migZero = w.eval(`(() => {
+      localStorage.setItem('labentry.meta.v1', JSON.stringify({ scanDateCheckDays: 0 }));
+      loadMeta();
+      const res = { mode: appMeta.scanDateMode, days: appMeta.scanDateCheckDays };
+      localStorage.setItem('labentry.meta.v1', JSON.stringify({ scanDateMode: 'year' }));
+      loadMeta();
+      return res;
+    })()`);
+    assert.deepStrictEqual(Object.assign({}, migZero), { mode: '0', days: 0 });
+
+    /* 2) Kiểm tra ngày YYMMDD: mã cũ hợp lệ cùng năm 2026 (2608123655 -> 12/08/2026) phải cho qua */
+    const pastSameYear = w.eval("analyzeScanCodeDate('2608123655', new Date(2026, 11, 8))");
+    assert.strictEqual(pastSameYear.ok, true, '2608123655 vào ngày 08/12/2026 cùng năm phải hợp lệ');
+    const wrongYear = w.eval("analyzeScanCodeDate('2508123655', new Date(2026, 11, 8))");
+    assert.strictEqual(wrongYear.ok, false);
+    assert.strictEqual(wrongYear.reason, 'year-mismatch');
+    const futDay = w.eval("analyzeScanCodeDate('2612153655', new Date(2026, 11, 8))");
+    assert.strictEqual(futDay.ok, false);
+    assert.strictEqual(futDay.reason, 'future-date');
+    const nyGrace = w.eval("analyzeScanCodeDate('2612310001', new Date(2027, 0, 2))");
+    assert.strictEqual(nyGrace.ok, true, 'quá giao thừa <= 7 ngày vẫn hợp lệ');
+    const strict7 = w.eval("analyzeScanCodeDate('2608123655', new Date(2026, 11, 8), 7)");
+    assert.strictEqual(strict7.ok, false);
+    assert.strictEqual(strict7.reason, 'stale-date');
+    assert.strictEqual(strict7.diffDays, 118);
+
+    /* 3) Smart Scan: Đổi loại trực tiếp, không gọi getUserMedia khi minimize, danh sách đúng thứ tự giờ phút giây */
+    let gumCalls = 0;
+    w.navigator.mediaDevices = { getUserMedia: async () => { gumCalls += 1; throw new Error('NotReadableError'); } };
+    w.BarcodeDetector = class {};
+    const calls = [];
+    w.LabScannerNative = {
+      isAvailable: () => true,
+      open: (j) => { calls.push(['open', JSON.parse(j)]); return 'OK'; },
+      close: () => { calls.push(['close']); },
+      setPaused: (p) => { calls.push(['paused', p]); },
+      setStatus: (m, k, c, t) => { calls.push(['status', m, k, c, t]); },
+    };
+    w.eval("openScanner('today')");
+    const openArg = calls.find((x) => x[0] === 'open')[1];
+    assert.strictEqual(openArg.canSwitchType, true);
+    assert.strictEqual(openArg.showList, true);
+    assert.ok(Array.isArray(openArg.types) && openArg.types.length > 1, 'truyền đủ danh sách loại xét nghiệm qua native');
+    assert.ok(openArg.typeId, 'truyền typeId hiện tại qua native');
+    assert.ok(d.getElementById('scan-frame').classList.contains('hidden'), 'ẩn #scan-frame khi native mở');
+    assert.strictEqual(gumCalls, 0);
+
+    w.eval("window.__labNativeScanEvent({ type: 'select-type', typeId: 'mau-an', typeName: 'Máu ẩn' })");
+    assert.strictEqual(d.getElementById('scanner-type-select').value, 'mau-an', 'đổi loại cập nhật dropdown trên web');
+    assert.strictEqual(w.eval('nativeScanActive'), true, 'vẫn giữ nguyên chế độ native');
+    assert.strictEqual(gumCalls, 0);
+
+    /* Chèn thử 2 mẫu lệch thứ tự thời gian (khác >=2 ký tự để không kích hoạt cảnh báo gần-trùng) */
+    const cLater = todayCode('9101');
+    const cEarlier = todayCode('9202');
+    w.eval(`(() => {
+      acceptScanCode(${JSON.stringify(cLater)}, { recognized: true, fromCamera: true });
+      acceptScanCode(${JSON.stringify(cEarlier)}, { recognized: true, fromCamera: true });
+      scannerState.items[0].at = '2026-12-08T10:05:00+07:00';
+      scannerState.items[1].at = '2026-12-08T10:01:02+07:00';
+    })()`);
+    w.eval("window.__labNativeScanEvent({ type: 'open-list' })");
+    assert.ok(!d.getElementById('session-modal').classList.contains('hidden'), 'open-list mở danh sách mẫu đã quét');
+    const lis = [...d.querySelectorAll('#session-list li')];
+    assert.strictEqual(lis.length, 2);
+    assert.ok(lis[0].textContent.startsWith('1.') && lis[0].textContent.includes(cEarlier) && lis[0].textContent.includes('10:01:02'), 'mẫu nhận sớm hơn lên đầu (1.)');
+    assert.ok(lis[1].textContent.startsWith('2.') && lis[1].textContent.includes(cLater) && lis[1].textContent.includes('10:05:00'), 'mẫu nhận sau đứng dưới (2.)');
+
+    w.eval("window.__labNativeScanEvent({ type: 'back-while-paused' })");
+    assert.ok(d.getElementById('session-modal').classList.contains('hidden'), 'Back khi đang xem danh sách sẽ đóng modal');
+    assert.ok(calls.some((x) => x[0] === 'paused' && x[1] === false), 'đóng danh sách tự mở lại HUD Quét thông minh');
+
+    const opensBeforeMin = calls.filter((x) => x[0] === 'open').length;
+    w.eval("window.__labNativeScanEvent({ type: 'minimize' })");
+    assert.strictEqual(gumCalls, 0, 'minimize từ native KHÔNG được mở camera web (tránh NotReadableError)');
+    assert.ok(d.getElementById('scan-frame').classList.contains('hidden'));
+    d.getElementById('scanner-type-select').value = 'sp';
+    d.getElementById('scanner-type-select').dispatchEvent(new w.Event('change'));
+    const opensAfterChange = calls.filter((x) => x[0] === 'open').length;
+    assert.strictEqual(opensAfterChange, opensBeforeMin + 1, 'đổi loại trên web sau minimize tự mở lại Quét thông minh');
+
+    w.eval('closeScanner()');
+    dom125.window.close();
   });
 
   await chain;
