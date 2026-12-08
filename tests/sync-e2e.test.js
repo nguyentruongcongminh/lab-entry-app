@@ -543,6 +543,8 @@ const typed = (id) => ({ testId: id, typeId: 'cao-tim-nam', results: {}, receive
     assert.ok(fs.existsSync(path.join(pkgApp, 'tray-core.js')), 'gói LAN phải có tray-core.js');
     assert.ok(fs.existsSync(path.join(pkgApp, 'ocr', 'tesseract.min.js')), 'gói LAN phải có ocr/tesseract.min.js');
     assert.ok(fs.existsSync(path.join(pkgApp, 'ocr', 'eng.traineddata.b64')), 'gói LAN phải có ocr/eng.traineddata.b64');
+    assert.ok(fs.existsSync(path.join(pkgApp, 'ocr', 'zxing-reader.iife.js')), 'gói LAN phải có ocr/zxing-reader.iife.js');
+    assert.ok(fs.existsSync(path.join(pkgApp, 'ocr', 'zxing_reader.wasm')), 'gói LAN phải có ocr/zxing_reader.wasm');
 
     const { srv, url, port } = await startServer();
     const raw = (p) => new Promise((resolve, reject) => {
@@ -555,6 +557,10 @@ const typed = (id) => ({ testId: id, typeId: 'cao-tim-nam', results: {}, receive
     });
     assert.strictEqual((await raw('/tray-core.js')).code, 200);
     assert.strictEqual((await raw('/ocr/tesseract.min.js')).code, 200);
+    assert.strictEqual((await raw('/ocr/zxing-reader.iife.js')).code, 200);
+    const zxw = await raw('/ocr/zxing_reader.wasm');
+    assert.strictEqual(zxw.code, 200, 'máy chủ LAN phải phục vụ zxing_reader.wasm');
+    assert.strictEqual(zxw.headers['content-type'], 'application/wasm');
     const gz = await raw('/ocr/eng.traineddata.gz');
     assert.strictEqual(gz.code, 200, 'máy chủ LAN giải mã eng.traineddata.gz khi không có SW');
     const expectedB64 = Buffer.from(fs.readFileSync(path.join(repoRoot, 'ocr', 'eng.traineddata.b64'), 'utf8').trim(), 'base64');

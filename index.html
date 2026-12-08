@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="LabEntry">
-<link rel="stylesheet" href="styles.css?v=123">
-<link rel="stylesheet" href="print.css?v=123">
+<link rel="stylesheet" href="styles.css?v=124">
+<link rel="stylesheet" href="print.css?v=124">
 <style id="print-page-style"></style>
 </head>
 <body>
@@ -41,7 +41,7 @@
 <!-- Thanh ứng dụng (v96): logo + tên bản + avatar KTV trực -->
 <header id="app-bar">
   <img class="app-bar-logo" src="icon-192.png" alt="" width="26" height="26">
-  <span class="app-version">LabEntry v123</span>
+  <span class="app-version">LabEntry v124</span>
   <button type="button" id="op-avatar" class="op-avatar hidden" aria-label="KTV trực hiện tại"></button>
   <button type="button" id="btn-quick-lock" class="quick-lock-btn hidden" title="Khóa màn hình ngay" aria-label="Khóa màn hình ngay">🔒 Khóa</button>
 </header>
@@ -194,6 +194,23 @@
       <button type="button" id="btn-speak-test" class="mascot-set-btn">🔊 Thử giọng đọc</button>
     </div>
     <p class="mascot-set-note">Tự dùng giọng đọc hệ thống Android khi chạy trong app, hoặc giọng trình duyệt trên web. Khi màn hình đang khóa, chỉ đọc số lượng để bảo mật mã mẫu.</p>
+  </div>
+
+  <div class="mascot-settings">
+    <div class="mascot-set-head">
+      <span class="mascot-settings-title">📷 Quét mã mẫu</span>
+    </div>
+    <label class="appear-row"><span>Cảnh báo lệch ngày/năm (mã 10 số, 6-4)</span>
+      <select id="scan-date-check">
+        <option value="0">Tắt</option>
+        <option value="3">Lệch quá 3 ngày</option>
+        <option value="7">Lệch quá 7 ngày (mặc định)</option>
+        <option value="14">Lệch quá 14 ngày</option>
+        <option value="30">Lệch quá 30 ngày</option>
+      </select>
+    </label>
+    <label class="appear-row"><span>Cho phép mã vạch Code 39 khi tiếp nhận</span><input type="checkbox" id="chk-scan-code39"></label>
+    <p class="mascot-set-note">Chặn tự nhận mã có ngày bất thường hoặc khác lô đang quét. Nếu tem ống dùng Code 128, tắt Code 39 để giảm đọc nhầm chữ số (quét tem khay vẫn tự bật Code 39).</p>
   </div>
 
   </div>
@@ -963,6 +980,10 @@
       <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
       <span class="scan-line"></span>
       <div id="scan-band" class="scan-band"><span class="scan-band-label">Đặt dòng mã số vào dải này</span></div>
+      <div class="scan-cam-tools">
+        <button id="btn-scan-torch" class="scan-tool-btn hidden" type="button" title="Bật/tắt đèn pin">🔦 Đèn</button>
+        <button id="btn-scan-zoom" class="scan-tool-btn hidden" type="button" title="Phóng to khung ngắm">1×</button>
+      </div>
     </div>
     <!-- v116: vùng giữa panel là vùng cuộn duy nhất (.scanner-mid) —
          đầu + khung camera cố định trên, nút Dừng quét cố định dưới,
@@ -971,9 +992,16 @@
     <div id="scan-progress" class="scan-progress hidden"><div id="scan-progress-fill" class="scan-progress-fill"></div></div>
     <div id="scanner-msg" class="scanner-msg">Đang mở camera...</div>
     <div id="scan-confirm-row" class="scan-confirm-row hidden">
-      <span><span id="scan-confirm-label">Mã 4 số đọc được:</span> <strong id="scan-confirm-code"></strong></span>
-      <button id="btn-scan-confirm-yes" class="primary-btn small" type="button">✔ Đúng, nhận mẫu</button>
-      <button id="btn-scan-confirm-no" class="secondary-btn small" type="button">✖ Bỏ qua</button>
+      <img id="scan-confirm-crop" class="scan-confirm-crop hidden" alt="Vùng mã vừa chụp">
+      <div class="scan-confirm-head">
+        <span id="scan-confirm-label">Mã 4 số đọc được:</span>
+        <strong id="scan-confirm-code"></strong>
+      </div>
+      <input id="scan-confirm-input" class="scan-confirm-input" type="text" autocomplete="off" spellcheck="false" aria-label="Sửa mã trước khi xác nhận">
+      <div class="scan-confirm-actions">
+        <button id="btn-scan-confirm-yes" class="primary-btn small" type="button">✔ Đúng, nhận mẫu</button>
+        <button id="btn-scan-confirm-no" class="secondary-btn small" type="button">✖ Bỏ qua</button>
+      </div>
     </div>
     <div id="scanner-manual" class="scanner-manual">
       <input id="scanner-input" type="text" placeholder="Hoặc nhập ID mẫu tại đây" autocomplete="off">
@@ -981,6 +1009,7 @@
     </div>
     <div class="scanner-photo-row">
       <button id="btn-scan-capture" class="secondary-btn small" type="button">🎯 Chụp trong app đọc mã</button>
+      <button id="btn-scan-native" class="primary-btn small hidden" type="button">⚡ Quét thông minh (ML Kit)</button>
     </div>
     <!-- v116: panel quét chỉ còn DÒNG TÓM TẮT bấm được — danh sách đầy đủ
          chuyển sang màn hình riêng #session-modal (Minh yêu cầu gọn) -->
@@ -1286,12 +1315,12 @@
 <!-- ============ VÙNG IN PDF ============ -->
 <div id="print-area"></div>
 
-<script src="config.js?v=123"></script>
-<script src="store.js?v=123"></script>
-<script src="sync-core.js?v=123"></script>
-<script src="tray-core.js?v=123"></script>
-<script src="sync.js?v=123"></script>
-<script src="mascot.js?v=123"></script>
-<script src="app.js?v=123"></script>
+<script src="config.js?v=124"></script>
+<script src="store.js?v=124"></script>
+<script src="sync-core.js?v=124"></script>
+<script src="tray-core.js?v=124"></script>
+<script src="sync.js?v=124"></script>
+<script src="mascot.js?v=124"></script>
+<script src="app.js?v=124"></script>
 </body>
 </html>

@@ -26,6 +26,11 @@ function test(name, fn) {
   });
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const todayCode = (tail, hyphen) => {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return String(d.getFullYear()).slice(-2) + p(d.getMonth() + 1) + p(d.getDate()) + (hyphen ? '-' : '') + tail;
+};
 
 (async () => {
   const htmlPath = path.join(__dirname, '..', 'index.html');
@@ -655,7 +660,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     assert.ok($('group-pending').classList.contains('hidden'));
   });
 
-  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v123 và precache đúng URL ?v=123 (v24)', () => {
+  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v124 và precache đúng URL ?v=124 (v24)', () => {
     const link = document.querySelector('link[rel="manifest"]');
     assert.ok(link, 'phải có thẻ link manifest');
     assert.strictEqual(link.getAttribute('href'), 'manifest.webmanifest');
@@ -675,8 +680,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     for (const ic of man.icons) assert.ok(fs.existsSync(path.join(root, ic.src)), 'thiếu file icon ' + ic.src);
     assert.ok(fs.existsSync(path.join(root, 'apple-touch-icon.png')), 'thiếu apple-touch-icon.png');
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-    assert.ok(sw.includes("const VERSION = 'v123'"), 'sw.js phải gắn VERSION v123');
-    for (const a of ['styles.css?v=123', 'print.css?v=123', 'config.js?v=123', 'store.js?v=123', 'sync-core.js?v=123', 'tray-core.js?v=123', 'sync.js?v=123', 'mascot.js?v=123', 'app.js?v=123', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
+    assert.ok(sw.includes("const VERSION = 'v124'"), 'sw.js phải gắn VERSION v124');
+    for (const a of ['styles.css?v=124', 'print.css?v=124', 'config.js?v=124', 'store.js?v=124', 'sync-core.js?v=124', 'tray-core.js?v=124', 'sync.js?v=124', 'mascot.js?v=124', 'app.js?v=124', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
       assert.ok(sw.includes(a), 'sw.js phải precache ' + a);
     }
     assert.ok(sw.includes('skipWaiting') && sw.includes('clients.claim'), 'sw.js phải kích hoạt bản mới ngay');
@@ -2204,7 +2209,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     /* Thanh ứng dụng: logo + tên bản; hai trang con bỏ tiêu đề h2 cũ */
     assert.ok($96('app-bar'), 'có thanh ứng dụng ở đầu app');
-    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v123', 'thanh ứng dụng mang tên bản');
+    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v124', 'thanh ứng dụng mang tên bản');
     assert.ok(!d96.querySelector('#view-display .page-title') && !d96.querySelector('#view-export .page-title'), 'bỏ h2 tiêu đề trang ở Giao diện + Lọc');
 
     /* Avatar KTV trực: chữ cái đầu của tên riêng + màu nền theo tên */
@@ -2276,12 +2281,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     let photoCalls = 0;
     w105.ImageCapture = class { constructor(t) { this.t = t; } async takePhoto() { photoCalls++; return new w105.Blob(['x'], { type: 'image/jpeg' }); } };
     w105.createImageBitmap = async () => ({ width: 1920, height: 1080, close() {} });
-    w105.BarcodeDetector = class { async detect() { return [{ rawValue: '2611043012' }]; } };
+    const bc105 = todayCode('3012');
+    w105.BarcodeDetector = class { async detect() { return [{ rawValue: bc105 }]; } };
     d105.getElementById('btn-scan-capture').click();
     await new Promise((r) => setTimeout(r, 400));
     assert.strictEqual(photoCalls, 1, 'đã gọi ImageCapture.takePhoto trên track của luồng quét');
     assert.strictEqual(w105.eval('scannerState.count'), 1, 'mã đọc từ khung hình chụp trong app được nhận như mã quét');
-    assert.ok(w105.eval('store.getAll()').length >= 1, 'bản ghi đã tạo từ khung hình chụp');
+    assert.ok(w105.eval('store.getAll()').some((r) => r.testId === bc105), 'bản ghi đã tạo từ khung hình chụp');
 
     /* v106: đang đọc dở mà bấm nữa thì có phản hồi rõ, không im re như trước */
     w105.eval('scanCaptureBusy = true');
@@ -2333,10 +2339,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await w105.eval('processScanBitmap({ width: 100, height: 100, close() {} })');
     d105.getElementById('btn-scan-confirm-yes').click();
     assert.ok(has111('6666'), 'bấm Đúng thì nhận mẫu 6666');
-    w105.eval("window.__ocrText = 'MA 2611192995'");
+    const ocr105 = todayCode('2995');
+    w105.eval("window.__ocrText = 'MA " + ocr105 + "'");
     const stA = await w105.eval('processScanBitmap({ width: 100, height: 100, close() {} })');
-    assert.strictEqual(stA, 'accepted', 'OCR ra mã 10 số thì nhận thẳng, không hỏi');
-    assert.ok(has111('2611192995'), 'mẫu 10 số OCR đã được nhận');
+    assert.strictEqual(stA, 'confirm', 'v124: OCR ra mã 10 số cũng qua xác nhận kèm ô sửa nhanh');
+    assert.ok(!has111(ocr105), 'chưa bấm Đúng thì chưa tự nhận mẫu OCR');
+    d105.getElementById('btn-scan-confirm-yes').click();
+    assert.ok(has111(ocr105), 'bấm Đúng thì mẫu 10 số OCR đã được nhận');
     /* v112: cách 2 — mã vạch dò đúng 1 lần; thanh tiến trình gọn thay chữ
        báo bước; bỏ chú thích cạnh nút chụp. v114: OCR đổi sang các lượt
        dự phòng trên cùng ảnh — dừng ở lượt đầu tiên ra mã (xem test v114);
@@ -2391,13 +2400,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w113.eval("getOcrWorker = async () => ({ setParameters: async () => {}, recognize: async () => ({ data: { text: window.__ocrText || '' } }) })");
     w113.BarcodeDetector = class { async detect() { return []; } };
     const has113 = (c) => w113.eval('store.getAll()').some((r) => r.testId === c);
-    w113.eval("window.__ocrText = 'LO PHAN 261121-0581'");
+    const c64a = todayCode('0581', true);
+    const c64b = todayCode('0582', true);
+    w113.eval("window.__ocrText = 'LO PHAN " + c64a + "'");
     const st64 = await w113.eval('processScanBitmap({ width: 100, height: 100, close() {} })');
-    assert.strictEqual(st64, 'accepted', 'OCR ra mã 6-4 thì nhận thẳng');
-    assert.ok(has113('261121-0581'), 'mẫu lưu giữ nguyên dạng in có gạch ngang');
-    assert.ok(d113.getElementById('scan-confirm-row').classList.contains('hidden'), 'mã 6-4 không hiện hàng xác nhận 1 chạm');
-    assert.strictEqual(w113.eval("acceptScanCode('261122-0582', { recognized: true })"), true, 'mã 6-4 qua cổng recognized được nhận');
-    assert.ok(has113('261122-0582'), 'mẫu 6-4 thứ hai được tạo qua cổng');
+    assert.strictEqual(st64, 'confirm', 'v124: OCR ra mã 6-4 phải qua xác nhận kèm ô sửa');
+    d113.getElementById('btn-scan-confirm-yes').click();
+    assert.ok(has113(c64a), 'mẫu lưu giữ nguyên dạng in có gạch ngang');
+    assert.ok(d113.getElementById('scan-confirm-row').classList.contains('hidden'), 'xác nhận xong thì ẩn hàng nút');
+    assert.strictEqual(w113.eval("acceptScanCode('" + c64b + "', { recognized: true })"), true, 'mã 6-4 qua cổng recognized được nhận');
+    assert.ok(has113(c64b), 'mẫu 6-4 thứ hai được tạo qua cổng');
 
     /* --- Lỗi 1: chụp tĩnh làm video dừng (hành vi máy thật) — đọc trượt
        xong app phải tự play lại + nhả nút + ẩn khung đứng --- */
@@ -2458,19 +2470,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     w114.eval("getOcrWorker = async () => ({ setParameters: async () => {}, recognize: async () => { window.__recogCalls++; return { data: { text: (window.__ocrSeq || [])[window.__recogCalls - 1] || '' } }; } })");
 
     /* (a) Lượt 1 ra mã ngay: dừng ở đó, recognize đúng 1 lần */
-    w114.eval("window.__ocrSeq = ['MA 2611192995']");
+    const c114a = todayCode('2995');
+    w114.eval("window.__ocrSeq = ['MA " + c114a + "']");
     const stA = await w114.eval('processScanBitmap({ width: 1920, height: 1080, close() {} })');
-    assert.strictEqual(stA, 'accepted', 'lượt 1 ra mã 10 số thì nhận thẳng');
+    assert.strictEqual(stA, 'confirm', 'v124: lượt 1 ra mã 10 số OCR -> chờ xác nhận');
     assert.strictEqual(w114.eval('window.__recogCalls'), 1, 'ra mã ở lượt 1 thì không chạy lượt dự phòng nào');
-    assert.ok(has114('2611192995'), 'mẫu từ lượt 1 đã nhận');
+    d114.getElementById('btn-scan-confirm-yes').click();
+    assert.ok(has114(c114a), 'mẫu từ lượt 1 đã nhận sau xác nhận');
 
-    /* (b) Lượt 1 rác, lượt dải (lượt 2) ra mã 6-4: nhận mẫu, recognize 2 lần */
+    /* (b) Lượt 1 rác, lượt dải (lượt 2) ra mã 6-4: dừng ở lượt 2, recognize 2 lần */
+    const c114b = todayCode('0581', true);
     w114.eval('window.__recogCalls = 0');
-    w114.eval("window.__ocrSeq = ['RAC XXXX KHONG MA', 'LO 261121-0581']");
+    w114.eval("window.__ocrSeq = ['RAC XXXX KHONG MA', 'LO " + c114b + "']");
     const stB = await w114.eval('processScanBitmap({ width: 1920, height: 1080, close() {} })');
-    assert.strictEqual(stB, 'accepted', 'lượt dải ra mã 6-4 thì nhận');
+    assert.strictEqual(stB, 'confirm', 'v124: lượt dải ra mã 6-4 -> chờ xác nhận');
     assert.strictEqual(w114.eval('window.__recogCalls'), 2, 'dừng ngay ở lượt 2 — recognize đúng 2 lần');
-    assert.ok(has114('261121-0581'), 'mẫu 6-4 đọc được ở lượt dải đã nhận');
+    d114.getElementById('btn-scan-confirm-yes').click();
+    assert.ok(has114(c114b), 'mẫu 6-4 đọc được ở lượt dải đã nhận');
 
     /* (c) Cả 4 lượt đều rác: báo chưa đọc được sau khi thử đủ 4 lượt */
     w114.eval('window.__recogCalls = 0');
@@ -2592,15 +2608,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     assert.ok(d115.getElementById('scan-confirm-row').classList.contains('hidden'), 'bỏ qua xong thì ẩn hàng nút');
 
     /* Lượt 3 ra mã đúng cổng trong khi lượt 1 đã thấy ứng viên lạ:
-       mã cổng TỰ NHẬN tuyệt đối, không hiện hỏi, ứng viên bị bỏ qua */
+       mã cổng thắng tuyệt đối, ứng viên lạ bị bỏ qua */
+    const c115 = todayCode('2995');
     w115.eval('window.__recogCalls = 0');
-    w115.eval("window.__ocrSeq = ['LO BN20027-05', 'RAC', 'MA 2611192995']");
+    w115.eval("window.__ocrSeq = ['LO BN20027-05', 'RAC', 'MA " + c115 + "']");
     const stG = await w115.eval('processScanBitmap({ width: 1920, height: 1080, close() {} })');
-    assert.strictEqual(stG, 'accepted', 'mã đúng cổng ở lượt sau vẫn tự nhận dù lượt trước có ứng viên lạ');
+    assert.strictEqual(stG, 'confirm', 'v124: mã cổng OCR mở xác nhận chính mã cổng đó');
     assert.strictEqual(w115.eval('window.__recogCalls'), 3, 'dừng ở lượt 3 khi ra mã cổng');
-    assert.ok(has115('2611192995'), 'mẫu mã cổng đã nhận');
+    assert.strictEqual(d115.getElementById('scan-confirm-code').textContent, c115, 'hỏi đúng mã cổng thắng chứ không hỏi ứng viên lạ');
+    d115.getElementById('btn-scan-confirm-yes').click();
+    assert.ok(has115(c115), 'mẫu mã cổng đã nhận');
     assert.ok(!has115('BN20027-05'), 'ứng viên lạ bị bỏ qua khi đã có mã cổng');
-    assert.ok(d115.getElementById('scan-confirm-row').classList.contains('hidden'), 'không hiện hàng hỏi khi mã cổng đã nhận');
+    assert.ok(d115.getElementById('scan-confirm-row').classList.contains('hidden'), 'xác nhận xong thì ẩn hàng hỏi');
 
     /* --- Mã vạch lạ trong lần chụp trong app: cũng đem hỏi --- */
     w115.BarcodeDetector = class { async detect() { return [{ rawValue: 'BN20027-06' }]; } };
@@ -2693,47 +2712,55 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const has119 = (c) => w119.eval('store.getAll()').some((r) => r.testId === c);
     /* Mẫu gốc đã nhận trước đó, cùng loại với loại đang chọn ở máy quét */
     const type119 = w119.eval("document.getElementById('scanner-type-select').value");
-    const seed119 = w119.eval('store.add({ testId: "2611264734", typeId: ' + JSON.stringify(type119) + ', results: {} })');
-    assert.strictEqual(seed119.ok, true, 'gieo được mẫu gốc 2611264734');
+    const base119 = todayCode('4734');
+    const near119 = todayCode('4735');
+    const far119 = todayCode('4700');
+    const barCamNear119 = todayCode('4730');
+    const barWedge119 = todayCode('4731');
+    const seed119 = w119.eval('store.add({ testId: "' + base119 + '", typeId: ' + JSON.stringify(type119) + ', results: {} })');
+    assert.strictEqual(seed119.ok, true, 'gieo được mẫu gốc');
     w119.eval('window.__recogCalls = 0');
     w119.eval("getOcrWorker = async () => ({ setParameters: async () => {}, recognize: async () => { window.__recogCalls++; return { data: { text: (window.__ocrSeq || [])[window.__recogCalls - 1] || '' } }; } })");
 
-    /* Ca thực tế 26/11/2026: OCR đọc nhầm 1 số (6->5) của nhãn đã nhận —
-       KHÔNG nhận thẳng thành mẫu thứ hai, hiện hàng xác nhận gần-trùng */
-    w119.eval("window.__ocrSeq = ['MA 2511264734']");
+    /* OCR đọc nhầm 1 số so với nhãn đã nhận -> hiện hàng xác nhận gần-trùng */
+    w119.eval("window.__ocrSeq = ['MA " + near119 + "']");
     const stNear = await w119.eval('processScanBitmap({ width: 1920, height: 1080, close() {} })');
     assert.strictEqual(stNear, 'confirm', 'mã OCR khác đúng 1 ký tự so với mẫu đã nhận -> chờ xác nhận');
     assert.ok(!d119.getElementById('scan-confirm-row').classList.contains('hidden'), 'hiện hàng xác nhận gần-trùng');
-    assert.strictEqual(d119.getElementById('scan-confirm-code').textContent, '2511264734', 'hàng xác nhận hiện mã OCR vừa đọc');
-    assert.ok(d119.getElementById('scan-confirm-label').textContent.includes('2611264734'), 'nhãn hàng xác nhận nêu mã mẫu đã nhận để KTV đối chiếu');
-    assert.ok(!has119('2511264734'), 'chưa xác nhận thì chưa có mẫu gần-trùng');
+    assert.strictEqual(d119.getElementById('scan-confirm-code').textContent, near119, 'hàng xác nhận hiện mã OCR vừa đọc');
+    assert.ok(d119.getElementById('scan-confirm-label').textContent.includes(base119), 'nhãn hàng xác nhận nêu mã mẫu đã nhận để KTV đối chiếu');
+    assert.ok(!has119(near119), 'chưa xác nhận thì chưa có mẫu gần-trùng');
 
     /* Bỏ qua: không nhận */
     d119.getElementById('btn-scan-confirm-no').click();
-    assert.ok(!has119('2511264734'), 'bỏ qua thì không nhận mẫu gần-trùng');
+    assert.ok(!has119(near119), 'bỏ qua thì không nhận mẫu gần-trùng');
     assert.ok(d119.getElementById('scan-confirm-row').classList.contains('hidden'), 'bỏ qua xong thì ẩn hàng nút');
 
     /* Đọc lại y hệt + chạm Đúng (mẫu mới thật): nhận, không hỏi vòng lặp */
     w119.eval('window.__recogCalls = 0');
-    w119.eval("window.__ocrSeq = ['MA 2511264734']");
+    w119.eval("window.__ocrSeq = ['MA " + near119 + "']");
     const stNear2 = await w119.eval('processScanBitmap({ width: 1920, height: 1080, close() {} })');
     assert.strictEqual(stNear2, 'confirm', 'đọc lại mã gần-trùng vẫn hỏi lại');
     d119.getElementById('btn-scan-confirm-yes').click();
-    assert.ok(has119('2511264734'), 'xác nhận Đúng thì nhận mẫu gần-trùng');
+    assert.ok(has119(near119), 'xác nhận Đúng thì nhận mẫu gần-trùng');
 
-    /* Mã OCR khác từ 2 ký tự trở lên: nhận thẳng như cũ, không hỏi */
+    /* Mã OCR khác từ 2 ký tự trở lên: không báo gần trùng, vẫn qua xác nhận OCR v124 */
     w119.eval('window.__recogCalls = 0');
-    w119.eval("window.__ocrSeq = ['MA 2511264700']");
+    w119.eval("window.__ocrSeq = ['MA " + far119 + "']");
     const stFar = await w119.eval('processScanBitmap({ width: 1920, height: 1080, close() {} })');
-    assert.strictEqual(stFar, 'accepted', 'mã OCR khác từ 2 ký tự trở lên thì nhận thẳng');
-    assert.ok(has119('2511264700'), 'mẫu khác xa đã nhận');
-    assert.ok(d119.getElementById('scan-confirm-row').classList.contains('hidden'), 'không hiện hàng hỏi với mã khác xa');
+    assert.strictEqual(stFar, 'confirm', 'v124: mã OCR luôn qua hộp đối chiếu trước khi nhận');
+    assert.ok(!d119.getElementById('scan-confirm-label').textContent.includes('Gần trùng'), 'khác >= 2 ký tự không cảnh báo gần trùng');
+    d119.getElementById('btn-scan-confirm-yes').click();
+    assert.ok(has119(far119), 'bấm Đúng thì nhận mẫu OCR');
 
-    /* Mã vạch (không phải OCR) gần-trùng: vẫn nhận thẳng — kênh chính xác
-       tuyệt đối không bị hỏi */
-    const stBar = w119.eval("acceptScanCode('2611264730', { recognized: true })");
-    assert.strictEqual(stBar, true, 'mã vạch gần-trùng vẫn nhận thẳng');
-    assert.ok(has119('2611264730'), 'mẫu từ mã vạch gần-trùng đã nhận');
+    /* v124: camera barcode gần-trùng cũng hỏi xác nhận; chỉ máy bắn phím (không fromCamera) nhận thẳng */
+    const stCamNear = w119.eval("acceptScanCode('" + barCamNear119 + "', { recognized: true, fromCamera: true })");
+    assert.strictEqual(stCamNear, 'confirm', 'v124: camera barcode gần-trùng phải hỏi xác nhận');
+    d119.getElementById('btn-scan-confirm-no').click();
+    assert.ok(!has119(barCamNear119), 'bỏ qua camera barcode gần-trùng thì không tạo mẫu');
+    const stBar = w119.eval("acceptScanCode('" + barWedge119 + "', { recognized: true })");
+    assert.strictEqual(stBar, true, 'mã không gắn fromCamera/ocr vẫn nhận thẳng');
+    assert.ok(has119(barWedge119), 'mẫu từ nguồn tin cậy đã nhận');
     w119.close();
   });
 
@@ -2831,12 +2858,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.ok(d12.getElementById('btn-scan-capture'), 'chỉ còn nút chụp trong app đọc mã');
 
   /* Gia lap bo doc ma + giai ma anh (trinh duyet that dung BarcodeDetector cua may) */
-  w12.BarcodeDetector = class { async detect() { return [{ rawValue: '2611043010' }]; } };
+  const bc71 = todayCode('3010');
+  w12.BarcodeDetector = class { async detect() { return [{ rawValue: bc71 }]; } };
   w12.createImageBitmap = async () => ({ width: 400, height: 300, close() {} });
   w12.eval("currentOperator = 'KTV Ảnh'");
   w12.eval("openScanner('today')");
   await w12.eval("(async () => { await scanPhotoFile(new File(['x'], 'a.jpg', { type: 'image/jpeg' })); })()");
-  assert.ok(w12.eval("store.getAll().some((r) => r.testId === '2611043010')"), 'đọc được mã trong ảnh thì tiếp nhận mẫu như quét trực tiếp');
+  assert.ok(w12.eval("store.getAll().some((r) => r.testId === '" + bc71 + "')"), 'đọc được mã trong ảnh thì tiếp nhận mẫu như quét trực tiếp');
   assert.strictEqual(w12.eval('scannerState.count'), 1, 'phiên quét đếm mẫu nhận từ ảnh');
 
   w12.BarcodeDetector = class { async detect() { return []; } };
@@ -2891,10 +2919,11 @@ test('v97: camera quét tự mở lại sau khi chụp ảnh đọc mã + tự h
   assert.strictEqual(w97.eval('scanStream'), streams97[0], 'luồng đầu tiên đang chạy');
 
   /* Chụp ảnh đọc mã thành công -> camera trực tiếp PHẢI được mở lại bằng luồng mới */
-  detectResult = [{ rawValue: '2611043011' }];
+  const bc97 = todayCode('3011');
+  detectResult = [{ rawValue: bc97 }];
   await w97.eval("(async () => { await scanPhotoFile(new File(['x'], 'a.jpg', { type: 'image/jpeg' })); })()");
   detectResult = [];
-  assert.ok(w97.eval("store.getAll().some((r) => r.testId === '2611043011')"), 'ảnh đọc được mã thì nhận mẫu');
+  assert.ok(w97.eval("store.getAll().some((r) => r.testId === '" + bc97 + "')"), 'ảnh đọc được mã thì nhận mẫu');
   assert.strictEqual(gumCalls, 2, 'xử lý ảnh xong là mở lại camera (luồng mới)');
   assert.ok(tracks97[0].stopped, 'luồng cũ bị dừng hẳn, không còn khung hình chết');
   assert.strictEqual(w97.eval('scanStream'), streams97[1], 'luồng hiện tại là luồng mới sau khi chụp ảnh');
@@ -3704,22 +3733,23 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     const strmF = { getTracks: () => [trkF], getVideoTracks: () => [trkF] };
     try { Object.defineProperty(wF.navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => strmF } }); }
     catch (e) { wF.navigator.mediaDevices = { getUserMedia: async () => strmF }; }
-    wF.BarcodeDetector = class { async detect() { return [{ rawValue: '2611280001' }]; } };
+    const bc120 = todayCode('0001');
+    wF.BarcodeDetector = class { async detect() { return [{ rawValue: bc120 }]; } };
     ev("scanCaptureBusy = true; openScanner('today');");
     await new Promise((r) => setTimeout(r, 550));
-    assert.ok(!ev("store.getAll().some(r => r.testId === '2611280001')"), 'không bắn barcode nền khi đang chụp/đọc OCR');
+    assert.ok(!ev("store.getAll().some(r => r.testId === '" + bc120 + "')"), 'không bắn barcode nền khi đang chụp/đọc OCR');
     ev("scanCaptureBusy = false; pendingOcrConfirm = '9999';");
     await new Promise((r) => setTimeout(r, 550));
-    assert.ok(!ev("store.getAll().some(r => r.testId === '2611280001')"), 'không bắn barcode nền khi đang hiện hộp xác nhận OCR');
+    assert.ok(!ev("store.getAll().some(r => r.testId === '" + bc120 + "')"), 'không bắn barcode nền khi đang hiện hộp xác nhận OCR');
     ev("pendingOcrConfirm = '';");
     await new Promise((r) => setTimeout(r, 550));
-    assert.ok(ev("store.getAll().some(r => r.testId === '2611280001')"), 'nhả cờ bận/xác nhận xong thì vòng quét nhận lại bình thường');
+    assert.ok(ev("store.getAll().some(r => r.testId === '" + bc120 + "')"), 'nhả cờ bận/xác nhận xong thì vòng quét nhận lại bình thường');
     ev('closeScanner()');
 
     /* 6) Tem khay in trên APK (native) + tìm mẫu xóa banner cũ */
     wF.LabFileNative = { saveFile() { return 'OK'; }, print() {} };
     ev("openTray('" + createdTrayCode + "')");
-    ev("trayPlace('2611280001', {})");
+    ev("trayPlace('" + bc120 + "', {})");
     ev('printTrayLabel()');
     assert.ok($f('tray-page-style').textContent.includes('50mm 30mm'));
     assert.ok($f('print-area').innerHTML.includes('height:11mm') && $f('print-area').innerHTML.includes('font-size:15pt'), 'tem 30mm thu gọn tỷ lệ chống cắt mép');
@@ -4004,13 +4034,13 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     $l('btn-pin-cancel').click();
     wL.eval('pinFailCount = 0; pinLockedUntil = 0; closeStaffDialog();');
 
-    /* 5) TTS đọc thành tiếng: tách 10 số, ẩn mã khi khóa, nhắc mẫu quá hạn & loại trừ mẫu từ chối khỏi quá hạn */
+    /* 5) TTS đọc thành tiếng: tách 10 số + khoảng lặng cứng, ẩn mã khi khóa, nhắc mẫu quá hạn & loại trừ mẫu từ chối khỏi quá hạn */
     assert.strictEqual(wL.eval("formatTestIdForSpeech('2611264734')"), '2 6 1 1 2 6 4 7 3 4');
     assert.strictEqual(wL.eval("formatTestIdForSpeech('V43-DOC')"), 'V43-DOC');
     const spoken = [];
     Object.defineProperty(wL, 'speechSynthesis', {
       configurable: true,
-      value: { cancel() {}, getVoices() { return [{ lang: 'vi-VN' }]; }, speak(u) { spoken.push(u.text); } },
+      value: { cancel() {}, getVoices() { return [{ lang: 'vi-VN' }]; }, speak(u) { spoken.push(u.text); if (u.onend) u.onend(); } },
     });
     wL.SpeechSynthesisUtterance = function (t) { this.text = t; };
     wL.eval("appMeta.speakDue = true; appMeta.speakOverdue = true; saveMeta();");
@@ -4025,10 +4055,14 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     assert.ok(spoken.some((t) => t.includes('1 mẫu tới giờ') && !t.includes('2 6 1 2')), 'khi khóa màn hình không được đọc lộ mã mẫu');
     spoken.length = 0;
     wL.eval("setOperator('Trần Thị Bình'); spokenDueAt.clear(); spokenOverdueUids.clear(); timerTick();");
-    assert.ok(spoken.some((t) => t.includes('2 6 1 2 0 6 1 2 3 4')), 'khi đã đăng nhập đọc rõ từng chữ số của mã tới giờ: ' + JSON.stringify(spoken));
+    await sleep(950);
+    assert.ok(spoken.some((t) => t.includes('2 6 1 2 0 6')), 'đọc cụm đầu mã tới giờ: ' + JSON.stringify(spoken));
+    assert.ok(spoken.some((t) => t.includes('1 2 3 4')), 'đọc cụm cuối mã tới giờ tách nhịp: ' + JSON.stringify(spoken));
+    assert.ok(spoken.some((t) => t.includes('Loại xét nghiệm: Máu ẩn')), 'đọc tách riêng tên loại xét nghiệm: ' + JSON.stringify(spoken));
     /* Đọc quá hạn khi tới lượt checkSpeakOverdue riêng */
     wL.eval("checkSpeakOverdue(Date.now() + 1000, false)");
-    assert.ok(spoken.some((t) => t.includes('9 9 8 8 7 7 6 6 5 5')), 'đọc nhắc mẫu quá hạn chờ');
+    await sleep(950);
+    assert.ok(spoken.some((t) => t.includes('9 9 8 8 7 7')) && spoken.some((t) => t.includes('6 6 5 5')), 'đọc nhắc mẫu quá hạn chờ tách nhịp: ' + JSON.stringify(spoken));
     assert.ok(!wL.eval("overdueRecords().some((r) => r.testId === 'RJ-OLD-01')"), 'mẫu từ chối không tính vào quá hạn');
     wL.eval("switchView('today')");
     const rejRow = [...$l('list-today').children].find((x) => x.textContent.includes('RJ-OLD-01'));
@@ -4105,6 +4139,157 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     assert.ok($l('view-form').classList.contains('hidden'), 'đồng ý bỏ dở thì thoát form');
 
     wL.close();
+  });
+
+  test('v124: TTS tách nhịp khoảng lặng cứng, phòng thủ barcode 4 lớp (lệch năm/lô/đa khung/gần-trùng), ROI cover & cầu nối ML Kit native', async () => {
+    const dom124 = new JSDOM(htmlText, {
+      url: 'file://' + htmlPath, runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
+      beforeParse(w) {
+        shimStorage(w, {
+          'labentry.staff.v1': JSON.stringify([{ name: 'KTV 124', salt: 's124', pinHash: 'h124' }]),
+          'labentry.operator.v1': 'KTV 124',
+        });
+      },
+    });
+    const w = dom124.window;
+    const d = w.document;
+    const $124 = (id) => d.getElementById(id);
+    w.alert = () => {}; w.confirm = () => true; w.scrollTo = () => {};
+    await new Promise((res) => { if (d.readyState === 'complete') res(); else w.addEventListener('load', res); });
+    await sleep(300);
+
+    /* 1) TTS tách nhịp & chuẩn hóa tên XN & LabTtsNative.speakSegments */
+    assert.strictEqual(w.eval("formatTypeNameForSpeech('KSK máu ống SH-MD')"), 'khám sức khỏe máu ống sinh hóa miễn dịch');
+    assert.strictEqual(w.eval("formatTypeNameForSpeech('SP')"), 'S P');
+    const idSegs = w.eval("buildTestIdSpeechSegments('2612081234')");
+    assert.strictEqual(idSegs.length, 2, 'mã 10 số tách làm 2 cụm (6 đầu + 4 cuối)');
+    assert.strictEqual(idSegs[0].text, '2 6 1 2 0 8');
+    assert.strictEqual(idSegs[1].text, '1 2 3 4');
+    assert.ok(idSegs[0].pauseMs >= 200, 'có nhịp nghỉ giữa 6 số đầu và 4 số cuối');
+
+    const nativeTtsCalls = [];
+    w.LabTtsNative = { isAvailable: () => true, speak: () => 'OK', speakSegments: (j) => { nativeTtsCalls.push(JSON.parse(j)); return 'OK'; } };
+    const dueRec = w.eval("store.add({ testId: '2612084321', typeId: 'mau-an', results: {} }).record");
+    w.eval("store.update('" + dueRec.uid + "', { timerEndsAt: new Date(Date.now() - 5000).toISOString() })");
+    w.eval("appMeta.speakDue = true; speakDue([store.getByUid('" + dueRec.uid + "')], Date.now())");
+    assert.strictEqual(nativeTtsCalls.length, 1, 'ưu tiên gọi LabTtsNative.speakSegments');
+    const segs = nativeTtsCalls[0];
+    const lastIdIdx = segs.findIndex((s) => s.text.includes('4 3 2 1'));
+    const typeIdx = segs.findIndex((s) => s.text.includes('Loại xét nghiệm: Máu ẩn'));
+    assert.ok(lastIdIdx >= 0 && typeIdx === lastIdIdx + 1, 'đoạn loại xét nghiệm đứng ngay sau đoạn cuối của ID');
+    assert.ok(segs[lastIdIdx].pauseMs >= 500, 'phải có khoảng lặng cứng >= 500ms giữa ID và tên loại xét nghiệm');
+
+    const ovSegs = w.eval("buildOverdueSpeechSegments([{ testId: '2612084321', typeId: 'sp' }])");
+    assert.ok(ovSegs.some((s) => s.text.includes('Loại xét nghiệm: S P')), 'đọc quá hạn cũng đọc rõ loại xét nghiệm');
+    assert.ok(ovSegs.some((s) => s.pauseMs >= 500), 'đọc quá hạn có khoảng lặng tách ID và loại XN');
+
+    /* 2) Phòng thủ barcode: kiểm tra ngày YYMMDD + đồng thuận đa khung + cài đặt */
+    const badInv = w.eval("analyzeScanCodeDate('2613450001')");
+    assert.strictEqual(badInv.ok, false);
+    assert.strictEqual(badInv.reason, 'invalid-date');
+
+    const badYear = w.eval("analyzeScanCodeDate('2503193678', new Date(2026, 2, 19), 7)");
+    assert.strictEqual(badYear.ok, false);
+    assert.strictEqual(badYear.reason, 'year-mismatch', 'bắt đúng lỗi lệch năm 250319 vs 2026-03-19');
+
+    const futDate = w.eval("analyzeScanCodeDate('2603253678', new Date(2026, 2, 19), 7)");
+    assert.strictEqual(futDate.ok, false);
+    assert.strictEqual(futDate.reason, 'future-date');
+
+    const okToday = w.eval("analyzeScanCodeDate('" + todayCode('3678') + "')");
+    assert.strictEqual(okToday.ok, true);
+
+    const offCheck = w.eval("analyzeScanCodeDate('2503193678', new Date(2026, 2, 19), 0)");
+    assert.strictEqual(offCheck.ok, true, 'tắt kiểm tra ngày thì cho qua mã cũ hợp lệ');
+
+    const consRes = w.eval(`(() => {
+      const c = createScanConsensus();
+      const a1 = c.push('2612080001', 'code_128', 100);
+      const a2 = c.push('2612080001', 'code_128', 250);
+      const b1 = c.push('2612080002', 'code_39', 400);
+      const b2 = c.push('2612080002', 'code_39', 550);
+      const bX = c.push('2612080009', 'code_39', 700);
+      const b3 = c.push('2612080002', 'code_39', 850);
+      const c1 = c.push('2612080003', 'code_39', 1000);
+      const c2 = c.push('2612080003', 'code_39', 1150);
+      const c3 = c.push('2612080003', 'code_39', 1300);
+      return { a1, a2, b1, b2, bX, b3, c1, c2, c3 };
+    })()`);
+    assert.deepStrictEqual(Object.assign({}, consRes), { a1: false, a2: true, b1: false, b2: false, bX: false, b3: false, c1: false, c2: false, c3: true });
+
+    /* Cài đặt ở tab Giao diện lưu xuống appMeta */
+    $124('scan-date-check').value = '14';
+    $124('scan-date-check').dispatchEvent(new w.Event('change'));
+    $124('chk-scan-code39').click();
+    assert.strictEqual(JSON.parse(w.localStorage.getItem('labentry.meta.v1')).scanDateCheckDays, 14);
+    assert.strictEqual(JSON.parse(w.localStorage.getItem('labentry.meta.v1')).scanAllowCode39, false);
+    $124('scan-date-check').value = '7';
+    $124('scan-date-check').dispatchEvent(new w.Event('change'));
+    $124('chk-scan-code39').click();
+
+    /* 3) Chặn mã lệch năm khi quét & cho phép sửa trực tiếp trong hộp xác nhận */
+    w.eval("openScanner('today')");
+    const fixTarget = todayCode('3678');
+    const staleRes = w.eval("acceptScanCode('2503193678', { recognized: true, fromCamera: true })");
+    assert.strictEqual(staleRes, 'confirm', 'mã lệch năm phải dừng hỏi xác nhận');
+    assert.ok($124('scan-confirm-code').querySelector('.scan-warn-part'), 'tô đỏ phần YYMMDD bị lệch');
+    assert.strictEqual($124('scan-confirm-input').value, '2503193678');
+    $124('scan-confirm-input').value = fixTarget;
+    $124('btn-scan-confirm-yes').click();
+    assert.ok(w.eval("store.getAll().some((r) => r.testId === '" + fixTarget + "')"), 'sửa tay trực tiếp trong hộp xác nhận -> lưu đúng mã đã sửa');
+    assert.ok(!w.eval("store.getAll().some((r) => r.testId === '2503193678')"), 'không lưu mã năm sai');
+
+    /* Camera barcode gần-trùng 1 ký tự -> hỏi xác nhận; mã khác xa cùng lô -> nhận thẳng; lệch lô -> hỏi */
+    assert.strictEqual(w.eval("acceptScanCode('" + todayCode('3679') + "', { recognized: true, fromCamera: true })"), 'confirm', 'camera barcode gần-trùng 1 ký tự phải hỏi xác nhận');
+    $124('btn-scan-confirm-no').click();
+    assert.strictEqual(w.eval("acceptScanCode('" + todayCode('4102') + "', { recognized: true, fromCamera: true })"), true);
+    const yest = new Date(Date.now() - 86400000);
+    const py = (n) => String(n).padStart(2, '0');
+    const yestCode = String(yest.getFullYear()).slice(-2) + py(yest.getMonth() + 1) + py(yest.getDate()) + '9001';
+    const batchWarn = w.eval("acceptScanCode('" + yestCode + "', { recognized: true, fromCamera: true })");
+    assert.strictEqual(batchWarn, 'confirm', 'mã khác lô 6 số đang quét trong phiên -> cảnh báo xác nhận');
+    assert.ok($124('scan-confirm-label').textContent.includes('Khác lô'), 'hiển thị rõ cảnh báo khác lô');
+    $124('btn-scan-confirm-no').click();
+    w.eval('closeScanner()');
+
+    /* 4) ROI ánh xạ object-fit: cover & adaptive threshold clamp */
+    const roiCover = w.eval("mapBandToBitmap(1920, 1080, 360, 180)");
+    assert.ok(roiCover.sy > Math.floor(1080 * 0.38) || roiCover.ch < Math.floor(1080 * 0.24), 'object-fit: cover trên khung rộng hơn ảnh phải thu hẹp dải Y thực');
+    assert.strictEqual(roiCover.sx, Math.floor(1920 * 0.03));
+
+    /* 5) Cầu nối Native CameraX + ML Kit (LabScannerNative + __labNativeScanEvent) */
+    const nativeCalls = [];
+    let nativePaused = false;
+    w.LabScannerNative = {
+      isAvailable: () => true,
+      open: (j) => { nativeCalls.push(['open', JSON.parse(j)]); return 'OK'; },
+      close: () => { nativeCalls.push(['close']); },
+      setPaused: (p) => { nativePaused = p; nativeCalls.push(['paused', p]); },
+      setStatus: (m, k, c, t) => { nativeCalls.push(['status', m, k, c, t]); },
+    };
+    w.eval("openScanner('today')");
+    assert.ok(nativeCalls.some((x) => x[0] === 'open'), 'có LabScannerNative thì tự mở máy quét native');
+    const natCode = todayCode('8801');
+    w.eval("window.__labNativeScanEvent(" + JSON.stringify({ type: 'barcode', code: natCode, format: 'code_128', cropBase64: 'data:image/jpeg;base64,AA==' }) + ")");
+    assert.ok(w.eval("store.getAll().some((r) => r.testId === '" + natCode + "')"), 'sự kiện barcode native tạo được bản ghi');
+    assert.ok(nativeCalls.some((x) => x[0] === 'status' && x[2] === 'ok'), 'cập nhật trạng thái lên HUD native');
+
+    /* Capture native: barcode != OCR -> hiện hộp mismatch kèm ảnh crop & tạm dừng native */
+    const misBar = todayCode('8802');
+    const misOcr = todayCode('8803');
+    w.eval("window.__labNativeScanEvent(" + JSON.stringify({
+      type: 'capture', barcode: misBar, format: 'code_128', ocrText: misOcr, ocrLines: [misOcr], cropBase64: 'data:image/jpeg;base64,BBBB'
+    }) + ")");
+    assert.strictEqual(nativePaused, true, 'hiện hộp đối chiếu phải tạm dừng HUD native');
+    assert.ok($124('scan-confirm-label').textContent.includes('Barcode ≠ chữ in'), 'cảnh báo sai lệch giữa barcode và chữ in');
+    assert.ok(!$124('scan-confirm-crop').classList.contains('hidden'), 'hiện ảnh crop trên hộp xác nhận');
+    $124('btn-scan-confirm-yes').click();
+    assert.strictEqual(nativePaused, false, 'xác nhận xong phải mở lại HUD native');
+    assert.ok(w.eval("store.getAll().some((r) => r.testId === '" + misBar + "')"), 'chốt nhận đúng mã đã xác nhận');
+    w.eval('closeScanner()');
+    assert.ok(nativeCalls.some((x) => x[0] === 'close'), 'đóng scanner trên web phải đóng luôn HUD native');
+
+    dom124.window.close();
   });
 
   await chain;

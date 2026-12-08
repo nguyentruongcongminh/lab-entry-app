@@ -749,7 +749,7 @@ function timerTick() {
     return (now - new Date(r.timerEndsAt).getTime() <= 15 * 60000) && (now - last >= SPEAK_DUE_REPEAT_MS);
   });
   const willSpeak = appMeta.speakDue && dueToSpeak.length > 0 && (
-    (window.LabTtsNative && typeof window.LabTtsNative.speak === 'function') ||
+    (window.LabTtsNative && (typeof window.LabTtsNative.speakSegments === 'function' || typeof window.LabTtsNative.speak === 'function')) ||
     ('speechSynthesis' in window && typeof SpeechSynthesisUtterance === 'function')
   );
   const withinBurstWindow = shown.some((r) => now - new Date(r.timerEndsAt).getTime() <= 15 * 60000);
@@ -2541,6 +2541,7 @@ function beep(freq, ms, vol) {
 }
 function beepOk() { beep(1320, 90); }   /* nhận thành công: bíp cao, ngắn */
 function beepErr() { beep(240, 200); }  /* quét trùng/lỗi: bíp trầm, dài hơn */
+function beepWarn() { beep(520, 140, 0.35); setTimeout(() => beep(420, 180, 0.35), 160); } /* cảnh báo lệch ngày/gần trùng */
 
 function setScanMsg(text, kind) {
   const msg = $('scanner-msg');
@@ -2658,12 +2659,143 @@ function closeSessionList() {
   $('session-modal').classList.add('hidden');
 }
 
+let nativeScanActive = false;
+function nativeScannerAvailable() {
+  try {
+    return !!(window.LabScannerNative && typeof window.LabScannerNative.isAvailable === 'function' && window.LabScannerNative.isAvailable());
+  } catch (e) { return false; }
+}
+function syncNativeScannerStatus() {
+  if (!nativeScanActive || !scannerState || !window.LabScannerNative || typeof window.LabScannerNative.setStatus !== 'function') return;
+  try {
+    const msgEl = $('scanner-msg');
+    const msg = msgEl ? msgEl.textContent : '';
+    const kind = msgEl && msgEl.classList.contains('ok') ? 'ok' : (msgEl && msgEl.classList.contains('err') ? 'err' : '');
+    const type = getTestType($('scanner-type-select') ? $('scanner-type-select').value : '');
+    const typeLabel = scannerState.tray ? ('Khay ' + trayDisplayName(currentTray()))
+      : (scannerState.find ? 'Tìm mẫu' : (type ? type.name : ''));
+    window.LabScannerNative.setStatus(msg, kind, scannerState.count || 0, typeLabel);
+  } catch (e) { /* bỏ qua */ }
+}
+function openNativeScanner() {
+  if (!scannerState || !nativeScannerAvailable()) return false;
+  const type = getTestType($('scanner-type-select') ? $('scanner-type-select').value : '');
+  const typeLabel = scannerState.tray ? ('Khay ' + trayDisplayName(currentTray()))
+    : (scannerState.find ? 'Quét tìm mẫu' : (type ? type.name : ''));
+  const payload = {
+    mode: scannerState.tray ? 'tray' : (scannerState.find ? 'find' : (scannerState.single ? 'single' : 'receive')),
+    title: $('scanner-title') ? $('scanner-title').textContent : 'Quét mã',
+    typeLabel,
+    allowCode39: !!(scannerState.find || scannerState.tray || (appMeta.scanAllowCode39 !== false)),
+    count: scannerState.count || 0,
+  };
+  try {
+    const r = window.LabScannerNative.open(JSON.stringify(payload));
+    if (r === 'OK' || r === 'PENDING_PERM') {
+      nativeScanActive = true;
+      stopScanCamera();
+      return true;
+    }
+  } catch (e) { /* rơi xuống Web camera */ }
+  return false;
+}
+function handleNativeScanEvent(raw) {
+  let ev = raw;
+  if (typeof raw === 'string') {
+    try { ev = JSON.parse(raw); } catch (e) { return; }
+  }
+  if (!ev || typeof ev !== 'object') return;
+  if (ev.type === 'closed') {
+    nativeScanActive = false;
+    if (scannerState) closeScanner();
+    return;
+  }
+  if (ev.type === 'minimize') {
+    nativeScanActive = false;
+    if (scannerState && !scanStream) startCamera();
+    return;
+  }
+  if (ev.type === 'perm-denied') {
+    nativeScanActive = false;
+    setScanMsg('Chưa được cấp quyền Camera — hãy cấp quyền trong Cài đặt hoặc dùng trình quét web.', 'err');
+    startCamera();
+    return;
+  }
+  if (!scannerState) return;
+  if (ev.type === 'barcode') {
+    const code = String(ev.code || '').trim();
+    if (!code) return;
+    const norm = normalizeScanCode(code);
+    if (!isAllowedScanCode(norm) && !(scannerState.find && LabTrayCore.isTrayCode(norm))) {
+      setScanMsg('Bỏ qua mã "' + (norm.length > 16 ? norm.slice(0, 16) + '…' : norm) + '"', 'err');
+      syncNativeScannerStatus();
+      return;
+    }
+    const res = acceptScanCode(code, { recognized: true, fromCamera: true, format: ev.format || '', cropDataUrl: ev.cropBase64 || '' });
+    if (res === 'confirm') {
+      try { if (window.LabScannerNative && window.LabScannerNative.setPaused) window.LabScannerNative.setPaused(true); } catch (e) {}
+    } else if (scannerState) {
+      syncNativeScannerStatus();
+    }
+    return;
+  }
+  if (ev.type === 'capture') {
+    const cropUrl = ev.cropBase64 || '';
+    const rawBarcode = String(ev.barcode || '').trim();
+    const normBarcode = normalizeScanCode(rawBarcode);
+    const barcodeAllowed = rawBarcode && (isAllowedScanCode(normBarcode) || (scannerState.find && LabTrayCore.isTrayCode(normBarcode)));
+    let ocrCode = '';
+    if (Array.isArray(ev.ocrLines)) {
+      for (let i = 0; i < ev.ocrLines.length; i++) {
+        ocrCode = extractCodeFromOcrText(ev.ocrLines[i]);
+        if (ocrCode) break;
+      }
+    }
+    if (!ocrCode && ev.ocrText) ocrCode = extractCodeFromOcrText(ev.ocrText);
+
+    if (barcodeAllowed && ocrCode && normalizeScanCode(ocrCode) !== normBarcode) {
+      beepWarn();
+      showOcrConfirm(normBarcode, 'mismatch', ocrCode, { cropDataUrl: cropUrl });
+      return;
+    }
+    if (barcodeAllowed) {
+      const res = acceptScanCode(rawBarcode, { recognized: true, fromCamera: true, format: ev.format || '', cropDataUrl: cropUrl });
+      if (res === 'confirm') {
+        try { if (window.LabScannerNative && window.LabScannerNative.setPaused) window.LabScannerNative.setPaused(true); } catch (e) {}
+      } else if (scannerState) {
+        syncNativeScannerStatus();
+      }
+      return;
+    }
+    if (ocrCode) {
+      const res = acceptScanCode(ocrCode, { recognized: true, ocr: true, cropDataUrl: cropUrl });
+      if (res === 'confirm') {
+        try { if (window.LabScannerNative && window.LabScannerNative.setPaused) window.LabScannerNative.setPaused(true); } catch (e) {}
+      } else if (scannerState) {
+        syncNativeScannerStatus();
+      }
+      return;
+    }
+    const strangeBc = (rawBarcode && /^[0-9A-Za-z-]{3,24}$/.test(rawBarcode)) ? rawBarcode : '';
+    const ocrCand = ev.ocrText ? extractCandidateFromOcrText(ev.ocrText) : '';
+    const cand = strangeBc || ocrCand;
+    if (cand) {
+      showOcrConfirm(cand, 'strange', '', { cropDataUrl: cropUrl });
+      return;
+    }
+    setScanMsg('Chưa đọc được mã — đưa khung sát dòng mã, bật đèn pin nếu tối rồi thử lại.', 'err');
+    beepErr();
+    syncNativeScannerStatus();
+  }
+}
+window.__labNativeScanEvent = handleNativeScanEvent;
+
 function openScanner(source) {
   /* Chế độ 'find' (F24): quét 1 mã để TÌM mẫu đã có — mở từ tab Quản lý */
   if (source === 'tray' && !currentTrayCode) return;
   const find = source === 'find' || source === 'trayfind';
   const single = find || (source === 'form' && !!formState.uid);
-  scannerState = { source, single, find, tray: source === 'tray' ? currentTrayCode : '', count: 0, items: [], lastCode: '', lastAt: 0 };
+  scannerState = { source, single, find, tray: source === 'tray' ? currentTrayCode : '', count: 0, items: [], lastCode: '', lastAt: 0, prefixCounts: new Map() };
   clearOcrConfirm();
   const typeSel = $('scanner-type-select');
   typeSel.disabled = false;
@@ -2679,16 +2811,38 @@ function openScanner(source) {
   /* Chế độ quét liên tục: chỉ quét bằng camera, không hiện ô nhập tay + nút Nhận mẫu.
      Ô nhập tay chỉ còn ở chế độ 1 mã (mở từ form sửa / quét tìm) làm đường dự phòng. */
   $('scanner-manual').classList.toggle('hidden', !single);
+  const nativeBtn = $('btn-scan-native');
+  const hasNative = nativeScannerAvailable();
+  if (nativeBtn) nativeBtn.classList.toggle('hidden', !hasNative);
   updateScanCount();
   $('scanner-modal').classList.remove('hidden');
   unlockAudio();
   setScanMsg(trayMode ? 'Đưa mã mẫu vào khung hình để cắm vào khay...' : (find ? 'Đưa mã vào khung hình để tìm mẫu...' : (single ? 'Nhận 1 mã để điền vào ô ID...' : 'Đang mở camera — quét liên tục, bấm "Dừng quét" khi xong...')));
+  if (hasNative && openNativeScanner()) return;
   startCamera();
+}
+
+function findAnyNearDuplicateId(code) {
+  const id = String(code || '').trim().toLowerCase();
+  if (!id) return '';
+  const all = store.getAll();
+  for (let i = 0; i < all.length; i++) {
+    const other = String(all[i].testId || '').trim();
+    if (other.length !== id.length) continue;
+    const low = other.toLowerCase();
+    if (low === id) continue;
+    let diff = 0;
+    for (let j = 0; j < id.length; j++) {
+      if (low[j] !== id[j]) { diff += 1; if (diff > 1) break; }
+    }
+    if (diff === 1) return other;
+  }
+  return '';
 }
 
 /* Quét tìm mẫu (F24): khớp ĐÚNG mã (không phân biệt khoảng trắng thừa ở hai đầu).
    Thấy nhiều mẫu cùng ID (khác loại XN) thì mở mẫu mới nhất và báo số lượng. */
-function findAndOpenRecord(code) {
+function findAndOpenRecord(code, opts) {
   /* F33: quét phải mã tem khay -> mở khay; chế độ tìm mở từ tab Lưu mẫu thì
      ưu tiên vị trí lưu trong khay trước bản ghi kết quả */
   if (LabTrayCore.isTrayCode(code)) {
@@ -2706,6 +2860,15 @@ function findAndOpenRecord(code) {
     toast('Đã mở khay ' + trayDisplayName(tray));
     return true;
   }
+  const o = opts || {};
+  if ((o.fromCamera || o.ocr) && !o.confirmed) {
+    const dc = analyzeScanCodeDate(code);
+    if (!dc.ok) {
+      beepWarn();
+      showOcrConfirm(code, 'date-warn', dc.msg, { cropDataUrl: o.cropDataUrl || '', highlightPrefix: 6 });
+      return 'confirm';
+    }
+  }
   if (scannerState && scannerState.source === 'trayfind') {
     const hit = LabTrayCore.findSample(trays, code);
     if (hit) {
@@ -2720,7 +2883,8 @@ function findAndOpenRecord(code) {
   const qLower = code.trim().toLowerCase();
   const matches = store.getAll().filter((r) => r.testId.trim().toLowerCase() === qLower);
   if (!matches.length) {
-    setScanMsg('Không tìm thấy mẫu ' + code + ' — quét lại hoặc kiểm tra mã', 'err');
+    const nearAny = (o.fromCamera || o.ocr) ? findAnyNearDuplicateId(code) : '';
+    setScanMsg('Không tìm thấy mẫu ' + code + (nearAny ? ' — gần giống mẫu ' + nearAny + ', hãy kiểm tra lại' : ' — quét lại hoặc kiểm tra mã'), 'err');
     beepErr();
     if (navigator.vibrate) navigator.vibrate(120);
     return false;
@@ -2735,18 +2899,8 @@ function findAndOpenRecord(code) {
   return true;
 }
 
-/* Nhận 1 mã (từ camera hoặc nhập tay). Trả về true nếu mã được xử lý nhận.
-   Loại XN KHÔNG bị khóa trong phiên: mỗi mẫu nhận theo loại đang chọn tại thời điểm bắn mã đó,
-   người dùng đổi loại lúc nào cũng được (theo yêu cầu của Minh, v17). */
-/* v102: cổng định dạng cho mã NHẬN DẠNG TỰ ĐỘNG (camera bắn + chụp ảnh).
-   Chỉ các dạng mã mẫu được phép nhập tự động — nhận dạng ra mã khác thì bỏ
-   qua, không nhập (yêu cầu của Minh 2026-11-19, theo đúng các dạng mã đang
-   dùng):
-   1) mã hồ sơ có chữ: B24-0008458   2) 10 chữ số: 2611192995   3) 4 chữ số: 4561
-   4) v113: mã 6-4: 261121-0581 — nhãn lọ mẫu Minh chụp 2026-11-21; trước đây
-   OCR đọc đúng nguyên văn cũng bị cổng này loại vì thiếu dạng.
-   Nhập tay trong màn hình quét và máy quét cầm tay (gõ phím) KHÔNG qua cổng
-   này — thao tác chủ động của người dùng, giữ nguyên hành vi cũ. */
+/* Nhận 1 mã (từ camera hoặc nhập tay). Trả về true nếu mã được xử lý nhận,
+   'confirm' nếu đang chờ KTV xác nhận, false nếu bị từ chối. */
 const SCAN_CODE_FORMATS = [/^[A-Z]\d{2}-\d{7}$/, /^\d{6}-\d{4}$/, /^\d{10}$/, /^\d{4}$/];
 function normalizeScanCode(raw) {
   return String(raw || '').toUpperCase().replace(/[\u2010-\u2015]/g, '-').replace(/\s+/g, '');
@@ -2755,11 +2909,71 @@ function isAllowedScanCode(code) {
   return SCAN_CODE_FORMATS.some((re) => re.test(code));
 }
 
+function extractDatePrefix(code) {
+  const m = /^(\d{6})-?\d{4}$/.exec(normalizeScanCode(code));
+  return m ? m[1] : '';
+}
+
+function analyzeScanCodeDate(code, nowDate, maxDays) {
+  const c = normalizeScanCode(code);
+  const m = /^(\d{2})(\d{2})(\d{2})-?\d{4}$/.exec(c);
+  if (!m) return { ok: true, hasDate: false, prefix: '', dateStr: '' };
+  const yy = +m[1];
+  const mm = +m[2];
+  const dd = +m[3];
+  const year = 2000 + yy;
+  const pfx = m[1] + m[2] + m[3];
+  const dateStr = pad2(dd) + '/' + pad2(mm) + '/' + year;
+  if (mm < 1 || mm > 12 || dd < 1 || dd > 31) {
+    return { ok: false, hasDate: true, reason: 'invalid-date', prefix: pfx, dateStr, msg: 'Ngày không hợp lệ (' + dateStr + ')' };
+  }
+  const dt = new Date(year, mm - 1, dd);
+  if (dt.getFullYear() !== year || dt.getMonth() !== mm - 1 || dt.getDate() !== dd) {
+    return { ok: false, hasDate: true, reason: 'invalid-date', prefix: pfx, dateStr, msg: 'Ngày không tồn tại (' + dateStr + ')' };
+  }
+  const limit = (typeof maxDays === 'number') ? maxDays : appMeta.scanDateCheckDays;
+  if (!(limit > 0)) return { ok: true, hasDate: true, prefix: pfx, dateStr };
+  const now = nowDate instanceof Date ? nowDate : new Date();
+  const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const diffDays = Math.round((todayMid - dt.getTime()) / 86400000);
+  if (diffDays < -1) {
+    return { ok: false, hasDate: true, reason: 'future-date', prefix: pfx, dateStr, diffDays, msg: 'Ngày ở tương lai (' + dateStr + ')' };
+  }
+  if (year !== now.getFullYear() && Math.abs(diffDays) > limit) {
+    return { ok: false, hasDate: true, reason: 'year-mismatch', prefix: pfx, dateStr, diffDays, msg: 'Lệch năm (' + dateStr + ' vs ' + now.getFullYear() + ')' };
+  }
+  if (diffDays > limit) {
+    return { ok: false, hasDate: true, reason: 'stale-date', prefix: pfx, dateStr, diffDays, msg: 'Lệch quá ' + diffDays + ' ngày (' + dateStr + ')' };
+  }
+  return { ok: true, hasDate: true, prefix: pfx, dateStr, diffDays };
+}
+
+function dominantSessionPrefix() {
+  if (!scannerState || !scannerState.prefixCounts || !scannerState.prefixCounts.size) return '';
+  let bestPfx = '';
+  let bestCnt = 0;
+  let tied = false;
+  scannerState.prefixCounts.forEach((cnt, pfx) => {
+    if (cnt > bestCnt) { bestCnt = cnt; bestPfx = pfx; tied = false; }
+    else if (cnt === bestCnt) { tied = true; }
+  });
+  return (!tied && bestCnt >= 2) ? bestPfx : '';
+}
+
+function recordSessionPrefix(code) {
+  if (!scannerState) return;
+  const pfx = extractDatePrefix(code);
+  if (!pfx) return;
+  if (!scannerState.prefixCounts) scannerState.prefixCounts = new Map();
+  scannerState.prefixCounts.set(pfx, (scannerState.prefixCounts.get(pfx) || 0) + 1);
+}
+
 function acceptScanCode(rawCode, opts) {
   let code = String(rawCode || '').trim();
   if (!code || !scannerState) return false;
+  const o = opts || {};
 
-  if (opts && opts.recognized) {
+  if (o.recognized) {
     code = normalizeScanCode(code);
     /* F33: mã tem khay không thuộc dạng mã mẫu, nhưng ở chế độ TÌM thì cho
        qua cổng để mở khay — mã khay không bao giờ là ID mẫu nên không sợ
@@ -2773,11 +2987,23 @@ function acceptScanCode(rawCode, opts) {
     }
   }
 
-  if (scannerState.find) return findAndOpenRecord(code);
+  if (scannerState.find) return findAndOpenRecord(code, o);
 
-  if (scannerState.tray) return acceptTrayScan(code, opts);
+  if (scannerState.tray) return acceptTrayScan(code, o);
 
   if (scannerState.single) {
+    if ((o.fromCamera || o.ocr) && !o.confirmed) {
+      const dc = analyzeScanCodeDate(code);
+      if (!dc.ok) {
+        beepWarn();
+        showOcrConfirm(code, 'date-warn', dc.msg, { cropDataUrl: o.cropDataUrl || '', highlightPrefix: 6 });
+        return 'confirm';
+      }
+      if (o.ocr) {
+        showOcrConfirm(code, /^\d{4}$/.test(code) ? 'ocr4' : 'ocr', '', { cropDataUrl: o.cropDataUrl || '', confidence: o.confidence });
+        return 'confirm';
+      }
+    }
     $('input-testid').value = code;
     beepOk();
     toast('Đã quét mã: ' + code);
@@ -2800,16 +3026,33 @@ function acceptScanCode(rawCode, opts) {
     if (navigator.vibrate) navigator.vibrate(120);
     return false;
   }
-  /* v119: mã do OCR đọc mà chỉ khác ĐÚNG 1 ký tự so với mẫu CÙNG LOẠI đã
-     nhận thì gần như chắc chắn là OCR đọc nhầm 1 chữ số của chính nhãn đó
-     (thực tế Minh báo 26/11/2026: nhãn 2611264734 bị đọc thành 2511264734
-     nên nhận thành 2 mẫu) — không nhận thẳng, đem hỏi KTV qua hàng xác
-     nhận như mã lạ. Mã vạch, máy bắn và gõ tay chính xác tuyệt đối nên
-     không qua kiểm tra này (chỉ opts.ocr mới bị hỏi). */
-  if (opts && opts.ocr && !opts.ocrConfirmed) {
-    const near = store.findNearDuplicate({ testId: code, typeId });
-    if (near) {
-      showOcrConfirm(code, 'near', near.testId.trim());
+  /* v124: phòng thủ đa lớp cho mã đến từ camera hoặc OCR:
+     1) Kiểm tra ngày/năm (YYMMDD) 2) Kiểm tra lệch lô phiên quét
+     3) Gần trùng 1 ký tự (cả camera barcode lẫn OCR) 4) OCR luôn xác nhận kèm ảnh crop */
+  if ((o.fromCamera || o.ocr) && !o.confirmed) {
+    const dc = analyzeScanCodeDate(code);
+    if (!dc.ok) {
+      beepWarn();
+      showOcrConfirm(code, 'date-warn', dc.msg, { cropDataUrl: o.cropDataUrl || '', highlightPrefix: 6 });
+      return 'confirm';
+    }
+    const pfx = extractDatePrefix(code);
+    const domPfx = dominantSessionPrefix();
+    if (domPfx && pfx && pfx !== domPfx) {
+      beepWarn();
+      showOcrConfirm(code, 'batch-prefix', domPfx, { cropDataUrl: o.cropDataUrl || '', highlightPrefix: 6 });
+      return 'confirm';
+    }
+    if (!o.ocrConfirmed) {
+      const near = store.findNearDuplicate({ testId: code, typeId });
+      if (near) {
+        beepWarn();
+        showOcrConfirm(code, 'near', near.testId.trim(), { cropDataUrl: o.cropDataUrl || '' });
+        return 'confirm';
+      }
+    }
+    if (o.ocr) {
+      showOcrConfirm(code, /^\d{4}$/.test(code) ? 'ocr4' : 'ocr', '', { cropDataUrl: o.cropDataUrl || '', confidence: o.confidence });
       return 'confirm';
     }
   }
@@ -2821,6 +3064,7 @@ function acceptScanCode(rawCode, opts) {
   }
   audit('receive', 'Quét nhận mẫu', res.record);
   noteActivity(); /* quét bằng camera không sinh sự kiện người dùng — vẫn tính là đang thao tác (cho tự khóa F24) */
+  recordSessionPrefix(code);
   scannerState.count += 1;
   /* v116: ghi vào danh sách phiên (màn hình riêng #session-modal) theo
      đúng thứ tự nhận — mẫu mới nối vào CUỐI danh sách */
@@ -2907,16 +3151,42 @@ function finishScanProgress() {
 let pendingOcrConfirm = '';
 let pendingOcrConfirmKind = '';
 let pendingOcrConfirmNear = '';
-function showOcrConfirm(code, kind, nearId) {
+let pendingOcrConfirmExtra = null;
+function showOcrConfirm(code, kind, nearId, extra) {
   pendingOcrConfirm = code;
   pendingOcrConfirmKind = kind || 'ocr4';
   pendingOcrConfirmNear = nearId || '';
+  pendingOcrConfirmExtra = extra || null;
   const codeEl = $('scan-confirm-code');
-  if (codeEl) codeEl.textContent = code;
+  if (codeEl) {
+    if (extra && extra.highlightPrefix === 6 && /^\d{6}/.test(code)) {
+      codeEl.innerHTML = '<span class="scan-warn-part">' + esc(code.slice(0, 6)) + '</span>' + esc(code.slice(6));
+    } else {
+      codeEl.textContent = code;
+    }
+  }
+  const inputEl = $('scan-confirm-input');
+  if (inputEl) inputEl.value = code;
+  const cropEl = $('scan-confirm-crop');
+  if (cropEl) {
+    if (extra && extra.cropDataUrl) {
+      cropEl.src = extra.cropDataUrl;
+      cropEl.classList.remove('hidden');
+    } else {
+      cropEl.removeAttribute('src');
+      cropEl.classList.add('hidden');
+    }
+  }
   const labelEl = $('scan-confirm-label');
-  if (labelEl) labelEl.textContent = pendingOcrConfirmKind === 'strange' ? 'Mã lạ đọc được:'
-    : pendingOcrConfirmKind === 'near' ? 'Gần trùng mẫu đã nhận ' + pendingOcrConfirmNear + ':'
-    : 'Mã 4 số đọc được:';
+  if (labelEl) {
+    labelEl.textContent = pendingOcrConfirmKind === 'strange' ? 'Mã lạ đọc được:'
+      : pendingOcrConfirmKind === 'near' ? 'Gần trùng mẫu đã nhận ' + pendingOcrConfirmNear + ':'
+      : pendingOcrConfirmKind === 'date-warn' ? 'Kiểm tra ngày mã: ' + (pendingOcrConfirmNear || 'ngày bất thường') + ':'
+      : pendingOcrConfirmKind === 'batch-prefix' ? 'Khác lô đang quét (' + pendingOcrConfirmNear + '):'
+      : pendingOcrConfirmKind === 'mismatch' ? 'Barcode ≠ chữ in (' + pendingOcrConfirmNear + '):'
+      : pendingOcrConfirmKind === 'ocr' ? ('Chữ OCR đọc được' + (extra && Number.isFinite(extra.confidence) ? ' (' + Math.round(extra.confidence) + '%)' : '') + ':')
+      : 'Mã 4 số đọc được:';
+  }
   const row = $('scan-confirm-row');
   if (row) row.classList.remove('hidden');
   /* v116 (Minh báo 2026-11-21): BỎ hộp ghi chú giải thích dài phía trên
@@ -2925,11 +3195,19 @@ function showOcrConfirm(code, kind, nearId) {
      Dừng quét trong lúc chờ trả lời: panel chỉ còn đúng phần cần thao
      tác, không chữ thừa, không nút nào chồng lên nhau. */
   $('scanner-modal').classList.add('confirming');
+  if (nativeScanActive && window.LabScannerNative && typeof window.LabScannerNative.setPaused === 'function') {
+    try { window.LabScannerNative.setPaused(true); } catch (e) { /* bỏ qua */ }
+  }
 }
 function clearOcrConfirm() {
   pendingOcrConfirm = '';
   pendingOcrConfirmKind = '';
   pendingOcrConfirmNear = '';
+  pendingOcrConfirmExtra = null;
+  const inputEl = $('scan-confirm-input');
+  if (inputEl) inputEl.value = '';
+  const cropEl = $('scan-confirm-crop');
+  if (cropEl) { cropEl.removeAttribute('src'); cropEl.classList.add('hidden'); }
   const row = $('scan-confirm-row');
   if (row) row.classList.add('hidden');
   $('scanner-modal').classList.remove('confirming');
@@ -2937,83 +3215,274 @@ function clearOcrConfirm() {
 function confirmOcrCode(yes) {
   const code = pendingOcrConfirm;
   const kind = pendingOcrConfirmKind;
+  const inputEl = $('scan-confirm-input');
+  const rawInput = inputEl ? String(inputEl.value || '').trim() : '';
+  const finalCode = rawInput || code;
   clearOcrConfirm();
   hideScanFreeze();
-  if (!code) return;
-  if (yes) {
-    if (kind === 'strange') acceptScanCode(code);
-    /* v119: KTV đã đối chiếu mắt và xác nhận mã gần-trùng là mẫu mới thật
-       → nhận với ocrConfirmed để không bị hỏi lại chính kiểm tra này */
-    else if (kind === 'near') acceptScanCode(code, { recognized: true, ocr: true, ocrConfirmed: true });
-    else acceptScanCode(code, { recognized: true });
+  if (code && yes) {
+    const edited = finalCode !== code;
+    const normEdited = normalizeScanCode(finalCode);
+    if (kind === 'strange' || (edited && !isAllowedScanCode(normEdited))) {
+      acceptScanCode(finalCode, { confirmed: true, ocrConfirmed: true });
+    } else {
+      acceptScanCode(finalCode, { recognized: true, confirmed: true, ocrConfirmed: true });
+    }
+  } else if (code) {
+    setScanMsg('Đã bỏ qua mã "' + code + '" — chụp lại hoặc gõ tay mã đúng.', 'err');
   }
-  else setScanMsg('Đã bỏ qua mã "' + code + '" — chụp lại hoặc gõ tay mã đúng.', 'err');
+  if (scannerState && nativeScanActive && window.LabScannerNative && typeof window.LabScannerNative.setPaused === 'function') {
+    try {
+      window.LabScannerNative.setPaused(false);
+      syncNativeScannerStatus();
+    } catch (e) { /* bỏ qua */ }
+    return;
+  }
   /* v113: lúc chờ xác nhận, restoreScanPreview hoãn mở lại luồng để giữ
      khung đứng đối chiếu — KTV trả lời xong thì khôi phục hình trực tiếp */
   restoreScanPreview();
 }
 
-/* Xử lý một khung hình (bitmap) thành mã: mã vạch trước, không ra thì OCR
-   đọc chữ in trên nhãn. Dùng chung cho ảnh chụp qua app camera của máy
-   (F35) và khung hình chụp ngay trong app (v105).
-   v112 (cách 2, Minh chốt 2026-11-19): rút còn 2 khâu — mã vạch dò ĐÚNG
-   1 lần (bỏ lần thử lại trên vùng giữa ảnh), OCR đúng 1 lượt; tiến trình
-   hiện bằng thanh gọn (setScanProgress) thay chữ báo bước.
-   v114: mã vạch VẪN dò đúng 1 lần; OCR đổi sang tối đa 4 lượt dự phòng
-   trên cùng ảnh, dừng ở lượt đầu tiên ra mã (xem ocrReadCodeFromBitmap).
-   v115: trượt cả về mã đúng cổng mà có ỨNG VIÊN MÃ LẠ (chuỗi mã vạch lạ
-   giải được trong chính lần chụp này, hoặc ứng viên OCR rút từ các lượt
-   đọc) thì đem hỏi KTV qua hàng xác nhận — trả về 'confirm' như mã 4 số.
-   Mã đúng cổng luôn thắng tuyệt đối: ứng viên chỉ được hỏi khi không
-   lượt nào ra mã cổng. Vòng quét liên tục 400ms KHÔNG đi qua hàm này
-   (nó gọi thẳng acceptScanCode) nên không bao giờ hiện hỏi ở đó.
-   Trả về: 'accepted' | 'confirm' (đang chờ xác nhận) | 'failed'. */
-async function processScanBitmap(bmp) {
-    setScanProgress(35);
-    /* 1) Mã vạch trước — nhanh và chính xác tuyệt đối (nếu trình duyệt hỗ trợ) */
-    let strangeBarcode = '';
-    if ('BarcodeDetector' in window) {
-      const detector = new BarcodeDetector({ formats: ['qr_code', 'code_128', 'code_39', 'ean_13', 'ean_8'] });
-      const codes = await detector.detect(bmp).catch(() => []);
-      const bcode = codes && codes.length && codes[0].rawValue ? String(codes[0].rawValue).trim() : '';
-      if (bcode) {
-        const normB = normalizeScanCode(bcode);
-        if (isAllowedScanCode(normB) || (scannerState.find && LabTrayCore.isTrayCode(normB))) {
-          acceptScanCode(bcode, { recognized: true }); finishScanProgress(); return 'accepted';
+let zxingReaderPromise = null;
+function getZxingReader() {
+  if (!zxingReaderPromise) {
+    const p = new Promise((resolve, reject) => {
+      const init = () => {
+        if (!window.ZXingWASM || typeof window.ZXingWASM.readBarcodes !== 'function') { reject(new Error('zxing-lib')); return; }
+        const base = new URL('ocr/', window.location.href).href;
+        try {
+          if (typeof window.ZXingWASM.prepareZXingModule === 'function') {
+            window.ZXingWASM.prepareZXingModule({
+              overrides: { locateFile: (f, prefix) => (String(f).endsWith('.wasm') ? base + f : prefix + f) },
+            });
+          }
+        } catch (e) { /* bỏ qua */ }
+        resolve(window.ZXingWASM);
+      };
+      if (window.ZXingWASM) { init(); return; }
+      const s = document.createElement('script');
+      s.src = 'ocr/zxing-reader.iife.js';
+      s.onload = init;
+      s.onerror = () => reject(new Error('zxing-load'));
+      document.head.appendChild(s);
+    });
+    zxingReaderPromise = p;
+    p.catch(() => { if (zxingReaderPromise === p) zxingReaderPromise = null; });
+  }
+  return zxingReaderPromise;
+}
+
+function activeBarcodeFormats() {
+  if (scannerState && (scannerState.find || scannerState.tray)) {
+    return ['qr_code', 'code_128', 'code_39', 'ean_13', 'ean_8'];
+  }
+  const fmts = ['qr_code', 'code_128', 'ean_13', 'ean_8'];
+  if (appMeta.scanAllowCode39 !== false) fmts.push('code_39');
+  return fmts;
+}
+
+function zxingFormatsForMode() {
+  if (scannerState && (scannerState.find || scannerState.tray)) {
+    return ['QRCode', 'Code128', 'Code39', 'EAN13', 'EAN8'];
+  }
+  const fmts = ['QRCode', 'Code128', 'EAN13', 'EAN8'];
+  if (appMeta.scanAllowCode39 !== false) fmts.push('Code39');
+  return fmts;
+}
+
+function isBarcodeInScanRoi(box, imgW, imgH, format) {
+  if (!box || !imgW || !imgH) return true;
+  const cx = (box.x + box.width / 2) / imgW;
+  const cy = (box.y + box.height / 2) / imgH;
+  if (cx < 0.05 || cx > 0.95 || cy < 0.08 || cy > 0.92) return false;
+  const fmt = String(format || '').toLowerCase();
+  if (fmt && fmt !== 'qr_code' && fmt !== 'qrcode') {
+    if (Math.max(box.width, box.height) < Math.min(imgW, imgH) * 0.10) return false;
+  }
+  return true;
+}
+
+function createScanConsensus() {
+  let lastCode = '';
+  let hits = [];
+  return {
+    reset() { lastCode = ''; hits = []; },
+    push(code, format, nowMs) {
+      const now = typeof nowMs === 'number' ? nowMs : Date.now();
+      const norm = normalizeScanCode(code);
+      if (!norm) return false;
+      const fmt = String(format || '').toLowerCase();
+      const need = (fmt === 'code_39' || fmt === 'code39' || fmt === 'itf' || fmt === 'codabar') ? 3 : 2;
+      const winMs = need >= 3 ? 1200 : 900;
+      if (norm !== lastCode) {
+        lastCode = norm;
+        hits = [now];
+        return false;
+      }
+      hits = hits.filter((t) => now - t <= winMs);
+      hits.push(now);
+      if (hits.length >= need) {
+        hits = [];
+        return true;
+      }
+      return false;
+    },
+  };
+}
+
+function getScanVideoViewMeta(video) {
+  if (!video) return null;
+  const r = typeof video.getBoundingClientRect === 'function' ? video.getBoundingClientRect() : null;
+  const viewW = r && r.width ? r.width : (video.clientWidth || 0);
+  const viewH = r && r.height ? r.height : (video.clientHeight || 0);
+  return (viewW > 0 && viewH > 0) ? { viewW, viewH } : null;
+}
+
+/* Quy đổi khung dải ngắm (.scan-band) trên màn hình (object-fit: cover) về
+   đúng tọa độ pixel trên bitmap/video gốc, tránh cắt lệch khi màn hình
+   và cảm biến camera khác tỷ lệ khung hình. */
+function mapBandToBitmap(bmpW, bmpH, viewW, viewH, bandFrac) {
+  const b = bandFrac || { x: 0.03, y: 0.38, w: 0.94, h: 0.24 };
+  if (!(bmpW > 0 && bmpH > 0)) return { sx: 0, sy: 0, cw: 1, ch: 1 };
+  if (!(viewW > 0 && viewH > 0)) {
+    const sx = Math.max(0, Math.floor(bmpW * b.x));
+    const sy = Math.max(0, Math.floor(bmpH * b.y));
+    const cw = Math.max(1, Math.min(bmpW - sx, Math.floor(bmpW * b.w)));
+    const ch = Math.max(1, Math.min(bmpH - sy, Math.floor(bmpH * b.h)));
+    return { sx, sy, cw, ch };
+  }
+  const imgAR = bmpW / bmpH;
+  const viewAR = viewW / viewH;
+  let visX = 0, visY = 0, visW = bmpW, visH = bmpH;
+  if (imgAR > viewAR) {
+    visW = bmpH * viewAR;
+    visX = (bmpW - visW) / 2;
+  } else if (imgAR < viewAR) {
+    visH = bmpW / viewAR;
+    visY = (bmpH - visH) / 2;
+  }
+  const sx = Math.max(0, Math.floor(visX + visW * b.x));
+  const sy = Math.max(0, Math.floor(visY + visH * b.y));
+  const ex = Math.min(bmpW, Math.ceil(visX + visW * (b.x + b.w)));
+  const ey = Math.min(bmpH, Math.ceil(visY + visH * (b.y + b.h)));
+  return { sx, sy, cw: Math.max(1, ex - sx), ch: Math.max(1, ey - sy) };
+}
+
+function bitmapBandCropDataUrl(bmp, viewMeta) {
+  try {
+    if (!bmp || !(bmp.width > 0 && bmp.height > 0)) return '';
+    const g = mapBandToBitmap(bmp.width, bmp.height, viewMeta && viewMeta.viewW, viewMeta && viewMeta.viewH);
+    const cv = document.createElement('canvas');
+    const ctx = cv.getContext ? cv.getContext('2d') : null;
+    if (!ctx) return '';
+    const maxW = 480;
+    const scale = g.cw > maxW ? (maxW / g.cw) : 1;
+    cv.width = Math.max(1, Math.round(g.cw * scale));
+    cv.height = Math.max(1, Math.round(g.ch * scale));
+    ctx.drawImage(bmp, g.sx, g.sy, g.cw, g.ch, 0, 0, cv.width, cv.height);
+    return cv.toDataURL('image/jpeg', 0.78);
+  } catch (e) { return ''; }
+}
+
+async function detectBarcodeFromBitmap(bmp, viewMeta) {
+  let strange = '';
+  const cropDataUrl = bitmapBandCropDataUrl(bmp, viewMeta);
+  if ('BarcodeDetector' in window) {
+    let detector;
+    try { detector = new BarcodeDetector({ formats: activeBarcodeFormats() }); }
+    catch (e) { detector = new BarcodeDetector(); }
+    const codes = await detector.detect(bmp).catch(() => []);
+    const bcode = codes && codes.length && codes[0].rawValue ? String(codes[0].rawValue).trim() : '';
+    const bfmt = codes && codes.length && codes[0].format ? String(codes[0].format) : '';
+    if (bcode) {
+      const normB = normalizeScanCode(bcode);
+      if (isAllowedScanCode(normB) || (scannerState.find && LabTrayCore.isTrayCode(normB))) {
+        return { code: bcode, format: bfmt, strange: '', nonCode: false, cropDataUrl };
+      }
+      if (/^[0-9A-Za-z-]{3,24}$/.test(bcode)) strange = bcode;
+      else return { code: bcode, format: bfmt, strange: '', nonCode: true, cropDataUrl };
+    }
+  }
+  /* Dự phòng bằng ZXing-WASM (chạy offline trên dải ngắm + toàn ảnh, tự xoay/đảo màu) */
+  try {
+    const probe = document.createElement('canvas');
+    const pctx = probe.getContext ? probe.getContext('2d') : null;
+    if (pctx && bmp.width >= 40 && bmp.height >= 40) {
+      const zx = await withTimeout(getZxingReader(), 4000).catch(() => null);
+      if (zx) {
+        const fmts = zxingFormatsForMode();
+        const regions = [
+          mapBandToBitmap(bmp.width, bmp.height, viewMeta && viewMeta.viewW, viewMeta && viewMeta.viewH),
+          { sx: Math.floor(bmp.width * 0.08), sy: Math.floor(bmp.height * 0.08), cw: Math.floor(bmp.width * 0.84), ch: Math.floor(bmp.height * 0.84) },
+        ];
+        for (let ri = 0; ri < regions.length; ri++) {
+          const g = regions[ri];
+          if (g.cw < 20 || g.ch < 20) continue;
+          const scale = g.cw > 1400 ? (1400 / g.cw) : (g.cw < 480 ? Math.min(2.2, 720 / g.cw) : 1);
+          const W = Math.max(1, Math.round(g.cw * scale));
+          const H = Math.max(1, Math.round(g.ch * scale));
+          probe.width = W;
+          probe.height = H;
+          pctx.drawImage(bmp, g.sx, g.sy, g.cw, g.ch, 0, 0, W, H);
+          const imgData = pctx.getImageData(0, 0, W, H);
+          const res = await withTimeout(zx.readBarcodes(imgData, {
+            formats: fmts, tryHarder: true, tryRotate: true, tryInvert: true, tryDownscale: true, maxNumberOfSymbols: 3,
+          }), 4000).catch(() => []);
+          for (let k = 0; k < (res || []).length; k++) {
+            const item = res[k];
+            const txt = item && item.text ? String(item.text).trim() : '';
+            if (!txt) continue;
+            const normZ = normalizeScanCode(txt);
+            if (isAllowedScanCode(normZ) || (scannerState.find && LabTrayCore.isTrayCode(normZ))) {
+              return { code: txt, format: item.format || '', strange: '', nonCode: false, cropDataUrl };
+            }
+            if (!strange && /^[0-9A-Za-z-]{3,24}$/.test(txt)) strange = txt;
+          }
         }
-        /* v115: mã vạch giải ra chuỗi KHÔNG qua cổng. Chuỗi GIỐNG MÃ (chỉ
-           chữ/số/gạch ngang, 3–24 ký tự — vd mã in sẵn BN20027-03) thì giữ
-           lại làm ứng viên hỏi xác nhận, không bỏ qua ngay như trước; OCR
-           vẫn chạy tiếp vì mã đúng cổng in trên nhãn thắng tuyệt đối.
-           Chuỗi không giống mã (QR chứa URL...) giữ hành vi cũ: báo bỏ
-           qua ngay, không chạy OCR. */
-        if (/^[0-9A-Za-z-]{3,24}$/.test(bcode)) strangeBarcode = bcode;
-        else { acceptScanCode(bcode, { recognized: true }); finishScanProgress(); return 'accepted'; }
       }
     }
-    /* 2) Không có mã vạch → OCR đọc chữ in trên nhãn (v102): mã số in thường
-       (không kèm mã vạch) hoặc mã vạch hỏng. Chạy Tesseract ngay trên máy,
-       ảnh vẫn chỉ ở trong bộ nhớ như F35. */
+  } catch (e) { /* bỏ qua lỗi bộ giải mã dự phòng */ }
+  return { code: '', format: '', strange, nonCode: false, cropDataUrl };
+}
+
+/* Xử lý một khung hình (bitmap) thành mã: mã vạch trước (BarcodeDetector + ZXing-WASM),
+   không ra thì OCR đọc chữ in trên nhãn.
+   Trả về: 'accepted' | 'confirm' (đang chờ xác nhận) | 'failed'. */
+async function processScanBitmap(bmp, viewMeta) {
+    setScanProgress(35);
+    /* 1) Mã vạch trước — BarcodeDetector + dự phòng ZXing-WASM offline */
+    const bRes = await detectBarcodeFromBitmap(bmp, viewMeta);
+    const cropUrl = bRes.cropDataUrl || bitmapBandCropDataUrl(bmp, viewMeta);
+    if (bRes.code) {
+      if (bRes.nonCode) {
+        acceptScanCode(bRes.code, { recognized: true });
+        finishScanProgress();
+        return 'accepted';
+      }
+      const bOut = acceptScanCode(bRes.code, { recognized: true, fromCamera: true, format: bRes.format, cropDataUrl: cropUrl });
+      finishScanProgress();
+      return bOut === 'confirm' ? 'confirm' : 'accepted';
+    }
+    /* 2) Không có mã vạch → OCR đọc chữ in trên nhãn (v102/v124) */
     setScanProgress(55);
-    const ocr = await ocrReadCodeFromBitmap(bmp);
+    const ocr = await ocrReadCodeFromBitmap(bmp, viewMeta);
     if (ocr.code) {
       finishScanProgress();
-      if (/^\d{4}$/.test(ocr.code)) { showOcrConfirm(ocr.code); return 'confirm'; }
-      /* v119: đánh dấu ocr:true để acceptScanCode hỏi xác nhận khi mã
-         gần-trùng (khác 1 ký tự) với mẫu cùng loại đã nhận */
-      const ocrRes = acceptScanCode(ocr.code, { recognized: true, ocr: true });
+      if (/^\d{4}$/.test(ocr.code)) {
+        showOcrConfirm(ocr.code, 'ocr4', '', { cropDataUrl: cropUrl, confidence: ocr.confidence });
+        return 'confirm';
+      }
+      const ocrRes = acceptScanCode(ocr.code, { recognized: true, ocr: true, confidence: ocr.confidence, cropDataUrl: cropUrl });
       return ocrRes === 'confirm' ? 'confirm' : 'accepted';
     }
-    /* v115: không lượt nào ra mã đúng cổng — có ứng viên mã lạ thì đem
-       hỏi (chuỗi mã vạch lạ ưu tiên hơn ứng viên OCR: giải mã chính xác,
-       không nhiễu ký tự); không có ứng viên nào mới báo đọc trượt như cũ */
-    const candidate = strangeBarcode || ocr.candidate;
+    /* v115: không lượt nào ra mã đúng cổng — có ứng viên mã lạ thì đem hỏi */
+    const candidate = bRes.strange || ocr.candidate;
     if (candidate) {
       finishScanProgress();
-      showOcrConfirm(candidate, 'strange');
+      showOcrConfirm(candidate, 'strange', '', { cropDataUrl: cropUrl });
       return 'confirm';
     }
-    setScanMsg('Chưa đọc được mã trong ảnh — để máy cách nhãn 15–20 cm cho nét, đủ sáng, mã nằm giữa khung rồi chụp lại.', 'err');
+    setScanMsg('Chưa đọc được mã trong ảnh — để máy cách nhãn 15–20 cm cho nét, bật đèn nếu tối rồi chụp lại.', 'err');
     beepErr();
     if (navigator.vibrate) navigator.vibrate(120);
     finishScanProgress();
@@ -3074,6 +3543,56 @@ async function restoreScanPreview() {
   } finally { scanPreviewRestoring = false; }
 }
 
+function computeSharpnessScore(canvas) {
+  try {
+    const ctx = canvas && canvas.getContext ? canvas.getContext('2d') : null;
+    if (!ctx || !canvas.width || !canvas.height) return 0;
+    const W = canvas.width;
+    const H = canvas.height;
+    const y0 = Math.floor(H * 0.30);
+    const y1 = Math.floor(H * 0.70);
+    const x0 = Math.floor(W * 0.05);
+    const x1 = Math.floor(W * 0.95);
+    const cw = Math.max(4, x1 - x0);
+    const ch = Math.max(4, y1 - y0);
+    const data = ctx.getImageData(x0, y0, cw, ch).data;
+    let sum = 0;
+    let cnt = 0;
+    for (let y = 1; y < ch - 1; y += 2) {
+      for (let x = 1; x < cw - 1; x += 2) {
+        const i = (y * cw + x) * 4;
+        const c = data[i];
+        const rx = data[i + 4];
+        const by = data[i + cw * 4];
+        sum += Math.abs(c - rx) + Math.abs(c - by);
+        cnt += 1;
+      }
+    }
+    return cnt ? sum / cnt : 0;
+  } catch (e) { return 0; }
+}
+
+async function captureSharpestFromVideo(video) {
+  if (!video || !(video.videoWidth >= 960 && video.videoHeight >= 480)) return null;
+  const probe = document.createElement('canvas');
+  if (!probe.getContext || !probe.getContext('2d')) return null;
+  let bestCanvas = null;
+  let bestScore = -1;
+  for (let i = 0; i < 3; i++) {
+    if (i > 0) await new Promise((r) => setTimeout(r, 55));
+    if (!scannerState) return null;
+    const cv = document.createElement('canvas');
+    cv.width = video.videoWidth;
+    cv.height = video.videoHeight;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(video, 0, 0);
+    const sc = computeSharpnessScore(cv);
+    if (sc > bestScore) { bestScore = sc; bestCanvas = cv; }
+  }
+  return bestCanvas ? createImageBitmap(bestCanvas).catch(() => null) : null;
+}
+
 let scanCaptureBusy = false;
 async function captureScanFrame() {
   if (!scannerState) return;
@@ -3096,11 +3615,13 @@ async function captureScanFrame() {
   scanCaptureBusy = true;
   const capBtn = $('btn-scan-capture');
   if (capBtn) capBtn.disabled = true;
+  const viewMeta = getScanVideoViewMeta(video);
   try {
     setScanMsg('Đang chụp khung hình…');
     setScanProgress(12);
-    let bmp = null;
-    if ('ImageCapture' in window) {
+    /* Ưu tiên chọn khung nét nhất trực tiếp từ video HD (tránh takePhoto làm đơ/mờ) */
+    let bmp = await captureSharpestFromVideo(video);
+    if (!bmp && 'ImageCapture' in window) {
       try {
         const blob = await withTimeout(new ImageCapture(track).takePhoto(), 10000);
         bmp = await createImageBitmap(blob).catch(() => null);
@@ -3128,8 +3649,8 @@ async function captureScanFrame() {
     showScanFreeze(bmp);
     let keepFreeze = false;
     try {
-      /* Đang chờ xác nhận mã 4 số thì GIỮ hình đứng để KTV đối chiếu mã */
-      keepFreeze = (await processScanBitmap(bmp)) === 'confirm';
+      /* Đang chờ xác nhận thì GIỮ hình đứng để KTV đối chiếu mã */
+      keepFreeze = (await processScanBitmap(bmp, viewMeta)) === 'confirm';
     } finally {
       if (!keepFreeze) hideScanFreeze();
       if (bmp.close) bmp.close();
@@ -3225,10 +3746,21 @@ function ocrPassGeometry(bmpW, bmpH, o) {
   o = o || {};
   let sx, sy, cw, ch;
   if (o.band) {
-    sx = Math.floor(bmpW * 0.04);
-    cw = Math.floor(bmpW * 0.92);
-    sy = Math.floor(bmpH * 0.38);
-    ch = Math.floor(bmpH * 0.24);
+    const pad = o.bandPad || 0;
+    if (o.viewW > 0 && o.viewH > 0) {
+      const mapped = mapBandToBitmap(bmpW, bmpH, o.viewW, o.viewH, {
+        x: 0.03,
+        y: Math.max(0.05, 0.38 - pad),
+        w: 0.94,
+        h: Math.min(0.90, 0.24 + 2 * pad),
+      });
+      sx = mapped.sx; sy = mapped.sy; cw = mapped.cw; ch = mapped.ch;
+    } else {
+      sx = Math.floor(bmpW * 0.04);
+      cw = Math.floor(bmpW * 0.92);
+      sy = Math.floor(bmpH * Math.max(0.05, 0.38 - pad));
+      ch = Math.floor(bmpH * Math.min(0.90, 0.24 + 2 * pad));
+    }
   } else {
     const frac = o.crop || 0.8;
     cw = Math.floor(bmpW * frac);
@@ -3245,6 +3777,34 @@ function ocrPassGeometry(bmpW, bmpH, o) {
     W: Math.max(1, Math.round(cw * scale)),
     H: Math.max(1, Math.round(ch * scale))
   };
+}
+
+function ocrEnhanceContrast(gray) {
+  const n = gray.length;
+  if (!n) return gray;
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < n; i++) hist[gray[i]]++;
+  const loCut = Math.floor(n * 0.02);
+  const hiCut = Math.floor(n * 0.98);
+  let acc = 0, lo = 0, hi = 255;
+  for (let v = 0; v < 256; v++) {
+    acc += hist[v];
+    if (acc >= loCut) { lo = v; break; }
+  }
+  acc = 0;
+  for (let v = 255; v >= 0; v--) {
+    acc += hist[v];
+    if (acc >= (n - hiCut)) { hi = v; break; }
+  }
+  const span = hi - lo;
+  if (span < 24) return gray;
+  const out = new Uint8Array(n);
+  const k = 255 / span;
+  for (let i = 0; i < n; i++) {
+    const val = Math.round((gray[i] - lo) * k);
+    out[i] = val < 0 ? 0 : (val > 255 ? 255 : val);
+  }
+  return out;
 }
 
 /* Ngưỡng Otsu toàn cục trên mảng xám (hàm thuần; trước đây nằm trong
@@ -3273,13 +3833,8 @@ function ocrOtsuThreshold(gray) {
   return thr;
 }
 
-/* v114: nhị phân hoá bằng ngưỡng thích ứng cục bộ — mỗi điểm ảnh bị coi là
-   nét chữ khi tối hơn trung bình độ xám của cửa sổ quanh nó một hằng số.
-   Nền nhãn sáng tối không đều (lóa đèn, bóng đổ trên nhựa cong) thì Otsu
-   toàn cục chọn một ngưỡng chung cho cả ảnh, vùng tối bị nhuộm đen hoặc
-   nét chữ ở vùng sáng bị xóa; ngưỡng cục bộ bám theo nền tại chỗ nên tách
-   được chữ ở cả hai vùng. Tổng cửa sổ tính nhanh bằng ảnh tích phân
-   (summed-area table). Hàm thuần trên mảng xám, trả mảng 0/255. */
+/* v114/v124: nhị phân hoá bằng ngưỡng thích ứng cục bộ — bán kính kẹp [8..28]
+   để vừa khử lóa trên nhãn nhựa cong vừa nhanh trên ảnh độ phân giải cao. */
 function ocrAdaptiveBinarize(gray, W, H) {
   const out = new Uint8Array(W * H);
   const iw = W + 1;
@@ -3294,8 +3849,8 @@ function ocrAdaptiveBinarize(gray, W, H) {
       integral[iRow + x + 1] = integral[iRowUp + x + 1] + rowSum;
     }
   }
-  const rad = Math.max(8, Math.floor(Math.min(W, H) / 12));
-  const C = 12;
+  const rad = Math.max(8, Math.min(28, Math.floor(Math.min(W, H) / 10)));
+  const C = 10;
   for (let y = 0; y < H; y++) {
     const y0 = Math.max(0, y - rad);
     const y1 = Math.min(H - 1, y + rad);
@@ -3316,34 +3871,46 @@ function ocrAdaptiveBinarize(gray, W, H) {
 }
 
 /* Tiền xử lý ảnh cho OCR (tăng chất lượng nhận dạng): cắt vùng theo
-   ocrPassGeometry, chuyển xám, rồi tuỳ chế độ: nhị phân Otsu toàn cục
-   (mặc định), nhị phân ngưỡng thích ứng (opts.adaptive, v114) hoặc giữ
-   nguyên ảnh xám (binarize=false) */
+   ocrPassGeometry, kéo dãn tương phản, chuyển xám rồi nhị phân hóa. */
 function ocrCanvasFromBitmap(bmp, binarize, cropFrac, targetW, opts) {
   opts = opts || {};
   const g = ocrPassGeometry(bmp.width, bmp.height, {
-    band: !!opts.band, crop: cropFrac, targetW: targetW, maxScale: opts.maxScale
+    band: !!opts.band, bandPad: opts.bandPad || 0,
+    viewW: opts.viewW || 0, viewH: opts.viewH || 0,
+    crop: cropFrac, targetW: targetW, maxScale: opts.maxScale
   });
   if (!g) return null;
   const W = g.W;
   const H = g.H;
+  const rot90 = opts.rotate === 90;
   const cv = document.createElement('canvas');
-  cv.width = W;
-  cv.height = H;
+  cv.width = rot90 ? H : W;
+  cv.height = rot90 ? W : H;
   const ctx = cv.getContext('2d');
   if (!ctx) return null;
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(bmp, g.sx, g.sy, g.cw, g.ch, 0, 0, W, H);
-  const img = ctx.getImageData(0, 0, W, H);
+  if (rot90) {
+    ctx.save();
+    ctx.translate(H, 0);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(bmp, g.sx, g.sy, g.cw, g.ch, 0, 0, W, H);
+    ctx.restore();
+  } else {
+    ctx.drawImage(bmp, g.sx, g.sy, g.cw, g.ch, 0, 0, W, H);
+  }
+  const cW = cv.width;
+  const cH = cv.height;
+  const img = ctx.getImageData(0, 0, cW, cH);
   const d = img.data;
-  const n = W * H;
-  const gray = new Uint8Array(n);
+  const n = cW * cH;
+  let gray = new Uint8Array(n);
   for (let i = 0, j = 0; i < d.length; i += 4, j++) {
     gray[j] = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
   }
+  if (opts.contrast !== false) gray = ocrEnhanceContrast(gray);
   if (binarize && opts.adaptive) {
-    const bin = ocrAdaptiveBinarize(gray, W, H);
+    const bin = ocrAdaptiveBinarize(gray, cW, cH);
     for (let i = 0, j = 0; i < d.length; i += 4, j++) {
       d[i] = bin[j]; d[i + 1] = bin[j]; d[i + 2] = bin[j];
     }
@@ -3554,37 +4121,19 @@ function extractCandidateFromOcrText(text) {
   return best ? best.c : '';
 }
 
-async function ocrReadCodeFromBitmap(bmp) {
-  /* v115: trả { code, candidate } — code là mã đúng cổng ('' nếu không
-     lượt nào ra); candidate là ứng viên mã lạ đầu tiên các lượt gặp
-     (chỉ dùng khi code rỗng, xem processScanBitmap) */
+async function ocrReadCodeFromBitmap(bmp, viewMeta) {
   let candidate = '';
+  const vw = viewMeta && viewMeta.viewW ? viewMeta.viewW : 0;
+  const vh = viewMeta && viewMeta.viewH ? viewMeta.viewH : 0;
   try {
     const worker = await withTimeout(getOcrWorker(), ocrStepTimeoutMs);
-    /* v114 (Minh chọn gói đầy đủ 2026-11-21): tối đa 4 lượt đọc trên CÙNG
-       một ảnh chụp, dừng ngay khi một lượt rút được mã — chỉ trượt cả 4
-       mới báo "chưa đọc được". Lượt 1 giữ nguyên v112/v113 (đường thành
-       công nhanh, tốc độ không đổi); các lượt sau chỉ tốn thời gian khi
-       lượt trước đã trượt:
-       1) Otsu toàn cục, cắt giữa 80%, ngang 2200px, PSM 6 (như cũ);
-       2) DẢI NGẮM: cắt đúng dải ngang KTV căn dòng mã số vào (x 4–96%,
-          y 38–62%), Otsu, phóng tới 4× (ngang 2600px), PSM 6;
-       3) cắt chặt giữa 55% + ngưỡng thích ứng cục bộ (chống lóa/bóng
-          không đều trên nhãn nhựa cong), PSM 6;
-       4) ảnh xám không nhị phân (phòng nhị phân phá nét), cắt 80%, PSM 11
-          (sparse — chữ rải rác, không thành khối đều).
-       Thanh tiến trình nhích theo lượt (80 → 86 → 92 → 97) để KTV biết
-       app vẫn đang đọc. Một lượt bị quá hạn (ocr-timeout) thì worker đã
-       bị hủy: dừng hẳn như cũ, không chạy lượt còn lại trên worker chết.
-       v115: mỗi lượt trượt mã cổng còn rút ỨNG VIÊN MÃ LẠ đầu tiên gặp
-       (extractCandidateFromOcrText) để processScanBitmap đem hỏi KTV
-       khi trượt cả 4 lượt — ứng viên không bao giờ làm dừng sớm các
-       lượt, mã đúng cổng ở bất kỳ lượt nào cũng thắng tuyệt đối. */
+    /* v124: tối ưu 4 lượt đọc theo dải ngắm chính xác + PSM 7 (1 dòng),
+       kéo dãn tương phản và ngưỡng thích ứng bán kính gọn. */
     const passes = [
-      { binarize: true, crop: 0.8, targetW: 2200, psm: '6', progress: 80 },
-      { binarize: true, band: true, targetW: 2600, maxScale: 4, psm: '6', progress: 86 },
-      { binarize: true, adaptive: true, crop: 0.55, targetW: 2600, psm: '6', progress: 92 },
-      { binarize: false, crop: 0.8, targetW: 2200, psm: '11', progress: 97 }
+      { binarize: true, adaptive: true, band: true, viewW: vw, viewH: vh, targetW: 1500, maxScale: 3, psm: '7', progress: 80 },
+      { binarize: true, band: true, bandPad: 0.06, viewW: vw, viewH: vh, targetW: 1800, maxScale: 3.5, psm: '6', progress: 86 },
+      { binarize: true, adaptive: true, crop: 0.60, targetW: 1800, maxScale: 2.5, psm: '6', progress: 92 },
+      { binarize: false, crop: 0.80, targetW: 1800, maxScale: 2.5, psm: '11', progress: 97 },
     ];
     for (let pi = 0; pi < passes.length; pi++) {
       const p = passes[pi];
@@ -3594,25 +4143,77 @@ async function ocrReadCodeFromBitmap(bmp) {
       setScanProgress(p.progress);
       const r = await withTimeout(worker.recognize(cv), ocrStepTimeoutMs);
       const text = r && r.data && r.data.text;
+      const conf = (r && r.data && typeof r.data.confidence === 'number') ? r.data.confidence : undefined;
       const code = extractCodeFromOcrText(text);
       if (code) {
         withTimeout(worker.setParameters({ tessedit_pageseg_mode: '6' }), 3000).catch(() => {});
-        return { code: code, candidate: '' };
+        return { code: code, candidate: '', confidence: conf };
       }
-      /* v115: lượt này trượt mã cổng — nhớ ứng viên mã lạ ĐẦU TIÊN gặp
-         (các lượt sau vẫn chạy tiếp tìm mã đúng cổng, mã cổng thắng
-         tuyệt đối; ứng viên chỉ được dùng khi trượt cả 4 lượt) */
       if (!candidate) candidate = extractCandidateFromOcrText(text);
     }
     withTimeout(worker.setParameters({ tessedit_pageseg_mode: '6' }), 3000).catch(() => {});
-    return { code: '', candidate: candidate };
+    return { code: '', candidate: candidate, confidence: undefined };
   } catch (e) {
     if (e && e.message === 'ocr-timeout') resetOcrWorker();
-    /* Quá hạn giữa chừng: dừng hẳn như cũ (không chạy lượt còn lại trên
-       worker đã hủy); ứng viên đã rút được ở các lượt trước vẫn đem hỏi
-       được — KTV đối chiếu bằng mắt nên không nguy hiểm */
-    return { code: '', candidate: candidate };
+    return { code: '', candidate: candidate, confidence: undefined };
   }
+}
+
+let scanTorchOn = false;
+let scanZoomVal = 1;
+let scanZoomSteps = [1];
+
+function setupScanCameraControls(track) {
+  scanTorchOn = false;
+  scanZoomVal = 1;
+  scanZoomSteps = [1];
+  const torchBtn = $('btn-scan-torch');
+  const zoomBtn = $('btn-scan-zoom');
+  if (torchBtn) { torchBtn.classList.add('hidden'); torchBtn.classList.remove('on'); }
+  if (zoomBtn) { zoomBtn.classList.add('hidden'); zoomBtn.textContent = '1×'; }
+  if (!track || typeof track.getCapabilities !== 'function') return;
+  try {
+    const caps = track.getCapabilities() || {};
+    if (Array.isArray(caps.focusMode) && caps.focusMode.indexOf('continuous') >= 0 && typeof track.applyConstraints === 'function') {
+      track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+    }
+    if (torchBtn && caps.torch) torchBtn.classList.remove('hidden');
+    if (zoomBtn && caps.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max > (caps.zoom.min || 1)) {
+      const steps = [1];
+      if (caps.zoom.max >= 1.4) steps.push(Math.min(1.5, caps.zoom.max));
+      if (caps.zoom.max >= 1.9) steps.push(Math.min(2, caps.zoom.max));
+      if (steps.length > 1) {
+        scanZoomSteps = steps;
+        zoomBtn.classList.remove('hidden');
+      }
+    }
+  } catch (e) { /* thiết bị không hỗ trợ capabilities */ }
+}
+
+async function toggleScanTorch() {
+  const track = scanStream && scanStream.getVideoTracks ? scanStream.getVideoTracks()[0] : null;
+  if (!track || typeof track.applyConstraints !== 'function') return;
+  scanTorchOn = !scanTorchOn;
+  try {
+    await track.applyConstraints({ advanced: [{ torch: scanTorchOn }] });
+    if ($('btn-scan-torch')) $('btn-scan-torch').classList.toggle('on', scanTorchOn);
+  } catch (e) {
+    scanTorchOn = false;
+    if ($('btn-scan-torch')) $('btn-scan-torch').classList.remove('on');
+    toast('Thiết bị không bật được đèn pin');
+  }
+}
+
+async function cycleScanZoom() {
+  const track = scanStream && scanStream.getVideoTracks ? scanStream.getVideoTracks()[0] : null;
+  if (!track || typeof track.applyConstraints !== 'function' || scanZoomSteps.length < 2) return;
+  const idx = scanZoomSteps.indexOf(scanZoomVal);
+  const next = scanZoomSteps[(idx + 1) % scanZoomSteps.length];
+  try {
+    await track.applyConstraints({ advanced: [{ zoom: next }] });
+    scanZoomVal = next;
+    if ($('btn-scan-zoom')) $('btn-scan-zoom').textContent = (Number.isInteger(next) ? next : next.toFixed(1)) + '×';
+  } catch (e) { toast('Không chỉnh được mức phóng'); }
 }
 
 /* v97: dừng hẳn luồng camera quét — xóa cả srcObject để khung hình chết
@@ -3622,6 +4223,10 @@ function stopScanCamera() {
   if (scanStream) { scanStream.getTracks().forEach((t) => t.stop()); scanStream = null; }
   const v = $('scanner-video');
   if (v) { try { v.pause(); } catch (e) { /* bỏ qua */ } v.srcObject = null; }
+  scanTorchOn = false;
+  scanZoomVal = 1;
+  if ($('btn-scan-torch')) { $('btn-scan-torch').classList.add('hidden'); $('btn-scan-torch').classList.remove('on'); }
+  if ($('btn-scan-zoom')) { $('btn-scan-zoom').classList.add('hidden'); $('btn-scan-zoom').textContent = '1×'; }
 }
 
 /* v97 (lỗi Minh báo 16/11): chụp ảnh đọc mã xong, quay lại quét tiếp thì camera
@@ -3632,7 +4237,7 @@ function stopScanCamera() {
    (vd "Đã nhận mẫu...") để KTV không mất ngữ cảnh. */
 let scanRestarting = false;
 async function restartScanCamera() {
-  if (!scannerState || scanRestarting) return;
+  if (!scannerState || scanRestarting || nativeScanActive) return;
   if (!('BarcodeDetector' in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
   scanRestarting = true;
   const msgEl = $('scanner-msg');
@@ -3662,6 +4267,7 @@ async function openScanStream() {
 }
 
 async function startCamera() {
+  if (nativeScanActive) return;
   if (!('BarcodeDetector' in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     $('scan-frame').classList.add('hidden');
     if (scannerState && scannerState.find) {
@@ -3681,30 +4287,43 @@ async function startCamera() {
     video.srcObject = scanStream;
     await video.play();
     if (!scannerState) return;
+    const initTrack = scanStream.getVideoTracks ? scanStream.getVideoTracks()[0] : null;
+    setupScanCameraControls(initTrack);
     $('scan-frame').classList.remove('hidden');
     setScanMsg(scannerState.single ? 'Đưa mã vào khung hình...' : 'Đang quét liên tục — đưa từng mã vào khung hình, bấm "Dừng quét" khi xong...');
-    const detector = new BarcodeDetector({ formats: ['qr_code', 'code_128', 'code_39', 'ean_13', 'ean_8'] });
+    let detector;
+    try { detector = new BarcodeDetector({ formats: activeBarcodeFormats() }); }
+    catch (e) { detector = new BarcodeDetector(); }
+    const consensus = createScanConsensus();
+    let detectBusy = false;
     scanTimer = setInterval(async () => {
+      if (detectBusy) return;
+      detectBusy = true;
       try {
-        if (!scannerState || scanCaptureBusy || pendingOcrConfirm || scanRestarting) return;
+        if (!scannerState || scanCaptureBusy || pendingOcrConfirm || scanRestarting || nativeScanActive) return;
         /* v97: luồng bị hệ điều hành cắt (mở app camera chụp ảnh, cuộc gọi đến...)
            thì track về 'ended' và hình đứng yên ở khung cuối — tự mở lại camera,
            không đọc mã trên khung hình chết (tránh nhận trùng mã cũ) */
         const vt = scanStream && scanStream.getVideoTracks ? scanStream.getVideoTracks()[0] : null;
         if (scanStream && (!vt || vt.readyState === 'ended')) { restartScanCamera(); return; }
         const codes = await detector.detect(video);
-        if (!scannerState || scanCaptureBusy || pendingOcrConfirm || scanRestarting) return;
-        if (codes && codes.length && codes[0].rawValue) {
-          const code = String(codes[0].rawValue);
-          const now = Date.now();
-          /* Chống nhận lặp cùng 1 mã đang đứng trước camera: bỏ qua nếu trùng mã trước trong 3 giây */
-          if (code === scannerState.lastCode && now - scannerState.lastAt < 3000) return;
-          scannerState.lastCode = code;
-          scannerState.lastAt = now;
-          acceptScanCode(code, { recognized: true });
-        }
+        if (!scannerState || scanCaptureBusy || pendingOcrConfirm || scanRestarting || nativeScanActive) return;
+        const vidW = video.videoWidth || 0;
+        const vidH = video.videoHeight || 0;
+        const picked = (codes || []).find((c) => c && c.rawValue && isBarcodeInScanRoi(c.boundingBox, vidW, vidH, c.format));
+        if (!picked) { consensus.reset(); return; }
+        const code = String(picked.rawValue);
+        const fmt = picked.format ? String(picked.format) : '';
+        if (!consensus.push(code, fmt, Date.now())) return;
+        const now = Date.now();
+        /* Chống nhận lặp cùng 1 mã đang đứng trước camera: bỏ qua nếu trùng mã trước trong 3 giây */
+        if (code === scannerState.lastCode && now - scannerState.lastAt < 3000) return;
+        scannerState.lastCode = code;
+        scannerState.lastAt = now;
+        acceptScanCode(code, { recognized: true, fromCamera: true, format: fmt });
       } catch (e) { /* bỏ qua khung hình lỗi */ }
-    }, 400);
+      finally { detectBusy = false; }
+    }, 140);
   } catch (e) {
     $('scan-frame').classList.add('hidden');
     if (scannerState && scannerState.single) {
@@ -3753,6 +4372,11 @@ function initWedgeListener() {
 function closeScanner() {
   const added = scannerState ? scannerState.count : 0;
   const wasTray = !!(scannerState && scannerState.tray);
+  if (nativeScanActive) {
+    nativeScanActive = false;
+    try { if (window.LabScannerNative && typeof window.LabScannerNative.close === 'function') window.LabScannerNative.close(); }
+    catch (e) { /* bỏ qua */ }
+  }
   clearOcrConfirm();
   closeSessionList();
   hideScanFreeze();
@@ -4629,7 +5253,7 @@ let printSettings = null;
  *    chưa có thì mở form nhập); không thấy thì báo ngay tại màn hình quét.
  * (Mục 2 trong danh sách đề xuất ban đầu — hoãn báo động — Minh không chọn.) */
 const META_KEY = 'labentry.meta.v1';
-let appMeta = { lastBackupAt: null, autoLockMin: 10, speakDue: false, speakOverdue: false, trayAppend: false, backupNagUntil: '', deferDay: '', lastActAt: 0 };
+let appMeta = { lastBackupAt: null, autoLockMin: 10, speakDue: false, speakOverdue: false, trayAppend: false, backupNagUntil: '', deferDay: '', lastActAt: 0, scanDateCheckDays: 7, scanAllowCode39: true };
 
 function loadMeta() {
   try {
@@ -4640,6 +5264,8 @@ function loadMeta() {
       appMeta.speakDue = m.speakDue === true;
       appMeta.speakOverdue = m.speakOverdue === true;
       appMeta.trayAppend = m.trayAppend === true;
+      if ([0, 3, 7, 14, 30].indexOf(m.scanDateCheckDays) >= 0) appMeta.scanDateCheckDays = m.scanDateCheckDays;
+      if (typeof m.scanAllowCode39 === 'boolean') appMeta.scanAllowCode39 = m.scanAllowCode39;
       if (typeof m.backupNagUntil === 'string') appMeta.backupNagUntil = m.backupNagUntil;
       if (typeof m.deferDay === 'string') appMeta.deferDay = m.deferDay; /* F37: ngày linh vật đã báo cáo mẫu hẹn lại */
       if (typeof m.lastActAt === 'number' && m.lastActAt > 0) appMeta.lastActAt = m.lastActAt; /* v82: mốc thao tác thật gần nhất (cho tự khóa qua lần mở app) */
@@ -4741,29 +5367,182 @@ function formatTestIdForSpeech(id) {
   return String(id || '').trim().replace(/\d{4,}/g, (m) => m.split('').join(' '));
 }
 
-function speakText(text) {
-  if (!text) return false;
+function formatTypeNameForSpeech(name) {
+  return String(name || '').trim()
+    .replace(/\bKSK\b/gi, 'khám sức khỏe')
+    .replace(/\bSH\s*-\s*MD\b/gi, 'sinh hóa miễn dịch')
+    .replace(/\bCTM\b/gi, 'công thức máu')
+    .replace(/\bDNT\b/gi, 'dịch não tủy')
+    .replace(/\bNT\b/gi, 'nước tiểu')
+    .replace(/\bSP\b/gi, 'S P');
+}
+
+function buildTestIdSpeechSegments(id) {
+  const raw = String(id || '').trim();
+  const m10 = /^(\d{6})-?(\d{4})$/.exec(raw);
+  if (m10) {
+    return [
+      { text: m10[1].split('').join(' '), pauseMs: 260, rate: 0.85 },
+      { text: m10[2].split('').join(' '), pauseMs: 0, rate: 0.85 },
+    ];
+  }
+  const mDoc = /^([A-Za-z])(\d{2})-(\d{3})(\d{4})$/.exec(raw);
+  if (mDoc) {
+    return [
+      { text: mDoc[1].toUpperCase() + ' ' + mDoc[2].split('').join(' '), pauseMs: 240, rate: 0.85 },
+      { text: mDoc[3].split('').join(' '), pauseMs: 180, rate: 0.85 },
+      { text: mDoc[4].split('').join(' '), pauseMs: 0, rate: 0.85 },
+    ];
+  }
+  return [{ text: formatTestIdForSpeech(raw), pauseMs: 0, rate: 0.85 }];
+}
+
+function buildDueSpeechSegments(toSpeak, isRepeat) {
+  if (!toSpeak || !toSpeak.length) return [];
+  if (!currentOperator) {
+    return [{ text: (isRepeat ? 'Nhắc lại: có ' : 'Có ') + toSpeak.length + ' mẫu tới giờ nhập kết quả.', pauseMs: 0, rate: 0.94 }];
+  }
+  const segs = [];
+  if (toSpeak.length === 1) {
+    const r = toSpeak[0];
+    const type = getTestType(r.typeId);
+    const tName = type ? formatTypeNameForSpeech(type.name) : '';
+    const idSegs = buildTestIdSpeechSegments(r.testId);
+    const prefix = isRepeat ? 'Nhắc lại. Mẫu ' : 'Mẫu ';
+    idSegs.forEach((s, idx) => {
+      segs.push({ text: (idx === 0 ? prefix : '') + s.text, pauseMs: idx === idSegs.length - 1 ? 520 : s.pauseMs, rate: s.rate });
+    });
+    if (tName) segs.push({ text: 'Loại xét nghiệm: ' + tName + '.', pauseMs: 380, rate: 0.94 });
+    segs.push({ text: isRepeat ? 'Đã quá giờ nhập kết quả.' : 'Tới giờ nhập kết quả.', pauseMs: 0, rate: 0.94 });
+    return segs;
+  }
+  segs.push({ text: (isRepeat ? 'Nhắc lại: có ' : 'Có ') + toSpeak.length + ' mẫu tới giờ nhập kết quả.', pauseMs: 450, rate: 0.94 });
+  const limit = Math.min(3, toSpeak.length);
+  for (let i = 0; i < limit; i++) {
+    const r = toSpeak[i];
+    const type = getTestType(r.typeId);
+    const tName = type ? formatTypeNameForSpeech(type.name) : '';
+    const idSegs = buildTestIdSpeechSegments(r.testId);
+    const hasMore = (i + 1 < limit) || toSpeak.length > 3;
+    idSegs.forEach((s, idx) => {
+      const isLastId = idx === idSegs.length - 1;
+      segs.push({
+        text: (idx === 0 ? ('Mẫu thứ ' + (i + 1) + ', ') : '') + s.text,
+        pauseMs: isLastId ? (tName ? 480 : (hasMore ? 620 : 0)) : s.pauseMs,
+        rate: s.rate,
+      });
+    });
+    if (tName) segs.push({ text: 'Loại xét nghiệm: ' + tName + '.', pauseMs: hasMore ? 620 : 0, rate: 0.94 });
+  }
+  if (toSpeak.length > 3) segs.push({ text: 'Và ' + (toSpeak.length - 3) + ' mẫu nữa.', pauseMs: 0, rate: 0.94 });
+  return segs;
+}
+
+function buildOverdueSpeechSegments(ov) {
+  if (!ov || !ov.length) return [];
+  const overMin = LAB_CONFIG.overdueMinutes || 60;
+  if (!currentOperator) {
+    return [{ text: 'Có ' + ov.length + ' mẫu chờ quá hạn chưa xong.', pauseMs: 0, rate: 0.94 }];
+  }
+  const segs = [];
+  if (ov.length === 1) {
+    const r = ov[0];
+    const type = getTestType(r.typeId);
+    const tName = type ? formatTypeNameForSpeech(type.name) : '';
+    const idSegs = buildTestIdSpeechSegments(r.testId);
+    idSegs.forEach((s, idx) => {
+      segs.push({ text: (idx === 0 ? 'Mẫu ' : '') + s.text, pauseMs: idx === idSegs.length - 1 ? 520 : s.pauseMs, rate: s.rate });
+    });
+    if (tName) segs.push({ text: 'Loại xét nghiệm: ' + tName + '.', pauseMs: 380, rate: 0.94 });
+    segs.push({ text: 'Đã chờ quá ' + overMin + ' phút.', pauseMs: 0, rate: 0.94 });
+    return segs;
+  }
+  segs.push({ text: 'Có ' + ov.length + ' mẫu quá hạn chờ xử lý.', pauseMs: 450, rate: 0.94 });
+  const limit = Math.min(3, ov.length);
+  for (let i = 0; i < limit; i++) {
+    const r = ov[i];
+    const type = getTestType(r.typeId);
+    const tName = type ? formatTypeNameForSpeech(type.name) : '';
+    const idSegs = buildTestIdSpeechSegments(r.testId);
+    const hasMore = (i + 1 < limit) || ov.length > 3;
+    idSegs.forEach((s, idx) => {
+      const isLastId = idx === idSegs.length - 1;
+      segs.push({
+        text: (idx === 0 ? ('Mẫu thứ ' + (i + 1) + ', ') : '') + s.text,
+        pauseMs: isLastId ? (tName ? 480 : (hasMore ? 620 : 0)) : s.pauseMs,
+        rate: s.rate,
+      });
+    });
+    if (tName) segs.push({ text: 'Loại xét nghiệm: ' + tName + '.', pauseMs: hasMore ? 620 : 0, rate: 0.94 });
+  }
+  if (ov.length > 3) segs.push({ text: 'Và ' + (ov.length - 3) + ' mẫu nữa.', pauseMs: 0, rate: 0.94 });
+  return segs;
+}
+
+let speakQueueTimer = null;
+let speakQueueGen = 0;
+let activeSpeechUtterance = null;
+
+function speakSegments(segments) {
+  const list = Array.isArray(segments)
+    ? segments.map((s) => ({
+      text: String(s && s.text || '').trim(),
+      pauseMs: Number(s && s.pauseMs) || 0,
+      rate: Number(s && s.rate) || 0.92,
+    })).filter((s) => s.text)
+    : [];
+  if (!list.length) return false;
+  if (speakQueueTimer) { clearTimeout(speakQueueTimer); speakQueueTimer = null; }
+  speakQueueGen += 1;
+  const gen = speakQueueGen;
+  activeSpeechUtterance = null;
   try {
-    if (window.LabTtsNative && typeof window.LabTtsNative.speak === 'function') {
-      if (window.LabTtsNative.speak(text) === 'OK') return true;
+    if (window.LabTtsNative) {
+      if (typeof window.LabTtsNative.speakSegments === 'function') {
+        if (window.LabTtsNative.speakSegments(JSON.stringify(list)) === 'OK') return true;
+      }
+      if (typeof window.LabTtsNative.speak === 'function') {
+        const joined = list.map((s) => s.text).join('. ');
+        if (window.LabTtsNative.speak(joined) === 'OK') return true;
+      }
     }
   } catch (e) { /* rơi xuống Web Speech API */ }
   try {
     if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance !== 'function') return false;
     window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'vi-VN';
-    u.rate = 0.95;
-    if (typeof window.speechSynthesis.getVoices === 'function') {
-      const voices = window.speechSynthesis.getVoices() || [];
-      const vi = voices.find((v) => v && v.lang && /^vi/i.test(v.lang));
+    const voices = typeof window.speechSynthesis.getVoices === 'function' ? (window.speechSynthesis.getVoices() || []) : [];
+    const vi = voices.find((v) => v && v.lang && /^vi/i.test(v.lang));
+    const playIdx = (idx) => {
+      if (gen !== speakQueueGen || idx >= list.length) { activeSpeechUtterance = null; return; }
+      const seg = list[idx];
+      const u = new SpeechSynthesisUtterance(seg.text);
+      u.lang = 'vi-VN';
+      u.rate = seg.rate;
       if (vi) u.voice = vi;
-    }
-    window.speechSynthesis.speak(u);
+      activeSpeechUtterance = u;
+      let done = false;
+      const advance = () => {
+        if (done || gen !== speakQueueGen) return;
+        done = true;
+        if (idx + 1 >= list.length) { activeSpeechUtterance = null; return; }
+        const delay = Math.max(0, seg.pauseMs || 0);
+        if (delay > 0) speakQueueTimer = setTimeout(() => { speakQueueTimer = null; playIdx(idx + 1); }, delay);
+        else playIdx(idx + 1);
+      };
+      u.onend = advance;
+      u.onerror = advance;
+      window.speechSynthesis.speak(u);
+    };
+    playIdx(0);
     return true;
   } catch (e) {
     return false;
   }
+}
+
+function speakText(text) {
+  if (!text) return false;
+  return speakSegments([{ text: String(text), pauseMs: 0, rate: 0.94 }]);
 }
 
 function speakDue(recs, nowMs) {
@@ -4780,22 +5559,7 @@ function speakDue(recs, nowMs) {
     if (!toSpeak.length) return;
     const isRepeat = toSpeak.every((r) => spokenDueAt.has(r.uid + '|' + r.timerEndsAt));
     toSpeak.forEach((r) => spokenDueAt.set(r.uid + '|' + r.timerEndsAt, now));
-    let text = '';
-    if (!currentOperator) {
-      text = (isRepeat ? 'Nhắc lại: có ' : 'Có ') + toSpeak.length + ' mẫu tới giờ nhập kết quả';
-    } else if (toSpeak.length === 1) {
-      const r = toSpeak[0];
-      const type = getTestType(r.typeId);
-      const tName = type ? type.name : '';
-      text = (isRepeat ? 'Nhắc lại: mẫu ' : 'Mẫu ') + formatTestIdForSpeech(r.testId) +
-        (tName ? ', ' + tName : '') +
-        (isRepeat ? ' đã quá giờ nhập kết quả' : ' tới giờ nhập kết quả');
-    } else {
-      const ids = toSpeak.slice(0, 3).map((r) => formatTestIdForSpeech(r.testId)).join(', ');
-      text = (isRepeat ? 'Nhắc lại: có ' : 'Có ') + toSpeak.length + ' mẫu tới giờ nhập kết quả: ' + ids +
-        (toSpeak.length > 3 ? ' và ' + (toSpeak.length - 3) + ' mẫu nữa' : '');
-    }
-    speakText(text);
+    speakSegments(buildDueSpeechSegments(toSpeak, isRepeat));
   } catch (e) { /* thiết bị không đọc được: bỏ qua */ }
 }
 
@@ -4819,20 +5583,17 @@ function checkSpeakOverdue(nowMs, alreadySpoke) {
   if (!hasNew && (now - lastOverdueSpokenAt < SPEAK_OVERDUE_REPEAT_MS)) return;
   ov.forEach((r) => spokenOverdueUids.add(r.uid));
   lastOverdueSpokenAt = now;
-  let text = '';
-  if (!currentOperator) {
-    text = 'Có ' + ov.length + ' mẫu chờ quá hạn chưa xong';
-  } else if (ov.length === 1) {
-    text = 'Mẫu ' + formatTestIdForSpeech(ov[0].testId) + ' đã chờ quá ' + (LAB_CONFIG.overdueMinutes || 60) + ' phút';
-  } else {
-    const ids = ov.slice(0, 3).map((r) => formatTestIdForSpeech(r.testId)).join(', ');
-    text = 'Có ' + ov.length + ' mẫu quá hạn chờ xử lý: ' + ids + (ov.length > 3 ? ' và ' + (ov.length - 3) + ' mẫu nữa' : '');
-  }
-  speakText(text);
+  speakSegments(buildOverdueSpeechSegments(ov));
 }
 
 function testSpeakVoice() {
-  const ok = speakText('LabEntry kiểm tra giọng đọc tiếng Việt. Mẫu 2 6 1 1 2 6 4 7 3 4 tới giờ nhập kết quả.');
+  const ok = speakSegments([
+    { text: 'LabEntry kiểm tra giọng đọc tiếng Việt.', pauseMs: 380, rate: 0.94 },
+    { text: 'Mẫu 2 6 1 1 2 6', pauseMs: 260, rate: 0.85 },
+    { text: '4 7 3 4', pauseMs: 520, rate: 0.85 },
+    { text: 'Loại xét nghiệm: Máu ẩn.', pauseMs: 380, rate: 0.94 },
+    { text: 'Tới giờ nhập kết quả.', pauseMs: 0, rate: 0.94 },
+  ]);
   if (!ok) toast('Thiết bị hoặc trình duyệt này chưa hỗ trợ đọc thành tiếng');
   else toast('Đang phát giọng đọc thử');
 }
@@ -7194,7 +7955,7 @@ function trayPlace(code, opts) {
   if (!currentOperator) return { status: 'no-operator' };
   const id = LabTrayCore.normalizeId(code);
   if (!id) return { status: 'empty' };
-  if (o.ocr && !o.ocrConfirmed && !LabTrayCore.findSample(trays, id)) {
+  if ((o.ocr || o.fromCamera) && !o.ocrConfirmed && !LabTrayCore.findSample(trays, id)) {
     const nearPlaced = LabTrayCore.findNearPlaced(trays, id);
     if (nearPlaced) return { status: 'near', nearId: nearPlaced };
     if (!store.getAll().some((r) => LabTrayCore.sameId(r.testId, id))) {
@@ -7231,8 +7992,17 @@ function acceptTrayScan(code, opts) {
     beepErr();
     return false;
   }
-  const r = trayPlace(code, { ocr: !!(opts && opts.ocr), ocrConfirmed: !!(opts && opts.ocrConfirmed) });
-  if (r.status === 'near') { showOcrConfirm(code, 'near', r.nearId); return 'confirm'; }
+  const o = opts || {};
+  if ((o.fromCamera || o.ocr) && !o.confirmed) {
+    const dc = analyzeScanCodeDate(code);
+    if (!dc.ok) {
+      beepWarn();
+      showOcrConfirm(code, 'date-warn', dc.msg, { cropDataUrl: o.cropDataUrl || '', highlightPrefix: 6 });
+      return 'confirm';
+    }
+  }
+  const r = trayPlace(code, { ocr: !!o.ocr, fromCamera: !!o.fromCamera, ocrConfirmed: !!(o.ocrConfirmed || o.confirmed) });
+  if (r.status === 'near') { showOcrConfirm(code, 'near', r.nearId, { cropDataUrl: o.cropDataUrl || '' }); return 'confirm'; }
   if (r.status === 'no-operator') {
     setScanMsg('Chưa chọn KTV trực — hãy chọn người trực trước khi cắm mẫu', 'err');
     beepErr();
@@ -8047,6 +8817,22 @@ function init() {
     });
   }
   if ($('btn-speak-test')) $('btn-speak-test').addEventListener('click', testSpeakVoice);
+  if ($('scan-date-check')) {
+    $('scan-date-check').value = String(appMeta.scanDateCheckDays);
+    $('scan-date-check').addEventListener('change', () => {
+      appMeta.scanDateCheckDays = Number($('scan-date-check').value) || 0;
+      saveMeta();
+      toast(appMeta.scanDateCheckDays ? 'Cảnh báo mã lệch quá ' + appMeta.scanDateCheckDays + ' ngày' : 'Đã tắt kiểm tra ngày trên mã quét');
+    });
+  }
+  if ($('chk-scan-code39')) {
+    $('chk-scan-code39').checked = appMeta.scanAllowCode39 !== false;
+    $('chk-scan-code39').addEventListener('change', () => {
+      appMeta.scanAllowCode39 = $('chk-scan-code39').checked;
+      saveMeta();
+      toast(appMeta.scanAllowCode39 ? 'Đã bật quét mã Code 39 khi tiếp nhận' : 'Đã tắt Code 39 khi tiếp nhận (giảm đọc nhầm)');
+    });
+  }
   ['pointerdown', 'keydown', 'touchstart'].forEach((ev) =>
     document.addEventListener(ev, noteActivity, { passive: true }));
   renderBackupNag();
@@ -8240,6 +9026,22 @@ function init() {
   /* v105/v106: chụp trong app đọc mã (nút chụp kiểu cũ mở camera máy đã bỏ
      hẳn ở v106 theo yêu cầu của Minh — chỉ còn đường chụp trong app) */
   $('btn-scan-capture').addEventListener('click', () => { captureScanFrame(); });
+  if ($('btn-scan-native')) $('btn-scan-native').addEventListener('click', () => { openNativeScanner(); });
+  if ($('btn-scan-torch')) $('btn-scan-torch').addEventListener('click', (e) => { e.stopPropagation(); toggleScanTorch(); });
+  if ($('btn-scan-zoom')) $('btn-scan-zoom').addEventListener('click', (e) => { e.stopPropagation(); cycleScanZoom(); });
+  if ($('scan-frame')) {
+    $('scan-frame').addEventListener('click', () => {
+      const vt = scanStream && scanStream.getVideoTracks ? scanStream.getVideoTracks()[0] : null;
+      if (vt && typeof vt.applyConstraints === 'function') {
+        vt.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+      }
+    });
+  }
+  if ($('scan-confirm-input')) {
+    $('scan-confirm-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); confirmOcrCode(true); }
+    });
+  }
   $('btn-scan-confirm-yes').addEventListener('click', () => { confirmOcrCode(true); });
   $('btn-scan-confirm-no').addEventListener('click', () => { confirmOcrCode(false); });
 

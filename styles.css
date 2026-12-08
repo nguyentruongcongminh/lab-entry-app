@@ -266,8 +266,17 @@ svg { width: 24px; height: 24px; display: block; }
 .scanner-type-row select:disabled { background: #eceff1; color: var(--muted); }
 .scanner-manual { display: flex; gap: 8px; margin-top: 4px; }
 .scanner-photo-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
-.scan-confirm-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
-.scan-confirm-row strong { font-size: 20px; letter-spacing: 1px; }
+.scan-confirm-row { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin-top: 10px; background: #162235; border: 1px solid #334155; border-radius: 12px; padding: 10px; }
+.scan-confirm-crop { width: 100%; max-height: 92px; object-fit: contain; border-radius: 8px; border: 1px solid #38bdf8; background: #000; }
+.scan-confirm-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; color: #cbd5e1; }
+.scan-confirm-row strong { font-size: 20px; letter-spacing: 1px; color: #f8fafc; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.scan-warn-part { color: #f87171; text-decoration: underline wavy #ef4444; }
+.scan-confirm-input { width: 100%; background: #0f172a; color: #f8fafc; border: 1px solid #475569; border-radius: 8px; padding: 8px 10px; font-size: 18px; font-weight: 700; letter-spacing: 1.2px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.scan-confirm-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.scan-confirm-actions button { flex: 1 1 auto; }
+.scan-cam-tools { position: absolute; right: 10px; bottom: 10px; z-index: 3; display: flex; gap: 6px; }
+.scan-tool-btn { background: rgba(15, 23, 42, .78); color: #f1f5f9; border: 1px solid rgba(148, 163, 184, .45); border-radius: 999px; padding: 5px 10px; font-size: 12.5px; font-weight: 600; backdrop-filter: blur(4px); }
+.scan-tool-btn.on { background: #eab308; color: #0f172a; border-color: #fde047; }
 /* v116: đang chờ xác nhận mã (4 số hoặc mã lạ) thì ẩn hộp thông báo,
    hàng nút Chụp và nút Dừng quét — panel chỉ còn nhãn ngắn + mã + hai
    nút Đúng/Bỏ qua, không ghi chú giải thích, không chồng nút */

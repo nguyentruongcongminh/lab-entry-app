@@ -19,3 +19,16 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+-keepclassmembers class vn.labentry.app.LabAlarmBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepclassmembers class vn.labentry.app.LabFileBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepclassmembers class vn.labentry.app.LabTtsBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepclassmembers class vn.labentry.app.LabScannerBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
