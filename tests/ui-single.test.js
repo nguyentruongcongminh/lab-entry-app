@@ -660,7 +660,7 @@ const todayCode = (tail, hyphen) => {
     assert.ok($('group-pending').classList.contains('hidden'));
   });
 
-  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v126 và precache đúng URL ?v=126 (v24)', () => {
+  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v127 và precache đúng URL ?v=127 (v24)', () => {
     const link = document.querySelector('link[rel="manifest"]');
     assert.ok(link, 'phải có thẻ link manifest');
     assert.strictEqual(link.getAttribute('href'), 'manifest.webmanifest');
@@ -680,8 +680,8 @@ const todayCode = (tail, hyphen) => {
     for (const ic of man.icons) assert.ok(fs.existsSync(path.join(root, ic.src)), 'thiếu file icon ' + ic.src);
     assert.ok(fs.existsSync(path.join(root, 'apple-touch-icon.png')), 'thiếu apple-touch-icon.png');
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-    assert.ok(sw.includes("const VERSION = 'v126'"), 'sw.js phải gắn VERSION v126');
-    for (const a of ['styles.css?v=126', 'print.css?v=126', 'config.js?v=126', 'store.js?v=126', 'sync-core.js?v=126', 'tray-core.js?v=126', 'sync.js?v=126', 'mascot.js?v=126', 'app.js?v=126', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
+    assert.ok(sw.includes("const VERSION = 'v127'"), 'sw.js phải gắn VERSION v127');
+    for (const a of ['styles.css?v=127', 'print.css?v=127', 'config.js?v=127', 'store.js?v=127', 'sync-core.js?v=127', 'tray-core.js?v=127', 'sync.js?v=127', 'mascot.js?v=127', 'app.js?v=127', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
       assert.ok(sw.includes(a), 'sw.js phải precache ' + a);
     }
     assert.ok(sw.includes('skipWaiting') && sw.includes('clients.claim'), 'sw.js phải kích hoạt bản mới ngay');
@@ -2217,7 +2217,7 @@ const todayCode = (tail, hyphen) => {
 
     /* Thanh ứng dụng: logo + tên bản; hai trang con bỏ tiêu đề h2 cũ */
     assert.ok($96('app-bar'), 'có thanh ứng dụng ở đầu app');
-    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v126', 'thanh ứng dụng mang tên bản');
+    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v127', 'thanh ứng dụng mang tên bản');
     assert.ok(!d96.querySelector('#view-display .page-title') && !d96.querySelector('#view-export .page-title'), 'bỏ h2 tiêu đề trang ở Giao diện + Lọc');
 
     /* Avatar KTV trực: chữ cái đầu của tên riêng + màu nền theo tên */
@@ -3570,16 +3570,20 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     assert.ok($('tray-count').textContent.includes('2/40'), 'lưới cập nhật sau phiên quét');
   });
 
-  test('F33: in tem khay dựng tem + barcode vào #print-area', () => {
+  test('F33: in tem khay mở hộp thoại xem trước + dựng barcode SVG sắc nét vào #print-area', () => {
     window.print = () => {};
     $('btn-tray-print').click();
+    assert.ok(!$('tray-print-modal').classList.contains('hidden'), 'bấm nút in mở hộp thoại xem trước tem khay');
+    assert.ok($('tray-label-preview-svg') && $('tray-label-preview-svg').querySelectorAll('rect').length > 10, 'xem trước tem khay có barcode SVG');
+    $('btn-tray-print-go').click();
+    assert.ok($('tray-print-modal').classList.contains('hidden'), 'bấm In tem xong đóng hộp thoại');
     const area = $('print-area');
     assert.ok(area.innerHTML.includes('tray-label-sheet'), 'có tờ tem khay');
     assert.ok(area.innerHTML.includes(f32Code), 'tem in mã khay');
     assert.ok(area.innerHTML.includes('NT'), 'tem in nhãn khay');
-    const canvas = $('tray-label-canvas');
-    assert.ok(canvas && canvas.width > 500, 'barcode Code39 đã vẽ (canvas rộng ' + (canvas && canvas.width) + 'px)');
-    assert.ok(($('tray-page-style') || {}).textContent.includes('50mm 30mm'), '@page theo khổ tem 50x30');
+    const svg = $('tray-label-svg');
+    assert.ok(svg && svg.querySelectorAll('rect').length > 10, 'barcode vector SVG đã vẽ');
+    assert.ok(($('tray-page-style') || {}).textContent.includes('A4 portrait'), '@page mặc định A4 tem lớn cắt dán');
   });
 
   test('F33: sao lưu kèm khay; gộp file không nhân đôi khay, khay mới được thêm', () => {
@@ -3758,9 +3762,10 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     wF.LabFileNative = { saveFile() { return 'OK'; }, print() {} };
     ev("openTray('" + createdTrayCode + "')");
     ev("trayPlace('" + bc120 + "', {})");
+    ev("trayLabelSize = { mode: 'custom', w: 50, h: 30, fitPage: false }; saveTrayLabelSize();");
     ev('printTrayLabel()');
     assert.ok($f('tray-page-style').textContent.includes('50mm 30mm'));
-    assert.ok($f('print-area').innerHTML.includes('height:11mm') && $f('print-area').innerHTML.includes('font-size:15pt'), 'tem 30mm thu gọn tỷ lệ chống cắt mép');
+    assert.ok($f('print-area').innerHTML.includes('height:14mm') && $f('print-area').innerHTML.includes('font-size:12.6pt'), 'tem 30mm in đúng cỡ rõ nét với barcode SVG');
     wF.dispatchEvent(new wF.Event('afterprint'));
     assert.ok($f('tray-page-style').textContent.includes('50mm 30mm'), 'trong vỏ app không tự xóa giữ nguyên lúc PrintManager đang chạy');
     ev('printHandover()');
@@ -4405,6 +4410,184 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
 
     w.eval('closeScanner()');
     dom125.window.close();
+  });
+
+  test('v127: sửa tràn HUD quét Android/web, in tem khay SVG lớn, khay hiện trọn ID 10 số + phát hành nhanh KSK & kiểm tra toàn diện bản in', async () => {
+    const cssText = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
+    const printCssText = fs.readFileSync(path.join(__dirname, '..', 'print.css'), 'utf8');
+    const scannerJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'LabScannerBridge.java'), 'utf8');
+    const fileBridgeJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'LabFileBridge.java'), 'utf8');
+    const ttsBridgeJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'LabTtsBridge.java'), 'utf8');
+    const appJsText = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+
+    /* 1) HUD quét lần đầu & safe-area + tăng âm lượng TTS */
+    assert.ok(ttsBridgeJava.includes('USAGE_ALARM') && ttsBridgeJava.includes('STREAM_ALARM') && ttsBridgeJava.includes('KEY_PARAM_VOLUME') && ttsBridgeJava.includes('setStreamVolume') && ttsBridgeJava.includes('UtteranceProgressListener'),
+      'LabTtsBridge.java phải phát TTS qua kênh báo thức với âm lượng tối đa tạm thời và khôi phục sau khi đọc');
+    assert.ok(appJsText.includes('u.volume = 1.0'), 'app.js SpeechSynthesisUtterance phải đặt u.volume = 1.0');
+    assert.ok(scannerJava.includes('getRootWindowInsets') && scannerJava.includes('requestApplyInsets') && scannerJava.includes('displayCutout') && scannerJava.includes('applyCurrentOverlayInsets'),
+      'LabScannerBridge.java phải đọc root insets đồng bộ và yêu cầu requestApplyInsets ngay lần mở đầu');
+    assert.ok(cssText.includes('100dvh') && cssText.includes('safe-area-inset-top') && cssText.includes('safe-area-inset-bottom'),
+      'styles.css #scanner-modal/.scanner-box phải dùng 100dvh + safe-area-inset-top/bottom');
+    assert.ok(!/\.tray-cell\s+\.tc-id\s*\{[^}]*text-overflow:\s*ellipsis/.test(cssText),
+      '.tray-cell .tc-id không được cắt cụt ID bằng ellipsis');
+    assert.ok(printCssText.includes('print-color-adjust: exact') && printCssText.includes('body.dark'),
+      'print.css phải ép nền sáng khi body.dark và giữ exact print colors');
+    assert.ok(fileBridgeJava.includes('printWithOptions') && fileBridgeJava.includes('ISO_A5') && fileBridgeJava.includes('asLandscape'),
+      'LabFileBridge.java phải hỗ trợ khổ giấy/hướng in qua printWithOptions');
+
+    const dom127 = new JSDOM(htmlText, {
+      url: 'file://' + htmlPath,
+      runScripts: 'dangerously',
+      resources: 'usable',
+      pretendToBeVisual: true,
+      beforeParse(w) {
+        shimStorage(w, {
+          'labentry.staff.v1': JSON.stringify([{ name: 'KTV KSK 127', salt: 's127', pinHash: 'h127' }]),
+          'labentry.operator.v1': 'KTV KSK 127',
+        });
+      },
+    });
+    const w = dom127.window;
+    const d = w.document;
+    w.alert = () => {};
+    w.confirm = () => true;
+    w.scrollTo = () => {};
+    w.print = () => {};
+    w.HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+    w.HTMLMediaElement.prototype.pause = function () {};
+    for (let i = 0; i < 60 && !d.getElementById('select-type').options.length; i++) await sleep(50);
+
+    const $t = (id) => d.getElementById(id);
+    const ev = (expr) => w.eval(expr);
+    const nativeCalls = [];
+    w.LabFileNative = {
+      saveFile() { return 'OK'; },
+      print() { nativeCalls.push({ legacy: true }); },
+      printWithOptions(j) { nativeCalls.push(JSON.parse(j)); },
+    };
+
+    /* 2) Khay lưu mẫu: hiện trọn ID 10 ký tự + chuyển chế độ 1 dòng / 2 dòng + phát hành nhanh KSK */
+    ev(`(() => {
+      store.add({ testId: '2612130001', typeId: 'ksk-nuoc-tieu', results: {} });
+      store.add({ testId: '2612130002', typeId: 'ksk-nuoc-tieu', results: {} });
+      store.add({ testId: '2612130002', typeId: 'ksk-shmd', results: {} });
+      store.add({ testId: '2612130003', typeId: 'cao-tim-nam', results: {} });
+      const rRej = store.add({ testId: '2612130004', typeId: 'ksk-nuoc-tieu', results: {} }).record;
+      store.update(rRej.uid, { rejectReason: 'khong-du-mau', rejectAt: new Date().toISOString() });
+      const tr = LabTrayCore.createTray({ label: 'KSK NT', rows: 2, cols: 5, createdBy: 'KTV KSK 127' }, new Date(), []).tray;
+      trays.push(tr);
+      saveTrays();
+      openTray(tr.code);
+      trayPlace('2612130001', {});
+      trayPlace('2612130002', {});
+      trayPlace('2612130003', {});
+      trayPlace('2612130004', {});
+      renderTrayDetail();
+    })()`);
+
+    let cells = d.querySelectorAll('#tray-grid .tray-cell');
+    assert.ok($t('tray-grid').style.gridTemplateColumns.includes('96px'), 'mặc định 1 dòng rộng >=96px cho ID 10 ký tự');
+    assert.strictEqual(cells[0].querySelector('.tc-id').textContent, '2612130001', 'ô 0 hiện nguyên 10 ký tự ID');
+    assert.strictEqual(cells[1].querySelector('.tc-id').textContent, '2612130002', 'ô 1 hiện nguyên 10 ký tự ID');
+
+    $t('btn-tray-view-compact').click();
+    assert.ok($t('tray-grid').classList.contains('compact') && $t('tray-grid').style.gridTemplateColumns.includes('68px'), 'chế độ gọn 2 dòng dùng 68px và giữ đủ 10 ký tự');
+    assert.strictEqual(d.querySelectorAll('#tray-grid .tray-cell')[0].querySelector('.tc-id').textContent, '2612130001');
+    $t('btn-tray-view-wide').click();
+
+    /* Bật chế độ Phát hành nhanh KSK -> mặc định suy ra loại ksk-nuoc-tieu từ nhãn khay "KSK NT" */
+    assert.ok(!$t('tray-ksk-bar').classList.contains('hidden'), 'hiện thanh phát hành nhanh KSK');
+    assert.strictEqual($t('tray-ksk-type').value, 'ksk-nuoc-tieu', 'tự nhận loại KSK nước tiểu từ nhãn khay');
+    $t('btn-tray-ksk-mode').click();
+    assert.ok($t('btn-tray-ksk-mode').classList.contains('active'));
+
+    /* Chạm 1 lần vào ô 0 (2612130001) -> tự tick Đã có KQ và phát hành ngay */
+    d.querySelectorAll('#tray-grid .tray-cell')[0].click();
+    const rec1 = ev("store.getAll().find(r => r.testId === '2612130001')");
+    assert.ok(rec1 && rec1.releaseAt && rec1.results.nt === 'Đã có KQ', 'chạm 1 lần phát hành ngay mẫu KSK chưa có KQ');
+    assert.ok(d.querySelectorAll('#tray-grid .tray-cell')[0].classList.contains('st-cell-released'), 'ô đã phát hành đổi sang nền xanh');
+
+    /* Thử chạm ô 2 (mẫu thường Cạo tìm nấm) và ô 3 (mẫu KSK bị từ chối): KHÔNG được phát hành */
+    d.querySelectorAll('#tray-grid .tray-cell')[2].click();
+    d.querySelectorAll('#tray-grid .tray-cell')[3].click();
+    assert.strictEqual(ev("store.getAll().find(r => r.testId === '2612130003').releaseAt"), null, 'không phát hành nhầm mẫu không phải KSK');
+    assert.strictEqual(ev("store.getAll().find(r => r.testId === '2612130004').releaseAt"), null, 'không phát hành mẫu KSK đã từ chối');
+
+    /* Đổi filter sang tất cả KSK -> mẫu 2612130002 có 2 ống KSK -> chạm ô mở panel chọn từng ống */
+    setSelect($t('tray-ksk-type'), '');
+    d.querySelectorAll('#tray-grid .tray-cell')[1].click();
+    assert.ok(!$t('tray-cell-panel').classList.contains('hidden'), 'nhiều ống KSK cùng ID mở panel chi tiết để chọn đúng ống');
+    assert.strictEqual($t('tray-cell-panel').querySelectorAll('[data-tcp-ksk]').length, 2, 'panel có nút phát hành nhanh cho cả 2 ống KSK');
+
+    /* Đổi filter về ksk-shmd -> 1-tap trên ô 1 phát hành đúng ống SH-MD mà không đụng ống NT */
+    setSelect($t('tray-ksk-type'), 'ksk-shmd');
+    d.querySelectorAll('#tray-grid .tray-cell')[1].click();
+    assert.ok(ev("store.getAll().find(r => r.testId === '2612130002' && r.typeId === 'ksk-shmd').releaseAt"), 'chọn đúng ống SH-MD để phát hành nhanh 1 chạm');
+    assert.strictEqual(ev("store.getAll().find(r => r.testId === '2612130002' && r.typeId === 'ksk-nuoc-tieu').releaseAt"), null, 'ống NT cùng ID không bị phát hành nhầm');
+
+    /* Phát hành tất cả KSK còn lại trên khay */
+    setSelect($t('tray-ksk-type'), '');
+    $t('btn-tray-ksk-all').click();
+    assert.ok(ev("store.getAll().find(r => r.testId === '2612130002' && r.typeId === 'ksk-nuoc-tieu').releaseAt"), 'nút Phát hành tất cả KSK xử lý nốt ống NT còn lại');
+
+    /* 3) In tem khay: xem trước, chọn khổ A4 & 50x30, kiểm tra tham số LabFileNative.printWithOptions */
+    $t('btn-tray-print').click();
+    assert.ok(!$t('tray-print-modal').classList.contains('hidden'));
+    setSelect($t('tray-print-size'), 'a4');
+    $t('btn-tray-print-go').click();
+    assert.ok($t('tray-page-style').textContent.includes('A4 portrait'));
+    assert.ok($t('print-area').querySelector('.tray-label-sheet.tl-a4 #tray-label-svg rect'));
+    assert.strictEqual(nativeCalls[nativeCalls.length - 1].pageSize, 'A4');
+
+    $t('btn-tray-print').click();
+    setSelect($t('tray-print-size'), '50x30');
+    if (!$t('tray-print-fit').checked) $t('tray-print-fit').click();
+    $t('btn-tray-print-go').click();
+    assert.ok($t('tray-page-style').textContent.includes('50mm 30mm'));
+    assert.ok($t('print-area').querySelector('.tray-label-sheet.tl-fit'), 'bật Tự phóng lớn tạo class tl-fit để rõ trên A4 PDF');
+    const customPrintCall = nativeCalls[nativeCalls.length - 1];
+    assert.strictEqual(customPrintCall.pageSize, 'custom');
+    assert.strictEqual(customPrintCall.widthMm, 50);
+    assert.strictEqual(customPrintCall.heightMm, 30);
+
+    /* 4) Kiểm tra toàn diện in ấn: thứ tự cột Danh sách, grid3, Sổ tfoot/no-rowspan, chữ ký spread, preview giấy & ẩn mục Sổ */
+    ev("switchView('export')");
+    $t('btn-printcfg').click();
+    assert.ok($t('pcfg-ledger-opts').classList.contains('hidden'), 'kiểu Danh sách phải ẩn 4 tùy chọn riêng của Sổ');
+    assert.ok($t('pcfg-doc-barcode-size').disabled, 'chưa tick in mã vạch thì disable ô cỡ mã vạch');
+    assert.strictEqual(d.querySelector('#pcfg-columns .pc-width').getAttribute('step'), '0.5', 'ô độ rộng % hỗ trợ step 0.5');
+    assert.ok($t('pcfg-paper-badge').textContent.includes('A4 Dọc'), 'badge khổ giấy hiển thị đúng');
+
+    /* Đổi thứ tự cột Danh sách (đưa cột 2 lên vị trí 0) -> lưu, áp dụng lại, xuất/nhập file mẫu đều giữ nguyên thứ tự */
+    d.querySelectorAll('#pcfg-columns .pcfg-col')[1].querySelector('.pc-up').click();
+    const reorderedFirst = ev('printSettings.columns[0].id');
+    assert.strictEqual(reorderedFirst, 'testId', 'nút ↑ đổi được thứ tự cột Danh sách');
+    const normalizedKeepOrder = ev('normalizePrintSettings(JSON.parse(JSON.stringify(printSettings))).columns[0].id');
+    assert.strictEqual(normalizedKeepOrder, 'testId', 'normalizePrintSettings KHÔNG được reset thứ tự cột Danh sách');
+
+    /* Khổ A5 Ngang Lề hẹp cập nhật preview & printWithOptions */
+    setSelect($t('pcfg-pagesize'), 'A5');
+    setSelect($t('pcfg-orient'), 'landscape');
+    setSelect($t('pcfg-margin'), 'narrow');
+    assert.ok($t('pcfg-preview').classList.contains('pv-A5') && $t('pcfg-preview').classList.contains('pv-landscape') && $t('pcfg-preview').classList.contains('pv-m-narrow'));
+    assert.ok($t('pcfg-paper-badge').textContent.includes('A5 Ngang · Lề 10mm'));
+    $t('btn-pcfg-print').click();
+    const sheetPrintCall = nativeCalls[nativeCalls.length - 1];
+    assert.strictEqual(sheetPrintCall.pageSize, 'A5');
+    assert.strictEqual(sheetPrintCall.orient, 'landscape');
+    assert.strictEqual(sheetPrintCall.marginMm, 10);
+
+    /* Chữ ký 2 ô giữa tự dàn đều (.spread), grid3 logo phải, và Sổ ẩn cột giai đoạn bỏ rowspan=2 + có tfoot */
+    const sigHtml = ev("(function(){ const s = normalizePrintSettings(null); s.sigs[0].on=true; s.sigs[1].on=true; return sheetSigHtml(s); })()");
+    assert.ok(sigHtml.includes('sh-sig-group g-center spread'), 'nhiều ô chữ ký giữa phải dàn đều (.spread)');
+    const g3Html = ev("(function(){ const s = normalizePrintSettings(null); s.logo='data:image/png;base64,AA=='; s.headerLayout='grid3'; s.logoPos='right'; return renderSheet(s, sampleSheetRecords(), {}); })()");
+    assert.ok(g3Html.includes('sh-right"><img class="sh-logo'), 'grid3 logoPos=right đặt logo vào cột phải');
+    const lgNoStage = ev("(function(){ const s = normalizePrintSettings(null); s.style='ledger'; s.ledgerColumns = s.ledgerColumns.map(c => Object.assign({}, c, { visible: ['sid', 'type'].includes(c.id) })); return renderSheet(s, sampleSheetRecords(), {}); })()");
+    assert.ok(!lgNoStage.includes('rowspan="2"'), 'tờ Sổ khi tắt hết cột giai đoạn không gắn rowspan=2 dư thừa');
+    assert.ok(lgNoStage.includes('class="sh-close"'), 'tờ Sổ có tfoot đóng khung cuối bảng mỗi trang');
+    assert.ok(ev("sampleSheetRecords()[0].resultAt"), 'dữ liệu xem trước có resultAt');
+
+    dom127.window.close();
   });
 
   await chain;

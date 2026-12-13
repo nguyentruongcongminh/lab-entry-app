@@ -344,7 +344,12 @@ svg { width: 24px; height: 24px; display: block; }
   /* Trang Tùy chỉnh bản in: xem trước ở trên với bề rộng lớn (tờ A4 hiện đủ cột,
      dễ đọc), các hàng cài đặt bên dưới xếp 2 cột cho đỡ dài trang. */
   .pcfg-body { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; align-items: start; }
-  .pcfg-row-wide { grid-column: 1 / -1; }
+  .pcfg-row-wide,
+  #pcfg-doc-block,
+  #pcfg-logo2-block,
+  #pcfg-ledger-opts,
+  .pcfg-sig-block,
+  .pcfg-body > .pcfg-hint { grid-column: 1 / -1; }
 }
 
 /* ---------- Màn hình quét mã: giao diện chuyên dụng nền tối ---------- */
@@ -433,13 +438,17 @@ svg { width: 24px; height: 24px; display: block; }
   .scan-line, .live-dot, .scanner-box { animation: none; }
 }
 
-/* ---------- Sửa tràn khung màn hình quét (v8): cố định toàn màn hình,
-   chỉ danh sách mẫu cuộn ở giữa, nút Dừng quét luôn ghim ở đáy ---------- */
-#scanner-modal { padding: 0; align-items: stretch; justify-content: stretch; }
+/* ---------- Sửa tràn khung màn hình quét (v8 + v127 safe-area/dvh):
+   cố định toàn màn hình trên mobile, tôn trọng safe-area-inset trên/dưới
+   để thanh điều hướng/status bar không che nút, danh sách cuộn ở giữa ---------- */
+#scanner-modal {
+  padding: 0; align-items: stretch; justify-content: stretch;
+  height: 100%; height: 100dvh; max-height: 100dvh; overflow: hidden;
+}
 .scanner-box {
-  width: 100%; max-width: none; height: 100%; max-height: none;
+  margin: 0; width: 100%; max-width: none; height: 100%; max-height: 100dvh;
   border-radius: 0; overflow: hidden;
-  padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px));
   display: flex; flex-direction: column;
 }
 .scanner-box > * { flex: 0 0 auto; }
@@ -455,7 +464,7 @@ svg { width: 24px; height: 24px; display: block; }
    cuộn này — không còn phần tử nào chồng lên nhau ở bất kỳ trạng thái
    nào của panel. */
 #scanner-modal .scanner-mid {
-  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 8px;
   display: flex; flex-direction: column;
 }
 #scanner-modal .scanner-mid > * { flex: 0 0 auto; }
@@ -474,8 +483,8 @@ svg { width: 24px; height: 24px; display: block; }
   .scanner-head { margin-bottom: 10px; }
 }
 @media (min-width: 560px) {
-  #scanner-modal { padding: 24px; align-items: center; justify-content: center; }
-  .scanner-box { max-width: 460px; height: auto; max-height: 94vh; border-radius: 20px; }
+  #scanner-modal { padding: 24px; align-items: center; justify-content: center; height: auto; max-height: none; overflow-y: auto; }
+  .scanner-box { margin: auto; max-width: 460px; height: auto; max-height: 94vh; max-height: 94dvh; border-radius: 20px; padding: 20px; }
 }
 
 /* Hàng nút trong trang xem tóm tắt: Phát hành + Đóng.
@@ -727,7 +736,7 @@ svg { width: 24px; height: 24px; display: block; }
 .sheet.f-times { font-family: 'Times New Roman', Times, serif; }
 .sheet.f-arial { font-family: Arial, sans-serif; }
 .sheet table { width: 100%; border-collapse: collapse; }
-.sheet th, .sheet td { padding: 5px 6px; vertical-align: top; }
+.sheet th, .sheet td { padding: 5px 6px; vertical-align: top; overflow-wrap: break-word; }
 .sheet.d-compact th, .sheet.d-compact td { padding: 3px 4px; }
 .sheet.d-roomy th, .sheet.d-roomy td { padding: 8px 10px; }
 .sheet.b-full th, .sheet.b-full td { border: 1px solid #444; }
@@ -759,6 +768,7 @@ svg { width: 24px; height: 24px; display: block; }
 .sheet.ledger .lg-top.grid3 { display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; }
 .sheet.ledger .lg-top.grid3 .lg-mid { text-align: center; }
 .sheet.ledger .lg-top.grid3 .lg-right { justify-self: end; }
+.sheet.ledger .lg-left-wrap { display: flex; align-items: center; gap: 12px; }
 .sheet.ledger .lg-title { text-align: center; font-size: 1.32em; font-weight: 700; text-transform: uppercase; margin: 10px 0 2px; }
 .sheet.ledger .lg-meta { display: flex; justify-content: space-between; gap: 14px; margin: 2px 0 8px; font-size: 1.02em; }
 .sheet.ledger th { background: var(--sh-head, #fff); text-align: center; vertical-align: middle; }
@@ -772,9 +782,9 @@ svg { width: 24px; height: 24px; display: block; }
 .sheet .sh-header.grid3 .sh-mid { text-align: center; }
 .sheet .sh-header.grid3 .sh-right { justify-self: end; }
 .sheet .sh-header.center .sh-docbox { align-self: center; }
-.sheet .sh-docbox { border: 1px solid #000; padding: 5px 9px; font-size: 0.88em; line-height: 1.5; min-width: 180px; }
-.sheet .sh-docbox.plain { border: none; padding: 0; min-width: 0; }
-.sheet .sh-docbox .sh-doc-row { white-space: nowrap; }
+.sheet .sh-docbox { border: 1px solid #000; padding: 5px 9px; font-size: 0.88em; line-height: 1.5; min-width: 140px; max-width: 260px; }
+.sheet .sh-docbox.plain { border: none; padding: 0; min-width: 0; max-width: none; }
+.sheet .sh-docbox .sh-doc-row { overflow-wrap: anywhere; }
 .sheet .sh-docbox:not(.plain) .sh-doc-row + .sh-doc-row { border-top: 1px solid #888; }
 .sheet .sh-doc-label { font-weight: 700; }
 .sheet .sh-barcode { display: block; margin-top: 4px; max-width: 100%; }
@@ -794,6 +804,7 @@ svg { width: 24px; height: 24px; display: block; }
 .sheet .sh-sig { flex: 0 1 200px; }
 .sheet .sh-sig-group { display: flex; gap: 10px; }
 .sheet .sh-sig-group.g-center { margin-left: auto; margin-right: auto; }
+.sheet .sh-sig-group.g-center.spread { flex: 1 1 auto; justify-content: space-around; margin-left: 0; margin-right: 0; }
 .sheet .sh-sig-name { font-weight: 700; }
 .sheet .sh-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 0.9em; font-style: italic; }
 
@@ -821,12 +832,32 @@ svg { width: 24px; height: 24px; display: block; }
 .staff-note { font-size: 13px; color: var(--muted); line-height: 1.45; }
 .summary-actions .danger { color: var(--danger, #c62828); border-color: var(--danger, #c62828); }
 
-/* ---------- Trang tùy chỉnh bản in (v27) ---------- */
-.pcfg-preview-head { padding: 12px 16px 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+/* ---------- Trang tùy chỉnh bản in (v27 + v127) ---------- */
+.pcfg-preview-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 12px 16px 6px; font-size: 13px; color: var(--muted); font-weight: 600;
+}
+.pcfg-paper-badge {
+  display: inline-block; padding: 2px 9px; border-radius: 999px;
+  background: var(--card); border: 1px solid var(--line); color: var(--blue-dark);
+  font-size: 12px; font-weight: 700; white-space: nowrap;
+}
 .pcfg-preview-wrap {
   margin: 0 16px 14px; border: 1px solid var(--line); border-radius: 10px;
-  background: #fff; padding: 14px; overflow-x: auto;
+  background: #e5e9ef; padding: 14px; overflow-x: auto;
 }
+#pcfg-preview {
+  background: #fff; color: #000; margin: 0 auto;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, .14); border-radius: 4px;
+  width: 100%; box-sizing: border-box;
+}
+#pcfg-preview.pv-A4.pv-portrait { max-width: 740px; }
+#pcfg-preview.pv-A4.pv-landscape { max-width: 1020px; }
+#pcfg-preview.pv-A5.pv-portrait { max-width: 520px; }
+#pcfg-preview.pv-A5.pv-landscape { max-width: 740px; }
+#pcfg-preview.pv-m-narrow { padding: 10px; }
+#pcfg-preview.pv-m-normal { padding: 16px; }
+#pcfg-preview.pv-m-wide { padding: 24px; }
 .pcfg-group { margin: 0 16px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
 .pcfg-group summary { padding: 12px 14px; font-weight: 700; cursor: pointer; }
 .pcfg-body { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 10px; }
@@ -835,6 +866,17 @@ svg { width: 24px; height: 24px; display: block; }
 .pcfg-row input[type="text"] { flex: 1 1 180px; min-width: 0; }
 .pcfg-row select { flex: 1 1 0; min-width: 0; } /* v77: select có lựa chọn dài (Kiểu phiếu) không được đội bề rộng hàng lên quá khung — lỗi tràn màn hình điện thoại ở v76 */
 .pcfg-row.check { font-size: 14.5px; }
+#view-printcfg input[type="text"],
+#view-printcfg input[type="number"],
+#view-printcfg select {
+  border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px;
+  background: var(--bg); color: var(--text); min-height: 36px;
+}
+#view-printcfg select:disabled,
+#view-printcfg input:disabled { opacity: 0.5; cursor: not-allowed; }
+.pcfg-col-sum { font-size: 12.5px; color: var(--muted); margin: 4px 0 0; font-weight: 600; }
+.pcfg-col-sum.warn { color: var(--danger); }
+#pcfg-ledger-opts { display: flex; flex-direction: column; gap: 10px; }
 .pcfg-hint { font-size: 13px; color: var(--muted); line-height: 1.45; margin: 0; }
 .pcfg-logo-thumb { max-width: 110px; max-height: 48px; object-fit: contain; border: 1px solid var(--line); border-radius: 6px; }
 .pcfg-col { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
@@ -1352,20 +1394,77 @@ body.kb-open .batch-navbar { padding-top: 6px; padding-bottom: 8px; }
 }
 .tray-cell.target { border-style: solid; border-color: #2e7d32; background: rgba(46, 125, 50, .14); outline: 2.5px solid #2e7d32; outline-offset: -1px; }
 .tray-count { font-weight: 700; font-size: 15px; }
-.tray-grid { display: grid; gap: 6px; padding: 12px; overflow-x: auto; }
+.tray-ksk-bar {
+  margin: 8px 12px 0; padding: 10px 12px; border-radius: var(--radius);
+  background: #fff8e1; border: 1.5px solid #ffb74d;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.tray-ksk-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.tray-ksk-stats { font-size: 13.5px; font-weight: 700; color: #7c3a00; }
+.tray-ksk-top select {
+  padding: 5px 8px; border-radius: 6px; border: 1px solid #f59e0b;
+  background: var(--card); color: var(--text); font-size: 13px; max-width: 100%;
+}
+.tray-ksk-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tray-ksk-toggle {
+  flex: 1 1 auto; padding: 8px 12px; border-radius: 8px; border: 1.5px solid #ef6c00;
+  background: var(--card); color: #bf360c; font-size: 13.5px; font-weight: 700;
+  text-align: center; cursor: pointer;
+}
+.tray-ksk-toggle.active {
+  background: #ef6c00; color: #fff; border-color: #e65100;
+  box-shadow: 0 2px 8px rgba(239, 108, 0, .35);
+}
+.tray-ksk-hint { font-size: 12.5px; color: #8a4b00; font-weight: 600; line-height: 1.35; }
+.tray-view-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 8px 12px 0;
+}
+.tray-legend { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); }
+.tray-legend > span { display: inline-flex; align-items: center; gap: 4px; }
+.tl-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.tl-dot.st-released { background: #2e7d32; }
+.tl-dot.st-pending-release { background: #ef6c00; }
+.tl-dot.st-no-result { background: #7e57c2; }
+.tl-dot.st-rejected { background: #c62828; }
+.tray-view-toggle { display: flex; gap: 4px; }
+.tray-view-toggle .mini-btn.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+
+.tray-grid { display: grid; gap: 6px; padding: 10px 12px 12px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .tray-cell {
-  min-height: 46px; padding: 4px 3px; border-radius: var(--radius-s);
+  min-height: 62px; padding: 5px 5px 4px; border-radius: var(--radius-s);
   border: 1.5px dashed var(--line); background: var(--card);
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-  overflow: hidden;
+  display: flex; flex-direction: column; align-items: stretch; justify-content: space-between; gap: 2px;
+  text-align: center;
 }
-.tray-cell .tc-pos { font-size: 9px; color: var(--muted); line-height: 1; }
+.tray-cell .tc-pos { font-size: 9.5px; font-weight: 700; color: var(--muted); line-height: 1.1; text-align: left; padding-right: 10px; }
 .tray-cell .tc-id {
-  font-size: 10.5px; font-weight: 600; color: var(--muted); line-height: 1.15;
-  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px; font-weight: 700; color: var(--muted); line-height: 1.2;
+  white-space: normal; overflow-wrap: anywhere; word-break: break-all;
 }
-.tray-cell.filled { border-style: solid; border-color: var(--blue); background: rgba(30, 136, 229, .13); }
+.tray-cell .tc-id-head { font-weight: 500; opacity: 0.78; }
+.tray-cell .tc-id-tail { font-weight: 800; }
+.tray-grid.compact .tray-cell .tc-id {
+  display: flex; flex-direction: column; align-items: center; line-height: 1.08;
+}
+.tray-grid.compact .tray-cell .tc-id-head { font-size: 10px; }
+.tray-grid.compact .tray-cell .tc-id-tail { font-size: 13px; }
+.tray-cell .tc-sub {
+  font-size: 9.5px; line-height: 1.15; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tray-cell.filled { border-style: solid; border-color: var(--blue); background: rgba(30, 136, 229, .10); }
 .tray-cell.filled .tc-id { color: var(--text); }
+.tray-cell.filled.st-cell-released { border-color: #2e7d32; background: rgba(46, 125, 50, .14); }
+.tray-cell.filled.st-cell-released .tc-sub { color: #1b5e20; font-weight: 700; }
+.tray-cell.filled.ksk-ready {
+  border-color: #ef6c00; background: rgba(239, 108, 0, .15);
+  box-shadow: inset 0 0 0 1px rgba(239, 108, 0, .28);
+}
+.tray-cell.filled.ksk-ready .tc-sub { color: #bf360c; font-weight: 700; }
+.tray-cell.ksk-dim { opacity: 0.55; }
 .tray-cell.selected { outline: 3px solid var(--warn); outline-offset: -1px; }
 .tray-cell.highlight { outline: 3px solid var(--warn); outline-offset: -1px; animation: tray-pulse 1s ease-in-out 3; }
 @keyframes tray-pulse { 50% { background: rgba(239, 108, 0, .35); } }
@@ -1375,6 +1474,13 @@ body.kb-open .batch-navbar { padding-top: 6px; padding-bottom: 8px; }
   font-size: 15px; line-height: 1.55;
 }
 .tray-cell-panel .tcp-id { font-size: 18px; font-weight: 700; }
+.tray-cell-panel .tcp-recs { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.tray-cell-panel .tcp-rec-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 7px 9px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line);
+}
+.tray-cell-panel .tcp-rec-info { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13.5px; }
+.tray-cell-panel .tcp-rec-acts { display: flex; gap: 6px; flex-wrap: wrap; }
 .tray-cell-panel .summary-actions { margin-top: 10px; }
 .tray-history { padding: 2px 14px 0; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
 .tray-danger-row {
@@ -1383,19 +1489,55 @@ body.kb-open .batch-navbar { padding-top: 6px; padding-bottom: 8px; }
 }
 .tray-danger-row .text-btn { color: var(--danger); }
 
-/* Tem khay in qua #print-area (chỉ hiện khi in, khổ tem theo @page do app.js bơm) */
+/* Xem trước & In tem khay (v127: vector SVG Code128, phóng lớn rõ nét trên A4 PDF) */
+.tray-print-box { max-width: 480px; text-align: left; }
+.tray-print-preview {
+  background: #e5e9ef; border: 1px solid var(--line); border-radius: 10px;
+  padding: 12px; margin: 10px 0 12px; display: flex; justify-content: center;
+}
+.tray-print-opts { display: flex; flex-direction: column; gap: 10px; }
 .tray-label-sheet {
-  margin: 0 auto; padding: 1.5mm 2.5mm; background: #fff; color: #000;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  overflow: hidden; page-break-inside: avoid;
+  margin: 0 auto; background: #fff; color: #000;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  overflow: hidden; box-sizing: border-box; page-break-inside: avoid; break-inside: avoid;
 }
 .tray-label-sheet .tl-label {
-  font-weight: 700; text-align: center; line-height: 1.15; max-width: 100%;
+  font-weight: 800; text-align: center; line-height: 1.15; max-width: 100%;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.tray-label-sheet .tl-barcode { width: 100%; }
-.tray-label-sheet .tl-code { font-weight: 600; letter-spacing: 1px; text-align: center; }
+.tray-label-sheet .tl-barcode { width: 100%; display: block; flex: 1 1 auto; }
+.tray-label-sheet .tl-code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-weight: 700; letter-spacing: 1.5px; text-align: center;
+}
 .tray-label-sheet .tl-meta { color: #333; text-align: center; }
+
+.tray-label-sheet.tl-a4 {
+  width: 175mm; height: 85mm; padding: 5mm 7mm; border: 1.2pt dashed #555; gap: 2.5mm;
+}
+.tray-label-sheet.tl-a4 .tl-label { font-size: 22pt; }
+.tray-label-sheet.tl-a4 .tl-barcode { height: 42mm; }
+.tray-label-sheet.tl-a4 .tl-code { font-size: 16pt; letter-spacing: 2px; }
+.tray-label-sheet.tl-a4 .tl-meta { font-size: 11pt; }
+
+.tray-label-sheet.tl-fit {
+  width: min(100%, 175mm); max-height: 100vh; padding: 3% 3.5%; border: 0.8pt dashed #888; gap: 2%;
+}
+.tray-label-sheet.tl-fit .tl-label { font-size: clamp(9.5pt, 5.6vw, 22pt); }
+.tray-label-sheet.tl-fit .tl-barcode { min-height: 48%; }
+.tray-label-sheet.tl-fit .tl-code { font-size: clamp(8.5pt, 4.6vw, 16pt); letter-spacing: 1.2px; }
+.tray-label-sheet.tl-fit .tl-meta { font-size: clamp(6.5pt, 3vw, 11pt); }
+
+.tray-label-sheet.tl-exact { padding: 1.5mm 2.5mm; gap: 1mm; }
+
+#tray-print-preview .tray-label-sheet {
+  width: 100%; max-width: 380px; height: auto; aspect-ratio: 2 / 1;
+  padding: 12px 14px; border: 1.5px dashed #64748b; border-radius: 6px; gap: 6px;
+}
+#tray-print-preview .tray-label-sheet .tl-label { font-size: 17px; }
+#tray-print-preview .tray-label-sheet .tl-barcode { height: auto; min-height: 76px; }
+#tray-print-preview .tray-label-sheet .tl-code { font-size: 14px; letter-spacing: 1.5px; }
+#tray-print-preview .tray-label-sheet .tl-meta { font-size: 11.5px; }
 
 /* ---------- v122: Lọc nhanh, thống kê ca, khay & chế độ tối đầy đủ ---------- */
 .date-chips { display: flex; flex-wrap: wrap; gap: 7px; padding: 6px 0 8px; border-bottom: 1px solid var(--line); }
@@ -1510,6 +1652,16 @@ body.dark .sync-theirs { color: #81c784; }
 
 body.dark .tray-find-result .tfr-where { color: var(--blue-dark); }
 body.dark .tray-cell.filled { background: rgba(77, 171, 245, .20); border-color: var(--blue); }
+body.dark .tray-cell.filled.st-cell-released { background: rgba(102, 187, 106, .18); border-color: #66bb6a; }
+body.dark .tray-cell.filled.st-cell-released .tc-sub { color: #81c784; }
+body.dark .tray-cell.filled.ksk-ready { background: rgba(255, 167, 38, .20); border-color: #ffa726; box-shadow: inset 0 0 0 1px rgba(255, 167, 38, .35); }
+body.dark .tray-cell.filled.ksk-ready .tc-sub { color: #ffb74d; }
+body.dark .tray-ksk-bar { background: #2b2114; border-color: #8a5600; }
+body.dark .tray-ksk-stats, body.dark .tray-ksk-hint { color: #ffd580; }
+body.dark .tray-ksk-toggle { background: var(--card); color: #ffb74d; border-color: #ffa726; }
+body.dark .tray-ksk-toggle.active { background: #ef6c00; color: #fff; }
+body.dark .tray-view-toggle .mini-btn.active { background: var(--blue); color: #101214; border-color: var(--blue); }
+body.dark .tray-print-preview, body.dark .pcfg-preview-wrap { background: #252932; }
 body.dark .tray-cell.selected, body.dark .tray-cell.highlight { outline-color: #ffb74d; }
 body.dark .tray-cell .tc-dot.st-released { background: #66bb6a; }
 body.dark .tray-cell .tc-dot.st-pending-release { background: #ffa726; }
@@ -1549,9 +1701,18 @@ body.dark .staff-add-block > input, body.dark .staff-add-row input { background:
    Kiểu dáng của tờ (font, kẻ bảng, mật độ...) nằm ở styles.css dưới các lớp .sheet
    để dùng chung với khung xem trước trong trang Tùy chỉnh bản in. */
 @media print {
-  body { padding: 0; background: #fff; max-width: none; border: none; }
+  html, body, body.dark {
+    padding: 0 !important; margin: 0 !important;
+    background: #fff !important; color: #000 !important;
+    color-scheme: light !important;
+    max-width: none !important; border: none !important;
+  }
   body > *:not(#print-area) { display: none !important; }
-  #print-area { display: block !important; }
+  #print-area { display: block !important; background: #fff !important; color: #000 !important; }
+  .sheet, .sheet *, .ho-sheet, .ho-sheet *, .tray-label-sheet, .tray-label-sheet * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
   /* Khối chữ ký: không đủ chỗ ở cuối trang thì ngắt sang trang mới nguyên
      khối, không để chức danh một trang, chữ ký/họ tên trang sau (v71) */
   .sh-sigs, .sh-sig { break-inside: avoid; page-break-inside: avoid; }
@@ -1588,7 +1749,7 @@ body.dark .staff-add-block > input, body.dark .staff-add-row input { background:
 <!-- Thanh ứng dụng (v96): logo + tên bản + avatar KTV trực -->
 <header id="app-bar">
   <img class="app-bar-logo" src="icon-192.png" alt="" width="26" height="26">
-  <span class="app-version">LabEntry v126</span>
+  <span class="app-version">LabEntry v127</span>
   <button type="button" id="op-avatar" class="op-avatar hidden" aria-label="KTV trực hiện tại"></button>
   <button type="button" id="btn-quick-lock" class="quick-lock-btn hidden" title="Khóa màn hình ngay" aria-label="Khóa màn hình ngay">🔒 Khóa</button>
 </header>
@@ -1970,7 +2131,10 @@ body.dark .staff-add-block > input, body.dark .staff-add-row input { background:
     <span class="toolbar-spacer"></span>
   </header>
 
-  <div class="pcfg-preview-head">Xem trước (dữ liệu mẫu — bản in thật dùng dữ liệu đang lọc ở tab Xuất)</div>
+  <div class="pcfg-preview-head">
+    <span>Xem trước (dữ liệu mẫu — bản in thật dùng dữ liệu đang lọc ở tab Xuất)</span>
+    <span id="pcfg-paper-badge" class="pcfg-paper-badge"></span>
+  </div>
   <div class="pcfg-preview-wrap"><div id="pcfg-preview"></div></div>
 
   <div class="pcfg-presets">
@@ -2068,10 +2232,12 @@ body.dark .staff-add-block > input, body.dark .staff-add-row input { background:
         <option value="list">Danh sách kết quả (mặc định)</option>
         <option value="ledger">Sổ theo dõi thủ công (dạng BM04)</option>
       </select></label>
-      <label class="pcfg-row"><span class="pcfg-label">Bộ phận (dòng trên sổ)</span><input id="pcfg-section" type="text" placeholder="vd: soi"></label>
-      <label class="pcfg-row"><span class="pcfg-label">Mã biểu mẫu (góc phải)</span><input id="pcfg-formcode" type="text" placeholder="vd: BM.../QTSXN-..."></label>
-      <label class="pcfg-row check"><input id="pcfg-centerdept" type="checkbox"> <span>Canh giữa dòng Khoa/Phòng theo dòng Đơn vị (phiếu Sổ theo dõi)</span></label>
-      <label class="pcfg-row check"><input id="pcfg-metacenter" type="checkbox"> <span>Dòng Bộ phận / Ngày gom gần nhau, canh giữa trang (phiếu Sổ theo dõi)</span></label>
+      <div id="pcfg-ledger-opts" class="pcfg-row-wide">
+        <label class="pcfg-row"><span class="pcfg-label">Bộ phận (dòng trên sổ)</span><input id="pcfg-section" type="text" placeholder="vd: soi"></label>
+        <label class="pcfg-row"><span class="pcfg-label">Mã biểu mẫu (góc phải)</span><input id="pcfg-formcode" type="text" placeholder="vd: BM.../QTSXN-..."></label>
+        <label class="pcfg-row check"><input id="pcfg-centerdept" type="checkbox"> <span>Canh giữa dòng Khoa/Phòng theo dòng Đơn vị (phiếu Sổ theo dõi)</span></label>
+        <label class="pcfg-row check"><input id="pcfg-metacenter" type="checkbox"> <span>Dòng Bộ phận / Ngày gom gần nhau, canh giữa trang (phiếu Sổ theo dõi)</span></label>
+      </div>
       <p class="pcfg-hint">Cả hai kiểu phiếu đều in đúng mọi tùy chọn người dùng đã đặt — đầu trang, logo, địa chỉ/liên hệ, khối tài liệu, cột bảng kết quả, khối chữ ký, dòng thống kê TAT, dòng khoảng ngày, màu tiêu đề, phân nhóm, kẻ sọc, ghi chú chân trang, in ngày giờ. Mục Cột bên dưới luôn sửa cho kiểu phiếu đang chọn (Sổ theo dõi có bộ cột riêng, mặc định đúng khung BM04). Khi chọn mẫu đã lưu hoặc nhập file mẫu, toàn bộ tùy chọn đổi theo mẫu; sau đó cứ thay đổi tiếp, bản in sẽ theo tùy chọn hiện tại.</p>
     </div>
   </details>
@@ -2094,6 +2260,7 @@ body.dark .staff-add-block > input, body.dark .staff-add-row input { background:
         </select>
       </label>
       <div id="pcfg-columns" class="pcfg-row-wide"></div>
+      <div id="pcfg-col-width-sum" class="pcfg-col-sum pcfg-row-wide"></div>
     </div>
   </details>
 
@@ -2404,10 +2571,12 @@ body.dark .staff-add-block > input, body.dark .staff-add-row input { background:
     </label>
     <label class="tray-field">Khổ tem in barcode khay
       <select id="tf-labelsize">
-        <option value="50x30">50 × 30 mm</option>
-        <option value="40x30">40 × 30 mm</option>
-        <option value="60x40">60 × 40 mm</option>
+        <option value="a4">Giấy A4 — Tem lớn cắt dán (175 × 85 mm)</option>
+        <option value="100x60">100 × 60 mm (Tem lớn)</option>
+        <option value="80x50">80 × 50 mm (Tem vừa)</option>
         <option value="70x40">70 × 40 mm</option>
+        <option value="60x40">60 × 40 mm</option>
+        <option value="50x30">50 × 30 mm (Tem nhỏ)</option>
       </select>
     </label>
     <p class="pcfg-hint">App tự sinh mã khay duy nhất và vẽ barcode theo mã đó. Tạo khay xong bấm “In tem” để in tem dán lên khay.</p>
@@ -2461,6 +2630,31 @@ body.dark .staff-add-block > input, body.dark .staff-add-row input { background:
     <span class="toolbar-spacer"></span>
     <label class="tray-append-opt"><input type="checkbox" id="chk-tray-append"> Tiếp sau ô cuối</label>
     <button id="btn-tray-undo" class="text-btn">Hoàn tác mẫu cuối</button>
+  </div>
+
+  <div id="tray-ksk-bar" class="tray-ksk-bar hidden">
+    <div class="tray-ksk-top">
+      <span id="tray-ksk-stats" class="tray-ksk-stats"></span>
+      <select id="tray-ksk-type" aria-label="Loại KSK phát hành nhanh"></select>
+    </div>
+    <div class="tray-ksk-actions">
+      <button type="button" id="btn-tray-ksk-mode" class="tray-ksk-toggle" aria-pressed="false">⚡ Chạm ô phát hành nhanh KSK</button>
+      <button type="button" id="btn-tray-ksk-all" class="mini-btn primary">✓ Phát hành tất cả KSK</button>
+    </div>
+    <div id="tray-ksk-hint" class="tray-ksk-hint hidden">Đang bật Phát hành nhanh KSK: chạm thẳng vào từng ô KSK trên khay để đánh dấu Đã có KQ &amp; phát hành ngay.</div>
+  </div>
+
+  <div class="tray-view-bar">
+    <div class="tray-legend">
+      <span><i class="tl-dot st-released"></i>Đã PH</span>
+      <span><i class="tl-dot st-pending-release"></i>Chờ PH</span>
+      <span><i class="tl-dot st-no-result"></i>Chưa KQ</span>
+      <span><i class="tl-dot st-rejected"></i>Từ chối</span>
+    </div>
+    <div class="tray-view-toggle">
+      <button type="button" id="btn-tray-view-wide" class="mini-btn">Đủ ID 1 dòng</button>
+      <button type="button" id="btn-tray-view-compact" class="mini-btn">Gọn 2 dòng</button>
+    </div>
   </div>
 
   <div id="tray-grid" class="tray-grid"></div>
@@ -2787,6 +2981,30 @@ body.dark .staff-add-block > input, body.dark .staff-add-row input { background:
     <div class="summary-actions" style="margin-top:12px">
       <button type="button" id="btn-tray-edit-save" class="primary-btn">Lưu thay đổi</button>
       <button type="button" id="btn-tray-edit-cancel" class="secondary-btn">Hủy</button>
+    </div>
+  </div>
+</div>
+<div id="tray-print-modal" class="modal hidden">
+  <div class="modal-box tray-print-box">
+    <h3 class="staff-title">In tem barcode khay</h3>
+    <div id="tray-print-preview" class="tray-print-preview"></div>
+    <div class="tray-print-opts">
+      <label class="tray-field">Khổ tem in
+        <select id="tray-print-size">
+          <option value="a4">Giấy A4 — Tem lớn cắt dán (175 × 85 mm)</option>
+          <option value="100x60">100 × 60 mm (Tem lớn)</option>
+          <option value="80x50">80 × 50 mm (Tem vừa)</option>
+          <option value="70x40">70 × 40 mm</option>
+          <option value="60x40">60 × 40 mm</option>
+          <option value="50x30">50 × 30 mm (Tem nhỏ)</option>
+        </select>
+      </label>
+      <label id="tray-print-fit-row" class="pcfg-row check"><input type="checkbox" id="tray-print-fit"> <span>Tự phóng lớn vừa trang khi in PDF / giấy A4</span></label>
+      <p class="pcfg-hint">Mã vạch vẽ dạng vector Code128 sắc nét. Trên điện thoại (Lưu thành PDF), chọn "Giấy A4 — Tem lớn" hoặc giữ bật "Tự phóng lớn" để mã vạch to, dễ quét.</p>
+    </div>
+    <div class="summary-actions" style="margin-top:12px">
+      <button type="button" id="btn-tray-print-go" class="primary-btn">🖨 In tem / Lưu PDF</button>
+      <button type="button" id="btn-tray-print-close" class="secondary-btn">Đóng</button>
     </div>
   </div>
 </div>
@@ -5963,7 +6181,7 @@ function unreleaseFromSummary() {
 /* Một đợt kêu báo tới giờ (F23): hai tông xen kẽ, âm lượng lớn (0.6), rung 3 nhịp */
 function beepDue() {
   [[1560, 0], [2093, 200], [1560, 400], [2093, 600], [1560, 800], [2093, 1000]]
-    .forEach(([f, at]) => setTimeout(() => beep(f, 150, 0.6), at));
+    .forEach(([f, at]) => setTimeout(() => beep(f, 150, 0.85), at));
   if (navigator.vibrate) navigator.vibrate([300, 120, 300, 120, 300]);
 }
 
@@ -6257,7 +6475,7 @@ function timerTick() {
   const withinBurstWindow = shown.some((r) => now - new Date(r.timerEndsAt).getTime() <= 15 * 60000);
   if (shown.length && withinBurstWindow && (newly.some((r) => shown.includes(r)) || now - lastBurstAt >= 15000)) {
     if (willSpeak) {
-      beep(1560, 120, 0.45);
+      beep(1560, 140, 0.75);
       if (navigator.vibrate) navigator.vibrate([300, 120, 300]);
     } else {
       beepDue();
@@ -6727,12 +6945,47 @@ let lastPrintViaNative = false; /* lần in gần nhất có đi qua cầu nối
    in/xuất PDF vẫn không chạy). Khi có cầu nối native thì gọi
    LabFileNative.print() -> PrintManager của Android (hộp thoại in hệ thống,
    có cả "Lưu thành PDF"); ngoài vỏ app giữ nguyên window.print(). (F29) */
-function printSheet() {
+function printSheet(opts) {
   if (printAreaKind !== 'traylabel') {
     const tst = $('tray-page-style');
     if (tst) tst.textContent = '';
   }
+  const o = opts || {};
+  let nativeOpts = null;
+  if (o.kind === 'traylabel' || printAreaKind === 'traylabel') {
+    const sz = trayLabelSize || { mode: 'a4', w: 175, h: 85 };
+    const isA4 = sz.mode === 'a4';
+    nativeOpts = {
+      pageSize: o.pageSize || (isA4 ? 'A4' : 'custom'),
+      orient: o.orient || (isA4 ? 'portrait' : (sz.w >= sz.h ? 'landscape' : 'portrait')),
+      widthMm: o.widthMm || (isA4 ? 210 : sz.w),
+      heightMm: o.heightMm || (isA4 ? 297 : sz.h),
+      marginMm: o.marginMm !== undefined ? o.marginMm : (isA4 ? 12 : 0),
+      jobName: o.jobName || ('LabEntry-TemKhay-' + (currentTrayCode || 'label')),
+    };
+  } else if (printAreaKind === 'handover') {
+    nativeOpts = {
+      pageSize: 'A4',
+      orient: 'portrait',
+      marginMm: 12,
+      jobName: o.jobName || 'LabEntry-BanGiao',
+    };
+  } else {
+    const s = printSettings || {};
+    const marginMm = s.margin === 'narrow' ? 10 : s.margin === 'wide' ? 20 : 15;
+    nativeOpts = {
+      pageSize: s.pageSize || 'A4',
+      orient: s.orient || 'portrait',
+      marginMm,
+      jobName: o.jobName || (s.style === 'ledger' ? 'LabEntry-SoTheoDoi' : 'LabEntry-KetQua'),
+    };
+  }
   try {
+    if (window.LabFileNative && typeof window.LabFileNative.printWithOptions === 'function') {
+      lastPrintViaNative = true;
+      window.LabFileNative.printWithOptions(JSON.stringify(nativeOpts));
+      return;
+    }
     if (window.LabFileNative && typeof window.LabFileNative.print === 'function') {
       lastPrintViaNative = true;
       window.LabFileNative.print();
@@ -10841,7 +11094,7 @@ let printSettings = null;
  *    chưa có thì mở form nhập); không thấy thì báo ngay tại màn hình quét.
  * (Mục 2 trong danh sách đề xuất ban đầu — hoãn báo động — Minh không chọn.) */
 const META_KEY = 'labentry.meta.v1';
-let appMeta = { lastBackupAt: null, autoLockMin: 10, speakDue: false, speakOverdue: false, trayAppend: false, backupNagUntil: '', deferDay: '', lastActAt: 0, scanDateMode: 'year', scanDateCheckDays: -1, scanAllowCode39: true };
+let appMeta = { lastBackupAt: null, autoLockMin: 10, speakDue: false, speakOverdue: false, trayAppend: false, trayCompact: false, backupNagUntil: '', deferDay: '', lastActAt: 0, scanDateMode: 'year', scanDateCheckDays: -1, scanAllowCode39: true };
 
 function loadMeta() {
   try {
@@ -10852,6 +11105,7 @@ function loadMeta() {
       appMeta.speakDue = m.speakDue === true;
       appMeta.speakOverdue = m.speakOverdue === true;
       appMeta.trayAppend = m.trayAppend === true;
+      appMeta.trayCompact = m.trayCompact === true;
       if (['year', '0', '3', '7', '14', '30'].indexOf(String(m.scanDateMode)) >= 0) {
         appMeta.scanDateMode = String(m.scanDateMode);
         appMeta.scanDateCheckDays = appMeta.scanDateMode === 'year' ? -1 : Number(appMeta.scanDateMode);
@@ -11115,6 +11369,7 @@ function speakSegments(segments) {
       const u = new SpeechSynthesisUtterance(seg.text);
       u.lang = 'vi-VN';
       u.rate = seg.rate;
+      u.volume = 1.0;
       if (vi) u.voice = vi;
       activeSpeechUtterance = u;
       let done = false;
@@ -11671,16 +11926,25 @@ function normalizePrintSettings(saved) {
   if (!saved || typeof saved !== 'object') return def;
   const merged = Object.assign({}, def, saved);
   const savedCols = Array.isArray(saved.columns) ? saved.columns : [];
-  merged.columns = PRINT_COLUMNS.map((reg) => {
-    const sc = savedCols.find((c) => c && c.id === reg.id);
+  const seenColIds = new Set();
+  merged.columns = [];
+  savedCols.forEach((sc) => {
+    const reg = sc && PRINT_COLUMNS.find((c) => c.id === sc.id);
+    if (!reg || seenColIds.has(reg.id)) return;
+    seenColIds.add(reg.id);
     const dc = def.columns.find((c) => c.id === reg.id);
-    return sc ? {
+    merged.columns.push({
       id: reg.id,
       label: typeof sc.label === 'string' && sc.label ? sc.label : reg.label,
       visible: !!sc.visible,
       width: isFinite(sc.width) ? Math.max(0, Math.min(60, Number(sc.width))) : 0,
       align: ['left', 'center', 'right'].includes(sc.align) ? sc.align : dc.align,
-    } : dc;
+    });
+  });
+  PRINT_COLUMNS.forEach((reg) => {
+    if (!seenColIds.has(reg.id)) {
+      merged.columns.push(def.columns.find((c) => c.id === reg.id));
+    }
   });
   /* Cột phiếu Sổ (v101): giữ nguyên thứ tự người dùng đã sắp, bổ sung cột
      còn thiếu ở cuối; mẫu cũ (chưa có ledgerColumns) nhận đủ 12 cột mặc định */
@@ -11741,6 +12005,13 @@ function normalizePrintSettings(saved) {
   });
   if (!['grouped', 'split'].includes(merged.resultsMode)) merged.resultsMode = 'grouped';
   if (!['none', 'day', 'type'].includes(merged.groupBy)) merged.groupBy = 'none';
+  if (!['A4', 'A5'].includes(merged.pageSize)) merged.pageSize = 'A4';
+  if (!['portrait', 'landscape'].includes(merged.orient)) merged.orient = 'portrait';
+  if (!['narrow', 'normal', 'wide'].includes(merged.margin)) merged.margin = 'normal';
+  if (!['times', 'arial'].includes(merged.font)) merged.font = 'arial';
+  if (!['11', '12', '12.5', '13', '14'].includes(String(merged.fontSize))) merged.fontSize = '12.5';
+  if (!['compact', 'normal', 'roomy'].includes(merged.density)) merged.density = 'normal';
+  if (!['full', 'rows', 'none'].includes(merged.borders)) merged.borders = 'full';
   if (!/^#[0-9a-fA-F]{6}$/.test(merged.headerColor || '')) merged.headerColor = '#e8e8e8';
   merged.zebra = !!merged.zebra;
   return merged;
@@ -11769,7 +12040,12 @@ function printCellValue(colId, rec, idx) {
     case 'created': return esc(fmtList(rec.createdAt));
     case 'result': return esc(rec.resultAt ? fmtList(rec.resultAt) : '—'); /* F38/v77: giờ lưu kết quả */
     case 'released': return esc(rec.releaseAt ? fmtList(rec.releaseAt) : '—');
-    case 'status': return esc(STATUS_LABEL[store.statusOf(rec)]);
+    case 'status': {
+      const base = STATUS_LABEL[store.statusOf(rec)] || '';
+      if (isRejected(rec)) return esc('Từ chối (' + rejectReasonLabel(rec) + ')');
+      if (isDeferred(rec)) return esc(base + ' · Hẹn lại (' + deferReasonLabel(rec) + ')');
+      return esc(base);
+    }
     case 'wait': {
       if (!rec.releaseAt) return '—';
       const mins = Math.round((new Date(rec.releaseAt) - new Date(rec.createdAt)) / 60000);
@@ -11930,9 +12206,14 @@ function sheetSigHtml(s) {
      Phải đứng trước ô Trái, hai lề chia nhau khoảng trống và cả cụm bị kéo
      vào giữa trang — lỗi Minh gặp 2026-11-09.) Nội dung trong ô (chức danh,
      ghi chú, chữ ký, họ tên) luôn canh giữa theo ô. */
+  const leftSigs = sigs.filter((g) => (['left', 'center', 'right'].includes(g.align) ? g.align : 'center') === 'left');
+  const centerSigs = sigs.filter((g) => (['left', 'center', 'right'].includes(g.align) ? g.align : 'center') === 'center');
+  const rightSigs = sigs.filter((g) => (['left', 'center', 'right'].includes(g.align) ? g.align : 'center') === 'right');
+  const spreadCenter = !leftSigs.length && !rightSigs.length && centerSigs.length >= 2;
+  const mapZones = { left: leftSigs, center: centerSigs, right: rightSigs };
   return '<div class="sh-sigs">' + ['left', 'center', 'right'].map((z) =>
-    '<div class="sh-sig-group g-' + z + '">' +
-    sigs.filter((g) => (['left', 'center', 'right'].includes(g.align) ? g.align : 'center') === z).map(sigBlockHtml).join('') +
+    '<div class="sh-sig-group g-' + z + (z === 'center' && spreadCenter ? ' spread' : '') + '">' +
+    mapZones[z].map(sigBlockHtml).join('') +
     '</div>').join('') + '</div>';
 }
 
@@ -11948,7 +12229,7 @@ function sheetRightHtml(s) {
       '<span class="sh-doc-value">' + esc(r.value || '') + '</span></div>').join('');
     if (s.docBarcode) {
       const payload = barcodePayloadOf(s);
-      if (payload) {
+      if (payload && code128Pattern(payload)) {
         inner += '<canvas class="sh-barcode sz-' + s.docBarcodeSize + '" data-text="' + esc(payload) + '"></canvas>' +
           '<div class="sh-barcode-cap">' + esc(payload) + '</div>';
       }
@@ -11970,6 +12251,7 @@ function ledgerTopHtml(s) {
     ? '<img class="sh-logo sz-' + s.logoSize + '" src="' + s.logo + '" alt="">'
     : '';
   const contact = [s.address, s.phone, s.email].filter((x) => x && x.trim()).map(esc).join(' · ');
+  const hasOrgInfo = !!(s.org && s.org.trim()) || !!(s.dept && s.dept.trim()) || !!contact;
   const infoHtml = '<div class="lg-org">' + esc(s.org || '') + '</div>' +
     '<div class="lg-dept' + (s.centerDept ? ' lg-c' : '') + '">' + esc(s.dept || '') + '</div>' +
     (contact ? '<div class="lg-contact">' + contact + '</div>' : '');
@@ -11979,8 +12261,9 @@ function ledgerTopHtml(s) {
   const effLogoPos = s.logoPos === 'auto' ? (s.headerLayout === 'center' ? 'center' : 'left') : s.logoPos;
   let html;
   if (s.headerLayout === 'grid3') {
-    html = '<div class="lg-top grid3"><div class="lg-cell lg-left">' + (effLogoPos === 'right' ? '' : logoHtml) + '</div>' +
-      '<div class="lg-cell lg-mid">' + infoHtml + '</div>' +
+    const midContent = (effLogoPos === 'center' ? logoHtml : '') + '<div>' + infoHtml + '</div>';
+    html = '<div class="lg-top grid3"><div class="lg-cell lg-left">' + (effLogoPos === 'left' ? logoHtml : '') + '</div>' +
+      '<div class="lg-cell lg-mid">' + midContent + '</div>' +
       '<div class="lg-cell lg-right">' + (effLogoPos === 'right' ? logoHtml : '') + codeHtml + rightHtml + '</div></div>';
   } else if (s.headerLayout === 'center' || effLogoPos === 'center') {
     html = '<div class="lg-top center">' + logoHtml + '<div>' + infoHtml + '</div>' + codeHtml + rightHtml + '</div>';
@@ -11988,10 +12271,10 @@ function ledgerTopHtml(s) {
     html = '<div class="lg-top"><div>' + infoHtml + '</div>' +
       '<div class="lg-right">' + logoHtml + codeHtml + rightHtml + '</div></div>';
   } else {
-    html = '<div class="lg-top">' + logoHtml + '<div>' + infoHtml + '</div>' +
+    html = '<div class="lg-top"><div class="lg-left-wrap">' + logoHtml + '<div>' + infoHtml + '</div></div>' +
       '<div class="lg-right">' + codeHtml + rightHtml + '</div></div>';
   }
-  if (s.divider) html += '<hr class="sh-divider">';
+  if (s.divider && (logoHtml || hasOrgInfo || codeHtml || rightHtml)) html += '<hr class="sh-divider">';
   return html;
 }
 
@@ -12058,21 +12341,30 @@ function renderLedgerSheet(s, recs, opts) {
       });
       lcols = expanded;
     }
-    let th1 = '', th2 = '', hasStageCols = false;
+    const hasStageCols = lcols.some((c) => c.id !== 'field' && stageOf(c.id) > 0);
+    let th1 = '', th2 = '';
     for (let i = 0; i < lcols.length;) {
       const c = lcols[i];
       const st = c.id === 'field' ? 0 : stageOf(c.id);
-      if (!st) { th1 += '<th rowspan="2">' + esc(c.label) + '</th>'; i += 1; continue; }
+      if (!st) {
+        th1 += '<th' + (hasStageCols ? ' rowspan="2"' : '') + '>' + esc(c.label) + '</th>';
+        i += 1;
+        continue;
+      }
       let j = i, cells = '';
       while (j < lcols.length && lcols[j].id !== 'field' && stageOf(lcols[j].id) === st) {
         cells += '<th>' + esc(lcols[j].label) + '</th>'; j += 1;
       }
       th1 += '<th colspan="' + (j - i) + '">' + esc(LEDGER_STAGE_NAMES[st] || '') + '</th>';
-      th2 += cells; hasStageCols = true; i = j;
+      th2 += cells; i = j;
     }
-    const thead = '<thead><tr>' + th1 + '</tr>' + (hasStageCols ? '<tr>' + th2 + '</tr>' : '') + '</thead>';
-    const colgroup = '<colgroup>' + lcols.map((c) =>
-      c.width > 0 ? '<col style="width:' + c.width + '%">' : '<col>').join('') + '</colgroup>';
+    const colSpanAll = Math.max(1, lcols.length);
+    const thead = lcols.length
+      ? '<thead><tr>' + th1 + '</tr>' + (hasStageCols ? '<tr>' + th2 + '</tr>' : '') + '</thead>'
+      : '<thead><tr><th>(Chưa chọn cột nào)</th></tr></thead>';
+    const colgroup = lcols.length
+      ? '<colgroup>' + lcols.map((c) => (c.width > 0 ? '<col style="width:' + c.width + '%">' : '<col>')).join('') + '</colgroup>'
+      : '';
     const cellCls = (c) => c.align === 'center' ? ' class="lg-c"' : (c.align === 'right' ? ' style="text-align:right"' : '');
     const ledgerCell = (c, rec, type, fields, rowIdx, span) => {
       const sp = span > 1 ? ' rowspan="' + span + '"' : '';
@@ -12099,7 +12391,7 @@ function renderLedgerSheet(s, recs, opts) {
         const gk = sheetGroupKey(s, rec);
         if (gk !== lastGroup) {
           lastGroup = gk;
-          groupRow = '<tr class="sh-group"><td colspan="' + lcols.length + '">' + esc(gk) + '</td></tr>';
+          groupRow = '<tr class="sh-group"><td colspan="' + colSpanAll + '">' + esc(gk) + '</td></tr>';
         }
       }
       const alt = s.zebra && blockIdx % 2 === 1 ? ' class="alt"' : '';
@@ -12110,9 +12402,11 @@ function renderLedgerSheet(s, recs, opts) {
       const n = stacked ? Math.max(1, fields.length) : 1;
       let html = '';
       for (let r = 0; r < n; r++) {
-        html += '<tr' + alt + '>' + lcols.map((c) =>
-          c.id === 'results' ? ledgerCell(c, rec, type, fields, r, 1)
-            : (r === 0 ? ledgerCell(c, rec, type, fields, 0, n) : '')).join('') + '</tr>';
+        html += '<tr' + alt + '>' + (lcols.length
+          ? lcols.map((c) =>
+              c.id === 'results' ? ledgerCell(c, rec, type, fields, r, 1)
+                : (r === 0 ? ledgerCell(c, rec, type, fields, 0, n) : '')).join('')
+          : (r === 0 ? '<td>—</td>' : '')) + '</tr>';
       }
       return groupRow + html;
     }).join('');
@@ -12124,7 +12418,7 @@ function renderLedgerSheet(s, recs, opts) {
       '<div class="lg-meta' + (s.metaCenter ? ' center' : '') + '"><span>BỘ PHẬN: ' + esc(s.section || '') + '</span><span>NGÀY: ' + esc(fmtDayInput(key)) + '</span></div>' +
       (s.tat && o.tatText ? '<div class="sh-tat">' + esc(o.tatText) + '</div>' : '') +
       '<table>' + colgroup + thead +
-      '<tbody>' + rows + '</tbody></table>' + sheetSigHtml(s) + footHtml + '</div>';
+      '<tbody>' + rows + '</tbody><tfoot><tr class="sh-close"><td colspan="' + colSpanAll + '"></td></tr></tfoot></table>' + sheetSigHtml(s) + footHtml + '</div>';
   };
   return days.map(daySheet).join('');
 }
@@ -12148,9 +12442,11 @@ function renderSheet(s, recs, opts) {
   let headerHtml = '';
   if (logoHtml || infoHtml || rightHtml) {
     if (s.headerLayout === 'grid3') {
-      headerHtml = '<div class="sh-header grid3"><div class="sh-cell sh-left">' + logoHtml + '</div>' +
-        '<div class="sh-cell sh-mid"><div class="sh-info">' + infoHtml + '</div></div>' +
-        '<div class="sh-cell sh-right">' + rightHtml + '</div></div>';
+      const midInner = (effLogoPos === 'center' ? logoHtml : '') + (infoHtml ? '<div class="sh-info">' + infoHtml + '</div>' : '');
+      const rightInner = (effLogoPos === 'right' ? logoHtml : '') + rightHtml;
+      headerHtml = '<div class="sh-header grid3"><div class="sh-cell sh-left">' + (effLogoPos === 'left' ? logoHtml : '') + '</div>' +
+        '<div class="sh-cell sh-mid">' + midInner + '</div>' +
+        '<div class="sh-cell sh-right">' + rightInner + '</div></div>';
     } else if (s.headerLayout === 'center' || effLogoPos === 'center') {
       headerHtml = '<div class="sh-header center">' + logoHtml + '<div class="sh-info">' + infoHtml + '</div>' + rightHtml + '</div>';
     } else if (effLogoPos === 'right') {
@@ -12167,8 +12463,11 @@ function renderSheet(s, recs, opts) {
     if (c.id === 'results' && s.resultsMode === 'split') cols = cols.concat(splitFieldColumns(s, orderedRecs));
     else cols.push(c);
   });
-  const thead = '<tr>' + cols.map((c) =>
-    '<th style="text-align:' + c.align + (c.width > 0 ? ';width:' + c.width + '%' : '') + '">' + esc(c.label) + '</th>').join('') + '</tr>';
+  const colSpanAll = Math.max(1, cols.length);
+  const thead = cols.length
+    ? '<tr>' + cols.map((c) =>
+        '<th style="text-align:' + c.align + (c.width > 0 ? ';width:' + c.width + '%' : '') + '">' + esc(c.label) + '</th>').join('') + '</tr>'
+    : '<tr><th>(Chưa chọn cột nào)</th></tr>';
   let lastGroup = null;
   let dataIdx = 0;
   const tbody = orderedRecs.map((rec, i) => {
@@ -12177,13 +12476,15 @@ function renderSheet(s, recs, opts) {
       const gk = sheetGroupKey(s, rec);
       if (gk !== lastGroup) {
         lastGroup = gk;
-        groupRow = '<tr class="sh-group"><td colspan="' + cols.length + '">' + esc(gk) + '</td></tr>';
+        groupRow = '<tr class="sh-group"><td colspan="' + colSpanAll + '">' + esc(gk) + '</td></tr>';
       }
     }
     const alt = s.zebra && dataIdx % 2 === 1 ? ' class="alt"' : '';
     dataIdx += 1;
-    return groupRow + '<tr' + alt + '>' + cols.map((c) =>
-      '<td style="text-align:' + c.align + '">' + (c.id === 'field' ? fieldCellValue(rec, c.fieldLabel) : printCellValue(c.id, rec, i)) + '</td>').join('') + '</tr>';
+    return groupRow + '<tr' + alt + '>' + (cols.length
+      ? cols.map((c) =>
+          '<td style="text-align:' + c.align + '">' + (c.id === 'field' ? fieldCellValue(rec, c.fieldLabel) : printCellValue(c.id, rec, i)) + '</td>').join('')
+      : '<td>—</td>') + '</tr>';
   }).join('');
   const sigHtml = sheetSigHtml(s); /* khối chữ ký dùng chung với phiếu Sổ (v99) */
   const footHtml = sheetFootHtml(s);
@@ -12194,7 +12495,7 @@ function renderSheet(s, recs, opts) {
     '<h1 class="sh-title">' + esc(s.title || 'Danh sách kết quả xét nghiệm') + '</h1>' +
     (s.subtitle && o.rangeText ? '<div class="sh-subtitle">' + esc(o.rangeText) + '</div>' : '') +
     (s.tat && o.tatText ? '<div class="sh-tat">' + esc(o.tatText) + '</div>' : '') +
-    '<table><thead>' + thead + '</thead><tbody>' + tbody + '</tbody><tfoot><tr class="sh-close"><td colspan="' + cols.length + '"></td></tr></tfoot></table>' +
+    '<table><thead>' + thead + '</thead><tbody>' + tbody + '</tbody><tfoot><tr class="sh-close"><td colspan="' + colSpanAll + '"></td></tr></tfoot></table>' +
     sigHtml + footHtml + '</div>';
 }
 
@@ -12276,25 +12577,42 @@ function sampleSheetRecords() {
   return [
     { uid: 'pv1', testId: '2611050001', typeId: 'soi-tuoi-huyet-trang',
       results: { nam: '(+)', tapTrung: '', trichomonas: '', bachCau: '5-10/HPF', teBao: '', hongCau: '', clueCell: '', lactobacilli: '(++)', khac: '' },
-      note: '', releaseAt: iso(20 * 60000), receiver: 'Trần Văn An', performer: 'Lê Thị Bình', releaser: 'Phạm Văn Cường',
+      note: '', resultAt: iso(25 * 60000), releaseAt: iso(20 * 60000), receiver: 'Trần Văn An', performer: 'Lê Thị Bình', releaser: 'Phạm Văn Cường',
       timerEndsAt: null, createdAt: iso(65 * 60000), updatedAt: iso(20 * 60000) },
     { uid: 'pv2', testId: '2611050002', typeId: 'mau-an',
-      results: { ketQua: 'Âm tính' }, note: '', releaseAt: null,
+      results: { ketQua: 'Âm tính' }, note: '', resultAt: iso(28 * 60000), releaseAt: null,
       receiver: 'Trần Văn An', performer: 'Lê Thị Bình', releaser: '',
       timerEndsAt: null, createdAt: iso(30 * 60000), updatedAt: iso(28 * 60000) },
     { uid: 'pv3', testId: '2611050003', typeId: 'cao-tim-nam',
-      results: {}, note: 'Mẫu hơi mờ', releaseAt: null,
+      results: {}, note: 'Mẫu hơi mờ', resultAt: null, releaseAt: null,
       receiver: 'Trần Văn An', performer: '', releaser: '',
       timerEndsAt: null, createdAt: iso(10 * 60000), updatedAt: iso(10 * 60000) },
   ];
 }
 
 function renderPrintPreview() {
-  $('pcfg-preview').innerHTML = renderSheet(printSettings, sampleSheetRecords(), {
+  const pv = $('pcfg-preview');
+  if (!pv) return;
+  pv.className = 'pv-' + printSettings.pageSize + ' pv-' + printSettings.orient + ' pv-m-' + printSettings.margin;
+  const badge = $('pcfg-paper-badge');
+  if (badge) {
+    const mm = printSettings.margin === 'narrow' ? '10mm' : printSettings.margin === 'wide' ? '20mm' : '15mm';
+    const orLabel = printSettings.orient === 'landscape' ? 'Ngang' : 'Dọc';
+    const stLabel = printSettings.style === 'ledger' ? 'Sổ theo dõi' : 'Danh sách KQ';
+    badge.textContent = printSettings.pageSize + ' ' + orLabel + ' · Lề ' + mm + ' · ' + stLabel;
+  }
+  pv.innerHTML = renderSheet(printSettings, sampleSheetRecords(), {
     rangeText: '(01/11/2026 đến 05/11/2026)',
     tatText: 'Đã phát hành 1/3 mẫu · Thời gian trả kết quả: trung bình 45 phút · nhanh nhất 45 phút · lâu nhất 45 phút',
   });
-  drawSheetBarcodes($('pcfg-preview')); /* mã vạch khối tài liệu (F21) */
+  drawSheetBarcodes(pv); /* mã vạch khối tài liệu (F21) */
+}
+
+function syncPrintStyleBlocks() {
+  const ledgerWrap = $('pcfg-ledger-opts');
+  if (ledgerWrap) ledgerWrap.classList.toggle('hidden', printSettings.style !== 'ledger');
+  const bcSize = $('pcfg-doc-barcode-size');
+  if (bcSize) bcSize.disabled = !printSettings.docBarcode;
 }
 
 /* Hiện/ẩn khối chỉnh sửa của vùng góc phải theo chế độ đang chọn (F21) */
@@ -12377,6 +12695,7 @@ function fillPrintCfgControls() {
   $('btn-pcfg-logo2-remove').classList.toggle('hidden', !s.logo2);
   $('pcfg-logo2-size').value = s.logo2Size;
   syncRightZoneBlocks();
+  syncPrintStyleBlocks();
   renderPresetOptions();
   s.sigs.forEach((g, i) => {
     $('pcfg-sig' + (i + 1) + '-on').checked = !!g.on;
@@ -12406,19 +12725,31 @@ function renderPrintCfgColumns() {
   const cols = printCfgColumns();
   const forEl = $('pcfg-columns-for');
   if (forEl) forEl.textContent = printSettings.style === 'ledger' ? 'Sổ theo dõi' : 'Danh sách kết quả';
+  const updateColSum = () => {
+    const sumEl = $('pcfg-col-width-sum');
+    if (!sumEl) return;
+    const visCols = cols.filter((c) => c.visible);
+    const fixed = visCols.reduce((s, c) => s + (Number(c.width) > 0 ? Number(c.width) : 0), 0);
+    const autoCount = visCols.filter((c) => !(Number(c.width) > 0)).length;
+    const fixedRound = Math.round(fixed * 10) / 10;
+    sumEl.classList.toggle('warn', fixedRound > 100);
+    sumEl.textContent = 'Tổng độ rộng đang đặt: ' + fixedRound + '%'
+      + (autoCount ? ' (' + autoCount + ' cột còn lại tự chia đều)' : '')
+      + (fixedRound > 100 ? ' — vượt 100%, bảng có thể bị nén!' : '');
+  };
   cols.forEach((col, i) => {
     const row = document.createElement('div');
     row.className = 'pcfg-col';
     row.innerHTML =
       '<label class="check"><input type="checkbox" class="pc-visible"' + (col.visible ? ' checked' : '') + '></label>' +
       '<input type="text" class="pc-label" value="' + esc(col.label) + '" aria-label="Tên cột">' +
-      '<input type="number" class="pc-width" min="0" max="60" step="1" value="' + (col.width || 0) + '" title="Độ rộng % (0 = tự động)" aria-label="Độ rộng %"><span class="pc-unit">%</span>' +
+      '<input type="number" class="pc-width" min="0" max="60" step="0.5" value="' + (col.width || 0) + '" title="Độ rộng % (0 = tự động)" aria-label="Độ rộng %"><span class="pc-unit">%</span>' +
       '<select class="pc-align" aria-label="Căn lề"><option value="left">Trái</option><option value="center">Giữa</option><option value="right">Phải</option></select>' +
       '<span class="pc-moves">' +
       '<button type="button" class="mini-btn pc-up" title="Lên">↑</button>' +
       '<button type="button" class="mini-btn pc-down" title="Xuống">↓</button></span>';
     row.querySelector('.pc-align').value = col.align;
-    const upd = () => { savePrintSettings(); renderPrintPreview(); updatePrintPageStyle(); };
+    const upd = () => { savePrintSettings(); renderPrintPreview(); updatePrintPageStyle(); updateColSum(); };
     row.querySelector('.pc-visible').addEventListener('change', (e) => { col.visible = e.target.checked; upd(); });
     row.querySelector('.pc-label').addEventListener('input', (e) => { col.label = e.target.value; upd(); });
     row.querySelector('.pc-width').addEventListener('input', (e) => { col.width = Math.max(0, Math.min(60, Number(e.target.value) || 0)); upd(); });
@@ -12435,6 +12766,7 @@ function renderPrintCfgColumns() {
     });
     wrap.appendChild(row);
   });
+  updateColSum();
 }
 
 function openPrintCfg() {
@@ -12481,7 +12813,7 @@ function bindPrintCfg() {
   sel('pcfg-style', 'style');
   /* v101: đổi kiểu phiếu phải dựng lại mục Cột theo bộ cột của kiểu mới —
      handler sel chung chỉ lưu + vẽ lại xem trước nên không tự làm việc này */
-  $('pcfg-style').addEventListener('change', () => renderPrintCfgColumns());
+  $('pcfg-style').addEventListener('change', () => { syncPrintStyleBlocks(); renderPrintCfgColumns(); });
   txt('pcfg-section', 'section'); txt('pcfg-formcode', 'formCode');
   chk('pcfg-centerdept', 'centerDept'); chk('pcfg-metacenter', 'metaCenter');
   $('btn-layout-export').addEventListener('click', downloadPrintLayout);
@@ -12538,7 +12870,13 @@ function bindPrintCfg() {
     printSettings.rightZone = $('pcfg-right-zone').value;
     syncRightZoneBlocks(); upd();
   });
-  sel('pcfg-docbox-style', 'docBoxStyle'); chk('pcfg-doc-barcode', 'docBarcode'); sel('pcfg-doc-barcode-size', 'docBarcodeSize');
+  sel('pcfg-docbox-style', 'docBoxStyle');
+  $('pcfg-doc-barcode').addEventListener('change', () => {
+    printSettings.docBarcode = $('pcfg-doc-barcode').checked;
+    syncPrintStyleBlocks();
+    upd();
+  });
+  sel('pcfg-doc-barcode-size', 'docBarcodeSize');
   for (let di = 0; di < 5; di++) {
     const dn = di + 1;
     $('pcfg-doc' + dn + '-on').addEventListener('change', (e) => { printSettings.docRows[di].on = e.target.checked; upd(); });
@@ -13492,7 +13830,9 @@ let currentTrayCode = '';  /* khay đang mở ở màn hình chi tiết */
 let trayHighlight = -1;     /* ô được làm nổi bật (vừa tìm thấy / vừa cắm) */
 let traySelected = -1;      /* ô đang chọn xem chi tiết */
 let trayTargetCell = -1;    /* ô trống đang chọn trước để cắm mẫu kế tiếp (v123) */
-let trayLabelSize = { w: 50, h: 30 };  /* khổ tem khay (mm), nhớ theo máy */
+let trayKskMode = false;    /* v127: chế độ chạm ô trên khay để phát hành nhanh mẫu KSK */
+let trayKskTypeFilter = ''; /* '' = tất cả loại KSK; hoặc typeId cụ thể */
+let trayLabelSize = { mode: 'a4', w: 175, h: 85, fitPage: true };  /* khổ tem khay, nhớ theo máy */
 
 function loadTrays() {
   try { trays = LabTrayCore.sanitizeTrays(JSON.parse(localStorage.getItem(TRAYS_KEY) || '[]')); }
@@ -13502,11 +13842,29 @@ function saveTrays() {
   safeStorageSet(TRAYS_KEY, JSON.stringify(trays));
   if (labSync && !applyingRemoteTrays) labSync.notifyTrays(trays);
 }
+function trayLabelSizeValue(sz) {
+  if (!sz || sz.mode === 'a4') return 'a4';
+  return sz.w + 'x' + sz.h;
+}
+function parseTrayLabelSize(val, fitPage) {
+  if (!val || val === 'a4') return { mode: 'a4', w: 175, h: 85, fitPage: true };
+  const parts = String(val).split('x').map((x) => parseInt(x, 10));
+  if (parts.length === 2 && parts[0] > 0 && parts[1] > 0) {
+    return { mode: 'custom', w: parts[0], h: parts[1], fitPage: fitPage !== false };
+  }
+  return { mode: 'a4', w: 175, h: 85, fitPage: true };
+}
 function loadTrayLabelSize() {
   try {
     const s = JSON.parse(localStorage.getItem(TRAYLABEL_KEY) || 'null');
-    if (s && Number.isFinite(s.w) && Number.isFinite(s.h) && s.w > 0 && s.h > 0) trayLabelSize = { w: s.w, h: s.h };
-  } catch (e) { /* giữ mặc định 50x30 */ }
+    if (s && s.mode === 'a4') {
+      trayLabelSize = { mode: 'a4', w: 175, h: 85, fitPage: true };
+      return;
+    }
+    if (s && Number.isFinite(s.w) && Number.isFinite(s.h) && s.w > 0 && s.h > 0) {
+      trayLabelSize = { mode: 'custom', w: s.w, h: s.h, fitPage: s.fitPage !== false };
+    }
+  } catch (e) { /* giữ mặc định A4 */ }
 }
 function saveTrayLabelSize() {
   safeStorageSet(TRAYLABEL_KEY, JSON.stringify(trayLabelSize));
@@ -13692,6 +14050,8 @@ function openTray(code, highlightIndex) {
   trayHighlight = Number.isInteger(highlightIndex) ? highlightIndex : -1;
   traySelected = trayHighlight;
   trayTargetCell = -1;
+  trayKskMode = false;
+  trayKskTypeFilter = inferTrayKskTypeId(tray);
   switchView('tray');
 }
 
@@ -13721,20 +14081,184 @@ function doTrayFind() {
     : 'Không tìm thấy mẫu <b>' + esc(q) + '</b> trong các khay trên máy này.';
 }
 
-/* ---------- Màn hình 1 khay ---------- */
+/* ---------- Màn hình 1 khay + phát hành nhanh KSK ---------- */
 
-function trayRecordStatusMap() {
+function isKskType(type) {
+  if (!type) return false;
+  if (typeof type.id === 'string' && type.id.indexOf('ksk-') === 0) return true;
+  const n = (type.name || '').toLowerCase();
+  return /\bksk\b/.test(n) || n.includes('khám sức khỏe');
+}
+
+function shortTypeTag(typeId, fallbackName) {
+  if (typeId === 'ksk-nuoc-tieu') return 'KSK NT';
+  if (typeId === 'ksk-shmd') return 'SH-MD';
+  if (typeId === 'ksk-ctm') return 'CTM';
+  const raw = (fallbackName || typeId || '').trim();
+  return raw.length > 14 ? raw.slice(0, 13) + '…' : raw;
+}
+
+function trayRecordsForSample(sampleId) {
+  if (!LabTrayCore.normalizeId(sampleId)) return [];
+  return store.getAll()
+    .filter((r) => LabTrayCore.sameId(r.testId, sampleId))
+    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+}
+
+function trayKskRecordsForSample(sampleId, filterTypeId) {
+  return trayRecordsForSample(sampleId).filter((r) => {
+    const t = getTestType(r.typeId);
+    if (!isKskType(t)) return false;
+    return !filterTypeId || r.typeId === filterTypeId;
+  });
+}
+
+function inferTrayKskTypeId(tray) {
+  if (!tray) return '';
+  const lbl = (tray.label || '').toLowerCase();
+  if (/\bctm\b/.test(lbl)) return 'ksk-ctm';
+  if (/sh[-\s]*md/.test(lbl)) return 'ksk-shmd';
+  if (/\bnt\b|nước\s*tiểu|nuoc\s*tieu/.test(lbl)) return 'ksk-nuoc-tieu';
+  const kskTypes = new Set();
+  (tray.positions || []).forEach((p) => {
+    if (!p) return;
+    trayKskRecordsForSample(p.sampleId, '').forEach((r) => kskTypes.add(r.typeId));
+  });
+  return kskTypes.size === 1 ? Array.from(kskTypes)[0] : '';
+}
+
+function formatTrayCellIdHtml(sampleId) {
+  const s = String(sampleId || '');
+  if (s.length >= 8) {
+    return '<span class="tc-id-head">' + esc(s.slice(0, -4)) + '</span><span class="tc-id-tail">' + esc(s.slice(-4)) + '</span>';
+  }
+  return esc(s);
+}
+
+function quickReleaseKskRecord(uid, tray, cellIndex, opts) {
+  const o = opts || {};
+  if (!requireOperator('phát hành nhanh KSK')) return { ok: false, reason: 'no-operator' };
+  const rec = store.getByUid(uid);
+  if (!rec) return { ok: false, reason: 'not-found' };
+  const type = getTestType(rec.typeId);
+  if (!isKskType(type)) return { ok: false, reason: 'not-ksk' };
+  if (isRejected(rec)) return { ok: false, reason: 'rejected' };
+  if (store.statusOf(rec) === 'released') return { ok: false, reason: 'already' };
+  const results = Object.assign({}, rec.results || {});
+  (type.fields || []).forEach((f) => {
+    if (f.type === 'tick' && !String(results[f.key] || '').trim()) {
+      results[f.key] = 'Đã có KQ';
+    }
+  });
+  const nowIso = new Date().toISOString();
+  const res = store.update(rec.uid, {
+    results,
+    resultAt: rec.resultAt || nowIso,
+    performer: rec.performer || currentOperator,
+    releaseAt: nowIso,
+    releaser: currentOperator,
+    deferReason: '',
+    deferNote: '',
+    deferAt: null,
+  });
+  if (!res.ok) {
+    if (!o.silent) toast(res.errors.join('. '));
+    return { ok: false, reason: 'update-failed', errors: res.errors };
+  }
+  const where = tray
+    ? ('từ khay ' + trayDisplayName(tray) + ' (' + tray.code + '), ô ' + LabTrayCore.posLabel(tray, cellIndex))
+    : '';
+  audit('release', 'Phát hành nhanh KSK' + (where ? ' ' + where : ''), res.record);
+  if (!o.silent) {
+    beepOk();
+    noteActivity();
+    if (navigator.vibrate) navigator.vibrate(45);
+    renderTrayDetail();
+    updateMascot();
+    toast('Đã phát hành nhanh ' + rec.testId + ' (' + shortTypeTag(rec.typeId, type.name) + ')');
+  }
+  return { ok: true, record: res.record };
+}
+
+function quickReleaseAllTrayKsk() {
+  const tray = currentTray();
+  if (!tray) return;
+  if (!requireOperator('phát hành hàng loạt KSK')) return;
+  const targets = [];
+  const seenUid = new Set();
+  (tray.positions || []).forEach((p, idx) => {
+    if (!p) return;
+    trayKskRecordsForSample(p.sampleId, trayKskTypeFilter).forEach((r) => {
+      if (seenUid.has(r.uid)) return;
+      if (isRejected(r) || store.statusOf(r) === 'released') return;
+      seenUid.add(r.uid);
+      targets.push({ rec: r, index: idx });
+    });
+  });
+  if (!targets.length) {
+    toast('Không còn mẫu KSK nào chưa phát hành trong khay này');
+    return;
+  }
+  const filterType = trayKskTypeFilter ? getTestType(trayKskTypeFilter) : null;
+  const typeDesc = filterType ? (' loại ' + filterType.name) : '';
+  if (!confirm('Đánh dấu Đã có KQ và phát hành nhanh ' + targets.length + ' mẫu KSK' + typeDesc + ' trong khay ' + trayDisplayName(tray) + '?')) return;
+  let okCount = 0;
+  targets.forEach((item) => {
+    const r = quickReleaseKskRecord(item.rec.uid, tray, item.index, { silent: true });
+    if (r.ok) okCount += 1;
+  });
+  beepOk();
+  noteActivity();
+  renderTrayDetail();
+  updateMascot();
+  toast('Đã phát hành nhanh ' + okCount + '/' + targets.length + ' mẫu KSK');
+}
+
+function trayRecordStatusMap(filterTypeId) {
   const map = new Map();
   const rank = { 'no-result': 4, 'pending-release': 3, released: 2, rejected: 1 };
   const labelOf = { 'no-result': 'Chưa kết quả', 'pending-release': 'Chờ phát hành', released: 'Đã phát hành', rejected: 'Đã từ chối' };
+  const bySample = new Map();
   store.getAll().forEach((r) => {
     const k = LabTrayCore.normalizeId(r.testId).toUpperCase();
     if (!k) return;
-    const st = isRejected(r) ? 'rejected' : store.statusOf(r);
-    const prev = map.get(k);
-    if (!prev || rank[st] > rank[prev.cls]) {
-      map.set(k, { cls: st, label: labelOf[st] || '' });
+    if (!bySample.has(k)) bySample.set(k, []);
+    bySample.get(k).push(r);
+  });
+  bySample.forEach((recs, k) => {
+    const kskRecs = recs.filter((r) => {
+      const t = getTestType(r.typeId);
+      if (!isKskType(t)) return false;
+      return !filterTypeId || r.typeId === filterTypeId;
+    });
+    const active = (filterTypeId && kskRecs.length) ? kskRecs : recs;
+    let bestCls = '';
+    active.forEach((r) => {
+      const st = isRejected(r) ? 'rejected' : store.statusOf(r);
+      if (!bestCls || rank[st] > rank[bestCls]) bestCls = st;
+    });
+    const kskAlive = kskRecs.filter((r) => !isRejected(r));
+    const kskReleased = kskAlive.filter((r) => store.statusOf(r) === 'released').length;
+    const kskUnreleased = kskAlive.length - kskReleased;
+    const kskRejected = kskRecs.length - kskAlive.length;
+    let typeTag = '';
+    if (active.length === 1) {
+      const t = getTestType(active[0].typeId);
+      typeTag = shortTypeTag(active[0].typeId, t ? t.name : active[0].typeId);
+    } else if (active.length > 1) {
+      const t0 = getTestType(active[0].typeId);
+      typeTag = shortTypeTag(active[0].typeId, t0 ? t0.name : active[0].typeId) + ' +' + (active.length - 1);
     }
+    map.set(k, {
+      cls: bestCls,
+      label: labelOf[bestCls] || '',
+      hasKsk: kskRecs.length > 0,
+      kskTotal: kskRecs.length,
+      kskReleased,
+      kskUnreleased,
+      kskRejected,
+      typeTag,
+    });
   });
   return map;
 }
@@ -13804,18 +14328,104 @@ function renderTrayDetail() {
   }
   if ($('chk-tray-append')) $('chk-tray-append').checked = !!appMeta.trayAppend;
   renderTrayUnplaced();
-  const stMap = trayRecordStatusMap();
+  const stMap = trayRecordStatusMap(trayKskMode ? trayKskTypeFilter : '');
+  const kskAllMap = trayRecordStatusMap('');
+  let totalKsk = 0;
+  let releasedKsk = 0;
+  let unreleasedKsk = 0;
+  const seenSampleKsk = new Set();
+  tray.positions.forEach((p) => {
+    if (!p) return;
+    const k = LabTrayCore.normalizeId(p.sampleId).toUpperCase();
+    if (!k || seenSampleKsk.has(k)) return;
+    seenSampleKsk.add(k);
+    trayKskRecordsForSample(p.sampleId, trayKskTypeFilter).forEach((r) => {
+      if (isRejected(r)) return;
+      totalKsk += 1;
+      if (store.statusOf(r) === 'released') releasedKsk += 1;
+      else unreleasedKsk += 1;
+    });
+  });
+  let anyKskOnTray = totalKsk > 0;
+  if (!anyKskOnTray) {
+    anyKskOnTray = tray.positions.some((p) => {
+      if (!p) return false;
+      const info = kskAllMap.get(LabTrayCore.normalizeId(p.sampleId).toUpperCase());
+      return !!(info && info.hasKsk);
+    });
+  }
+  const kskBar = $('tray-ksk-bar');
+  if (kskBar) {
+    kskBar.classList.toggle('hidden', !anyKskOnTray && !trayKskMode);
+    const sel = $('tray-ksk-type');
+    if (sel) {
+      const kskTypes = getTestTypes().filter(isKskType);
+      const optsHtml = '<option value="">Tất cả loại KSK</option>' + kskTypes.map((t) =>
+        '<option value="' + esc(t.id) + '">' + esc(t.name) + '</option>').join('');
+      if (sel.innerHTML !== optsHtml) sel.innerHTML = optsHtml;
+      sel.value = kskTypes.some((t) => t.id === trayKskTypeFilter) ? trayKskTypeFilter : '';
+    }
+    const statsEl = $('tray-ksk-stats');
+    if (statsEl) {
+      statsEl.textContent = totalKsk
+        ? ('KSK trên khay: đã phát hành ' + releasedKsk + '/' + totalKsk + (unreleasedKsk ? ' · còn ' + unreleasedKsk : ' · đã xong hết'))
+        : 'Chưa có mẫu KSK khớp bộ lọc trên khay';
+    }
+    const modeBtn = $('btn-tray-ksk-mode');
+    if (modeBtn) {
+      modeBtn.classList.toggle('active', trayKskMode);
+      modeBtn.setAttribute('aria-pressed', trayKskMode ? 'true' : 'false');
+      modeBtn.textContent = trayKskMode ? '⚡ Đang bật Phát hành nhanh KSK (chạm để tắt)' : '⚡ Chạm ô phát hành nhanh KSK';
+    }
+    const hintEl = $('tray-ksk-hint');
+    if (hintEl) hintEl.classList.toggle('hidden', !trayKskMode);
+    const allBtn = $('btn-tray-ksk-all');
+    if (allBtn) {
+      allBtn.disabled = unreleasedKsk === 0;
+      allBtn.textContent = unreleasedKsk ? ('✓ Phát hành tất cả KSK (' + unreleasedKsk + ')') : '✓ Đã phát hành hết KSK';
+    }
+  }
+  const compact = !!appMeta.trayCompact;
+  const wideBtn = $('btn-tray-view-wide');
+  const compBtn = $('btn-tray-view-compact');
+  if (wideBtn) wideBtn.classList.toggle('active', !compact);
+  if (compBtn) compBtn.classList.toggle('active', compact);
   const grid = $('tray-grid');
-  grid.style.gridTemplateColumns = 'repeat(' + tray.cols + ', minmax(52px, 1fr))';
+  grid.classList.toggle('compact', compact);
+  grid.style.gridTemplateColumns = 'repeat(' + tray.cols + ', minmax(' + (compact ? '68px' : '96px') + ', 1fr))';
   grid.innerHTML = tray.positions.map((p, i) => {
-    const cls = 'tray-cell' + (p ? ' filled' : '') + (i === traySelected ? ' selected' : '') + (i === trayHighlight ? ' highlight' : '') + (!p && i === trayTargetCell ? ' target' : '');
     const st = p ? stMap.get(LabTrayCore.normalizeId(p.sampleId).toUpperCase()) : null;
+    const isRelCell = !!(st && st.cls === 'released');
+    const isKskReady = !!(trayKskMode && st && st.kskUnreleased > 0);
+    const isKskDim = !!(trayKskMode && p && (!st || !st.hasKsk));
+    const cls = 'tray-cell'
+      + (p ? ' filled' : '')
+      + (isRelCell ? ' st-cell-released' : '')
+      + (isKskReady ? ' ksk-ready' : '')
+      + (isKskDim ? ' ksk-dim' : '')
+      + (i === traySelected ? ' selected' : '')
+      + (i === trayHighlight ? ' highlight' : '')
+      + (!p && i === trayTargetCell ? ' target' : '');
     const tip = p ? (p.sampleId + (st && st.label ? ' · ' + st.label : '')) : LabTrayCore.posLabel(tray, i);
     const dot = st ? '<span class="tc-dot st-' + st.cls + '"></span>' : '';
+    let subHtml = '';
+    if (p) {
+      if (isKskReady) {
+        const tag = st && st.typeTag ? st.typeTag : 'KSK';
+        subHtml = '<span class="tc-sub">⚡ ' + esc(tag) + '</span>';
+      } else if (isRelCell) {
+        subHtml = '<span class="tc-sub">✓ ' + esc((st && st.typeTag) ? st.typeTag : 'Đã PH') + '</span>';
+      } else if (st && st.typeTag) {
+        subHtml = '<span class="tc-sub">' + esc(st.typeTag) + '</span>';
+      } else if (p.typeName) {
+        subHtml = '<span class="tc-sub">' + esc(shortTypeTag('', p.typeName)) + '</span>';
+      }
+    }
     return '<button type="button" class="' + cls + '" data-tray-cell="' + i + '" title="' + esc(tip) + '">'
       + dot
       + '<span class="tc-pos">' + esc(LabTrayCore.posLabel(tray, i)) + '</span>'
-      + '<span class="tc-id">' + (p ? esc(p.sampleId) : '·') + '</span></button>';
+      + '<span class="tc-id">' + (p ? formatTrayCellIdHtml(p.sampleId) : '·') + '</span>'
+      + subHtml + '</button>';
   }).join('');
   renderTrayCellPanel();
   const hist = $('tray-history');
@@ -13836,14 +14446,64 @@ function renderTrayCellPanel() {
     panel.innerHTML = '';
     return;
   }
-  const p = tray.positions[traySelected];
+  const idx = traySelected;
+  const p = tray.positions[idx];
+  const recs = trayRecordsForSample(p.sampleId);
+  const unrelKsk = recs.filter((r) => isKskType(getTestType(r.typeId)) && !isRejected(r) && store.statusOf(r) !== 'released');
+  const recsHtml = recs.length
+    ? '<div class="tcp-recs">' + recs.map((r) => {
+        const t = getTestType(r.typeId);
+        const tName = t ? t.name : r.typeId;
+        const st = store.statusOf(r);
+        const rej = isRejected(r);
+        const canQuickKsk = isKskType(t) && !rej && st !== 'released';
+        const badgeCls = rej ? 'rejected' : st;
+        const badgeText = rej ? ('Từ chối: ' + rejectReasonLabel(r)) : (STATUS_LABEL[st] || '');
+        return '<div class="tcp-rec-row">'
+          + '<div class="tcp-rec-info"><b>' + esc(tName) + '</b> <span class="status-tag ' + badgeCls + '">' + esc(badgeText) + '</span></div>'
+          + '<div class="tcp-rec-acts">'
+          + (canQuickKsk ? '<button type="button" class="mini-btn primary" data-tcp-ksk="' + esc(r.uid) + '">⚡ Phát hành nhanh</button>' : '')
+          + '<button type="button" class="mini-btn" data-tcp-open="' + esc(r.uid) + '">Xem / KQ</button>'
+          + '</div></div>';
+      }).join('')
+      + (unrelKsk.length > 1
+        ? '<button type="button" id="btn-tray-ksk-cell-all" class="primary-btn small" style="margin-top:4px">✓ Phát hành tất cả KSK của ID này (' + unrelKsk.length + ')</button>'
+        : '')
+      + '</div>'
+    : '';
   panel.classList.remove('hidden');
   panel.innerHTML = '<div class="tcp-id">' + esc(p.sampleId) + '</div>'
-    + '<div>Ô <b>' + esc(LabTrayCore.posLabel(tray, traySelected)) + '</b> · khay ' + esc(trayDisplayName(tray)) + ' (' + esc(tray.code) + ')</div>'
-    + (p.typeName ? '<div>Loại: ' + esc(p.typeName) + '</div>' : '')
+    + '<div>Ô <b>' + esc(LabTrayCore.posLabel(tray, idx)) + '</b> · khay ' + esc(trayDisplayName(tray)) + ' (' + esc(tray.code) + ')</div>'
+    + (p.typeName && !recs.length ? '<div>Loại: ' + esc(p.typeName) + '</div>' : '')
     + '<div>Cắm lúc ' + esc(p.at ? fmtFull(p.at) : '—') + (p.by ? ' · ' + esc(p.by) : '') + '</div>'
+    + recsHtml
     + '<div class="summary-actions"><button type="button" id="btn-tray-remove" class="primary-btn outline">Rút mẫu khỏi ô</button>'
     + '<button type="button" id="btn-tray-cell-close" class="primary-btn">Đóng</button></div>';
+  panel.querySelectorAll('[data-tcp-ksk]').forEach((btn) => {
+    btn.addEventListener('click', () => quickReleaseKskRecord(btn.dataset.tcpKsk, tray, idx));
+  });
+  panel.querySelectorAll('[data-tcp-open]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const rec = store.getByUid(btn.dataset.tcpOpen);
+      if (!rec) { toast('Không tìm thấy bản ghi mẫu'); return; }
+      if (store.hasResult(rec) || isRejected(rec)) openSummary(rec.uid); else openForm(rec.uid);
+    });
+  });
+  const cellAllBtn = $('btn-tray-ksk-cell-all');
+  if (cellAllBtn) {
+    cellAllBtn.addEventListener('click', () => {
+      if (!requireOperator('phát hành nhanh KSK')) return;
+      let count = 0;
+      unrelKsk.forEach((r) => {
+        if (quickReleaseKskRecord(r.uid, tray, idx, { silent: true }).ok) count += 1;
+      });
+      beepOk();
+      noteActivity();
+      renderTrayDetail();
+      updateMascot();
+      toast('Đã phát hành nhanh ' + count + ' ống KSK của mẫu ' + p.sampleId);
+    });
+  }
   $('btn-tray-remove').addEventListener('click', removeSelectedTrayCell);
   $('btn-tray-cell-close').addEventListener('click', () => { traySelected = -1; renderTrayDetail(); });
 }
@@ -14012,11 +14672,8 @@ function updateTrayFormCapacity() {
 
 function createTrayFromForm() {
   if (!requireOperator('tạo khay')) return;
-  const parts = ($('tf-labelsize').value || '50x30').split('x').map((x) => parseInt(x, 10));
-  if (parts.length === 2 && parts[0] > 0 && parts[1] > 0) {
-    trayLabelSize = { w: parts[0], h: parts[1] };
-    saveTrayLabelSize();
-  }
+  trayLabelSize = parseTrayLabelSize($('tf-labelsize').value, trayLabelSize.fitPage);
+  saveTrayLabelSize();
   const retVal = $('tf-retention') ? $('tf-retention').value : '';
   const res = LabTrayCore.createTray({
     label: $('tf-label').value,
@@ -14037,8 +14694,7 @@ function createTrayFromForm() {
 
 /* ---------- In tem barcode khay ---------- */
 
-/* Vẽ barcode Code39 của mã khay lên canvas (thanh hẹp 6px, rộng 15px,
-   vùng trắng 2 đầu 30px — in ra máy in tem vẫn đọc được) */
+/* Vẽ barcode Code39 của mã khay lên canvas (giữ tương thích cho các module cần raster) */
 function drawTrayBarcode(canvas, code) {
   const segs = LabTrayCore.code39Segments(code);
   if (!segs || !canvas || !canvas.getContext) return false;
@@ -14060,6 +14716,85 @@ function drawTrayBarcode(canvas, code) {
   return true;
 }
 
+/* v127: vẽ barcode vector SVG Code128 sắc nét ở mọi mức zoom / PDF A4 / máy in tem */
+function buildCode128Svg(text, idAttr) {
+  const bits = code128Pattern(text);
+  if (!bits) return '';
+  let rects = '';
+  let i = 0;
+  while (i < bits.length) {
+    if (bits[i] === '1') {
+      const start = i;
+      while (i < bits.length && bits[i] === '1') i += 1;
+      rects += '<rect x="' + start + '" y="0" width="' + (i - start) + '" height="100" fill="#000"/>';
+    } else {
+      i += 1;
+    }
+  }
+  return '<svg' + (idAttr ? ' id="' + esc(idAttr) + '"' : '')
+    + ' class="tl-barcode" viewBox="0 0 ' + bits.length + ' 100"'
+    + ' preserveAspectRatio="none" shape-rendering="crispEdges" role="img" aria-label="Barcode ' + esc(text) + '">'
+    + '<rect width="100%" height="100%" fill="#fff"/>' + rects + '</svg>';
+}
+
+function renderTrayLabelHtml(tray, sz, forPreview) {
+  const s = sz || { mode: 'a4', w: 175, h: 85, fitPage: true };
+  const isA4 = s.mode === 'a4';
+  const fit = !isA4 && s.fitPage !== false;
+  const w = s.w || 50;
+  const h = s.h || 30;
+  const svgId = forPreview ? 'tray-label-preview-svg' : 'tray-label-svg';
+  const barcodeHtml = buildCode128Svg(tray.code, svgId);
+  const cls = 'tray-label-sheet ' + (isA4 ? 'tl-a4' : (fit ? 'tl-fit' : 'tl-exact'));
+  let boxStyle = '';
+  let labelStyle = '';
+  let codeStyle = '';
+  let metaStyle = '';
+  if (!isA4 && !fit) {
+    boxStyle = ' style="width:' + w + 'mm;height:' + h + 'mm"';
+    labelStyle = ' style="font-size:' + Math.max(8.5, Math.round(h * 0.42 * 10) / 10) + 'pt"';
+    codeStyle = ' style="font-size:' + Math.max(7.5, Math.round(h * 0.30 * 10) / 10) + 'pt"';
+    metaStyle = ' style="font-size:' + Math.max(6, Math.round(h * 0.20 * 10) / 10) + 'pt"';
+  } else if (fit) {
+    boxStyle = ' style="--tl-w:' + w + ';--tl-h:' + h + ';aspect-ratio:' + w + ' / ' + h + '"';
+  }
+  const bcWrap = (!isA4 && !fit)
+    ? barcodeHtml.replace('<svg ', '<svg style="height:' + Math.max(13, Math.round(h * 0.48)) + 'mm" ')
+    : barcodeHtml;
+  return '<div class="' + cls + '"' + boxStyle + '>'
+    + '<div class="tl-label"' + labelStyle + '>' + esc(trayDisplayName(tray)) + '</div>'
+    + bcWrap
+    + '<div class="tl-code"' + codeStyle + '>' + esc(tray.code) + '</div>'
+    + '<div class="tl-meta"' + metaStyle + '>' + tray.rows + ' hàng × ' + tray.cols + ' cột · ' + esc(fmtList(tray.createdAt).slice(0, 10)) + '</div>'
+    + '</div>';
+}
+
+function renderTrayPrintPreview() {
+  const tray = currentTray();
+  const pv = $('tray-print-preview');
+  if (!tray || !pv) return;
+  const fitRow = $('tray-print-fit-row');
+  if (fitRow) fitRow.classList.toggle('hidden', trayLabelSize.mode === 'a4');
+  pv.innerHTML = renderTrayLabelHtml(tray, trayLabelSize, true);
+}
+
+function openTrayPrintModal() {
+  const tray = currentTray();
+  if (!tray) return;
+  const sel = $('tray-print-size');
+  const fit = $('tray-print-fit');
+  if (sel) sel.value = trayLabelSizeValue(trayLabelSize);
+  if (fit) fit.checked = trayLabelSize.fitPage !== false;
+  renderTrayPrintPreview();
+  const m = $('tray-print-modal');
+  if (m) m.classList.remove('hidden');
+}
+
+function closeTrayPrintModal() {
+  const m = $('tray-print-modal');
+  if (m) m.classList.add('hidden');
+}
+
 /* In tem qua đúng đường in của app (#print-area + printSheet, F29/F30):
    dựng tem vào #print-area, đặt printAreaKind = 'traylabel' để beforeprint
    không dựng lại tờ kết quả đè lên, bơm @page theo khổ tem đã chọn;
@@ -14067,24 +14802,31 @@ function drawTrayBarcode(canvas, code) {
 function printTrayLabel() {
   const tray = currentTray();
   if (!tray) return;
-  const w = trayLabelSize.w;
-  const h = trayLabelSize.h;
+  const isA4 = trayLabelSize.mode === 'a4';
+  const w = isA4 ? 210 : trayLabelSize.w;
+  const h = isA4 ? 297 : trayLabelSize.h;
   const area = $('print-area');
-  area.innerHTML = '<div class="tray-label-sheet" style="width:' + w + 'mm;height:' + h + 'mm">'
-    + '<div class="tl-label" style="font-size:' + Math.max(8.5, Math.round(h * 0.50 * 10) / 10) + 'pt">' + esc(trayDisplayName(tray)) + '</div>'
-    + '<canvas class="tl-barcode" id="tray-label-canvas" style="height:' + Math.max(8, Math.round(h * 0.36)) + 'mm"></canvas>'
-    + '<div class="tl-code" style="font-size:' + Math.max(7.5, Math.round(h * 0.34 * 10) / 10) + 'pt">' + esc(tray.code) + '</div>'
-    + '<div class="tl-meta" style="font-size:' + Math.max(6, Math.round(h * 0.22 * 10) / 10) + 'pt">' + tray.rows + ' hàng × ' + tray.cols + ' cột · ' + esc(fmtList(tray.createdAt).slice(0, 10)) + '</div></div>';
-  drawTrayBarcode($('tray-label-canvas'), tray.code);
+  area.innerHTML = renderTrayLabelHtml(tray, trayLabelSize, false);
   let st = $('tray-page-style');
   if (!st) {
     st = document.createElement('style');
     st.id = 'tray-page-style';
     document.head.appendChild(st);
   }
-  st.textContent = '@page { size: ' + w + 'mm ' + h + 'mm; margin: 0; }';
+  st.textContent = isA4
+    ? '@page { size: A4 portrait; margin: 12mm; }'
+    : '@page { size: ' + trayLabelSize.w + 'mm ' + trayLabelSize.h + 'mm; margin: 0; }';
   printAreaKind = 'traylabel';
-  printSheet();
+  closeTrayPrintModal();
+  printSheet({
+    kind: 'traylabel',
+    pageSize: isA4 ? 'A4' : 'custom',
+    orient: isA4 ? 'portrait' : (w >= h ? 'landscape' : 'portrait'),
+    widthMm: w,
+    heightMm: h,
+    marginMm: isA4 ? 12 : 0,
+    jobName: 'LabEntry-TemKhay-' + tray.code,
+  });
 }
 
 function init() {
@@ -14187,7 +14929,7 @@ function init() {
   $('btn-audit').addEventListener('click', () => switchView('audit'));
   /* F33: tab Lưu mẫu */
   $('btn-tray-new').addEventListener('click', () => {
-    $('tf-labelsize').value = trayLabelSize.w + 'x' + trayLabelSize.h;
+    $('tf-labelsize').value = trayLabelSizeValue(trayLabelSize);
     if ($('tf-retention')) $('tf-retention').value = '';
     updateTrayFormCapacity();
     switchView('trayform');
@@ -14218,7 +14960,55 @@ function init() {
       toast(appMeta.trayAppend ? 'Đã bật cắm tiếp sau ô cuối' : 'Đã về cắm vào ô trống đầu tiên');
     });
   }
-  $('btn-tray-print').addEventListener('click', printTrayLabel);
+  $('btn-tray-print').addEventListener('click', openTrayPrintModal);
+  if ($('tray-print-size')) {
+    $('tray-print-size').addEventListener('change', () => {
+      const fit = $('tray-print-fit') ? $('tray-print-fit').checked : true;
+      trayLabelSize = parseTrayLabelSize($('tray-print-size').value, fit);
+      saveTrayLabelSize();
+      renderTrayPrintPreview();
+    });
+  }
+  if ($('tray-print-fit')) {
+    $('tray-print-fit').addEventListener('change', () => {
+      const val = $('tray-print-size') ? $('tray-print-size').value : trayLabelSizeValue(trayLabelSize);
+      trayLabelSize = parseTrayLabelSize(val, $('tray-print-fit').checked);
+      saveTrayLabelSize();
+      renderTrayPrintPreview();
+    });
+  }
+  if ($('btn-tray-print-go')) $('btn-tray-print-go').addEventListener('click', printTrayLabel);
+  if ($('btn-tray-print-close')) $('btn-tray-print-close').addEventListener('click', closeTrayPrintModal);
+  if ($('tray-print-modal')) $('tray-print-modal').addEventListener('click', (e) => { if (e.target === $('tray-print-modal')) closeTrayPrintModal(); });
+  if ($('btn-tray-ksk-mode')) {
+    $('btn-tray-ksk-mode').addEventListener('click', () => {
+      trayKskMode = !trayKskMode;
+      traySelected = -1;
+      trayTargetCell = -1;
+      renderTrayDetail();
+    });
+  }
+  if ($('tray-ksk-type')) {
+    $('tray-ksk-type').addEventListener('change', () => {
+      trayKskTypeFilter = $('tray-ksk-type').value || '';
+      renderTrayDetail();
+    });
+  }
+  if ($('btn-tray-ksk-all')) $('btn-tray-ksk-all').addEventListener('click', quickReleaseAllTrayKsk);
+  if ($('btn-tray-view-wide')) {
+    $('btn-tray-view-wide').addEventListener('click', () => {
+      appMeta.trayCompact = false;
+      saveMeta();
+      renderTrayDetail();
+    });
+  }
+  if ($('btn-tray-view-compact')) {
+    $('btn-tray-view-compact').addEventListener('click', () => {
+      appMeta.trayCompact = true;
+      saveMeta();
+      renderTrayDetail();
+    });
+  }
   $('btn-tray-place').addEventListener('click', placeFromTrayInput);
   $('tray-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') placeFromTrayInput(); });
   $('btn-tray-scan').addEventListener('click', () => openScanner('tray'));
@@ -14260,7 +15050,35 @@ function init() {
     const idx = parseInt(cell.dataset.trayCell, 10);
     const tray = currentTray();
     if (!tray) return;
-    if (tray.positions[idx]) {
+    const p = tray.positions[idx];
+    if (p) {
+      if (trayKskMode) {
+        const allKsk = trayKskRecordsForSample(p.sampleId, trayKskTypeFilter);
+        const unrel = allKsk.filter((r) => !isRejected(r) && store.statusOf(r) !== 'released');
+        if (unrel.length === 1) {
+          trayHighlight = idx;
+          traySelected = -1;
+          trayTargetCell = -1;
+          quickReleaseKskRecord(unrel[0].uid, tray, idx);
+          return;
+        }
+        traySelected = idx;
+        trayHighlight = -1;
+        trayTargetCell = -1;
+        renderTrayDetail();
+        if (unrel.length > 1) {
+          toast('Mẫu ' + p.sampleId + ' có ' + unrel.length + ' ống KSK — chọn ống cần phát hành bên dưới');
+          const pan = $('tray-cell-panel');
+          if (pan && pan.scrollIntoView) { try { pan.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (err) {} }
+        } else if (allKsk.length > 0 && allKsk.every((r) => store.statusOf(r) === 'released')) {
+          toast('Mẫu ' + p.sampleId + ' đã phát hành KSK rồi');
+        } else if (allKsk.length > 0 && allKsk.every((r) => isRejected(r))) {
+          toast('Mẫu ' + p.sampleId + ' đang bị từ chối');
+        } else {
+          toast('Mẫu ' + p.sampleId + ' không thuộc loại KSK đang chọn');
+        }
+        return;
+      }
       traySelected = idx;
       trayHighlight = -1;
       trayTargetCell = -1;

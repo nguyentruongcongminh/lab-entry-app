@@ -16,6 +16,8 @@ import android.webkit.WebView;
 
 import com.getcapacitor.BridgeActivity;
 
+import org.json.JSONObject;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
@@ -83,6 +85,41 @@ public class LabFileBridge {
 
     @JavascriptInterface
     public void print() {
+        printWithOptions("{}");
+    }
+
+    @JavascriptInterface
+    public void printWithOptions(String optionsJson) {
+        String pageSize = "A4";
+        String orient = "portrait";
+        int widthMm = 0;
+        int heightMm = 0;
+        int marginMm = -1;
+        String jobName = "LabEntry";
+        try {
+            if (optionsJson != null && !optionsJson.trim().isEmpty()) {
+                JSONObject obj = new JSONObject(optionsJson);
+                pageSize = obj.optString("pageSize", "A4");
+                orient = obj.optString("orient", "portrait");
+                widthMm = obj.optInt("widthMm", 0);
+                heightMm = obj.optInt("heightMm", 0);
+                marginMm = obj.optInt("marginMm", -1);
+                String rawJob = obj.optString("jobName", "LabEntry").trim();
+                if (!rawJob.isEmpty()) {
+                    jobName = rawJob.length() > 64 ? rawJob.substring(0, 64) : rawJob;
+                }
+            }
+        } catch (Exception ignored) {
+            /* Giữ thông số mặc định nếu JSON truyền sang lỗi */
+        }
+
+        final String finalPageSize = pageSize;
+        final String finalOrient = orient;
+        final int finalWidthMm = widthMm;
+        final int finalHeightMm = heightMm;
+        final int finalMarginMm = marginMm;
+        final String finalJobName = jobName;
+
         activity.runOnUiThread(() -> {
             try {
                 WebView webView = (activity instanceof BridgeActivity)
@@ -90,8 +127,30 @@ public class LabFileBridge {
                 if (webView == null) return;
                 PrintManager pm = (PrintManager) activity.getSystemService(Context.PRINT_SERVICE);
                 if (pm == null) return;
-                PrintDocumentAdapter adapter = webView.createPrintDocumentAdapter("LabEntry");
-                pm.print("LabEntry", adapter, new PrintAttributes.Builder().build());
+                PrintAttributes.Builder builder = new PrintAttributes.Builder()
+                        .setColorMode(PrintAttributes.COLOR_MODE_COLOR);
+                if ("custom".equalsIgnoreCase(finalPageSize) && finalWidthMm >= 20 && finalHeightMm >= 15) {
+                    int wMils = Math.max(500, Math.round(finalWidthMm * 1000f / 25.4f));
+                    int hMils = Math.max(500, Math.round(finalHeightMm * 1000f / 25.4f));
+                    PrintAttributes.MediaSize ms = new PrintAttributes.MediaSize(
+                            "LAB_LABEL_" + finalWidthMm + "x" + finalHeightMm,
+                            finalWidthMm + "x" + finalHeightMm + " mm",
+                            Math.min(wMils, hMils),
+                            Math.max(wMils, hMils));
+                    ms = finalWidthMm > finalHeightMm ? ms.asLandscape() : ms.asPortrait();
+                    builder.setMediaSize(ms);
+                    if (finalMarginMm == 0) {
+                        builder.setMinMargins(PrintAttributes.Margins.NO_MARGINS);
+                    }
+                } else {
+                    PrintAttributes.MediaSize ms = "A5".equalsIgnoreCase(finalPageSize)
+                            ? PrintAttributes.MediaSize.ISO_A5
+                            : PrintAttributes.MediaSize.ISO_A4;
+                    ms = "landscape".equalsIgnoreCase(finalOrient) ? ms.asLandscape() : ms.asPortrait();
+                    builder.setMediaSize(ms);
+                }
+                PrintDocumentAdapter adapter = webView.createPrintDocumentAdapter(finalJobName);
+                pm.print(finalJobName, adapter, builder.build());
             } catch (Exception ignored) {
                 /* Không in được thì thôi — phía web không có kênh báo lỗi đồng bộ */
             }

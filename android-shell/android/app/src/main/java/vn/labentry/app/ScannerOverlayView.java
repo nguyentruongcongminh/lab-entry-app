@@ -67,7 +67,7 @@ public class ScannerOverlayView extends View {
         float boxW = w * 0.88f;
         float boxH = Math.max(dp(92f), Math.min(dp(156f), h * 0.22f));
         float left = (w - boxW) / 2f;
-        float top = (h - boxH) * 0.47f;
+        float top = (h - boxH) * 0.42f;
         reticle.set(left, top, left + boxW, top + boxH);
     }
 

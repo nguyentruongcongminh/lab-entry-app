@@ -92,6 +92,9 @@ public class LabScannerBridge {
     private Button torchBtn;
     private Button zoomBtn;
     private Button captureBtn;
+    private LinearLayout topBar;
+    private LinearLayout toolsRow;
+    private LinearLayout bottomBar;
 
     private ProcessCameraProvider cameraProvider;
     private Camera activeCamera;
@@ -201,6 +204,10 @@ public class LabScannerBridge {
             if (rootOverlay == null) return;
             if (open) {
                 rootOverlay.setVisibility(pause ? View.GONE : View.VISIBLE);
+                if (!pause) {
+                    applyCurrentOverlayInsets(null);
+                    ViewCompat.requestApplyInsets(rootOverlay);
+                }
             }
         });
     }
@@ -356,6 +363,14 @@ public class LabScannerBridge {
         }
 
         rootOverlay.setVisibility(View.VISIBLE);
+        applyCurrentOverlayInsets(null);
+        ViewCompat.requestApplyInsets(rootOverlay);
+        rootOverlay.post(() -> {
+            if (!destroyed && rootOverlay != null) {
+                applyCurrentOverlayInsets(null);
+                ViewCompat.requestApplyInsets(rootOverlay);
+            }
+        });
         startCameraX();
     }
 
@@ -409,7 +424,7 @@ public class LabScannerBridge {
         rootOverlay.addView(overlayView);
 
         /* Thanh trên: Tiêu đề + Loại XN + nút Đổi loại + nút Đóng */
-        LinearLayout topBar = new LinearLayout(activity);
+        topBar = new LinearLayout(activity);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setBackgroundColor(0xCC0F172A);
@@ -460,7 +475,7 @@ public class LabScannerBridge {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         rootOverlay.addView(bottomWrap, botLp);
 
-        LinearLayout toolsRow = new LinearLayout(activity);
+        toolsRow = new LinearLayout(activity);
         toolsRow.setOrientation(LinearLayout.HORIZONTAL);
         toolsRow.setGravity(Gravity.END);
         toolsRow.setPadding(dp(14), dp(6), dp(14), dp(10));
@@ -478,7 +493,7 @@ public class LabScannerBridge {
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
         bottomWrap.addView(toolsRow);
 
-        LinearLayout bottomBar = new LinearLayout(activity);
+        bottomBar = new LinearLayout(activity);
         bottomBar.setOrientation(LinearLayout.VERTICAL);
         bottomBar.setBackgroundColor(0xEB0F172A);
         bottomBar.setPadding(dp(14), dp(12), dp(14), dp(14));
@@ -535,15 +550,84 @@ public class LabScannerBridge {
         btnRow.addView(stopBtn, new LinearLayout.LayoutParams(0, dp(48), 1f));
         bottomBar.addView(btnRow);
 
-        /* Tôn trọng thanh trạng thái và thanh cử chỉ (Android 15 edge-to-edge) */
+        /* Tôn trọng thanh trạng thái, phần khuyết màn hình và thanh điều hướng/cử chỉ (Android 15 edge-to-edge) */
         ViewCompat.setOnApplyWindowInsetsListener(rootOverlay, (v, insets) -> {
-            Insets sys = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            topBar.setPadding(dp(14), dp(10) + sys.top, dp(14), dp(10));
-            bottomBar.setPadding(dp(14), dp(12), dp(14), dp(14) + sys.bottom);
+            applyCurrentOverlayInsets(insets);
             return insets;
+        });
+        rootOverlay.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                applyCurrentOverlayInsets(null);
+                ViewCompat.requestApplyInsets(v);
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {}
         });
 
         content.addView(rootOverlay);
+        applyCurrentOverlayInsets(null);
+        ViewCompat.requestApplyInsets(rootOverlay);
+        rootOverlay.post(() -> {
+            if (!destroyed && rootOverlay != null) {
+                applyCurrentOverlayInsets(null);
+                ViewCompat.requestApplyInsets(rootOverlay);
+            }
+        });
+    }
+
+    private void applyOverlayBarInsets(int top, int bottom, int left, int right) {
+        if (topBar != null) {
+            topBar.setPadding(dp(14) + left, dp(10) + top, dp(14) + right, dp(10));
+        }
+        if (toolsRow != null) {
+            toolsRow.setPadding(dp(14) + left, dp(6), dp(14) + right, dp(10));
+        }
+        if (bottomBar != null) {
+            bottomBar.setPadding(dp(14) + left, dp(12), dp(14) + right, dp(14) + bottom);
+        }
+    }
+
+    private Insets computeContentOverlapInsets() {
+        View decor = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
+        ViewGroup content = activity.findViewById(android.R.id.content);
+        WindowInsetsCompat rootInsets = decor != null ? ViewCompat.getRootWindowInsets(decor) : null;
+        if (rootInsets == null && content != null) rootInsets = ViewCompat.getRootWindowInsets(content);
+        if (rootInsets == null) return Insets.NONE;
+        Insets sys = rootInsets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+        if (decor != null && content != null
+                && decor.getWidth() > 0 && decor.getHeight() > 0
+                && content.getWidth() > 0 && content.getHeight() > 0) {
+            int[] dLoc = new int[2];
+            int[] cLoc = new int[2];
+            decor.getLocationOnScreen(dLoc);
+            content.getLocationOnScreen(cLoc);
+            int topGap = Math.max(0, cLoc[1] - dLoc[1]);
+            int bottomGap = Math.max(0, (dLoc[1] + decor.getHeight()) - (cLoc[1] + content.getHeight()));
+            int leftGap = Math.max(0, cLoc[0] - dLoc[0]);
+            int rightGap = Math.max(0, (dLoc[0] + decor.getWidth()) - (cLoc[0] + content.getWidth()));
+            return Insets.of(
+                    Math.max(0, sys.left - leftGap),
+                    Math.max(0, sys.top - topGap),
+                    Math.max(0, sys.right - rightGap),
+                    Math.max(0, sys.bottom - bottomGap)
+            );
+        }
+        return sys;
+    }
+
+    private void applyCurrentOverlayInsets(WindowInsetsCompat dispatched) {
+        Insets disp = dispatched != null
+                ? dispatched.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout())
+                : Insets.NONE;
+        Insets overlap = computeContentOverlapInsets();
+        applyOverlayBarInsets(
+                Math.max(disp.top, overlap.top),
+                Math.max(disp.bottom, overlap.bottom),
+                Math.max(disp.left, overlap.left),
+                Math.max(disp.right, overlap.right)
+        );
     }
 
     private void setupTouchGestures(View touchTarget) {

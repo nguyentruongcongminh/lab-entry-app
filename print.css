@@ -2,9 +2,18 @@
    Kiểu dáng của tờ (font, kẻ bảng, mật độ...) nằm ở styles.css dưới các lớp .sheet
    để dùng chung với khung xem trước trong trang Tùy chỉnh bản in. */
 @media print {
-  body { padding: 0; background: #fff; max-width: none; border: none; }
+  html, body, body.dark {
+    padding: 0 !important; margin: 0 !important;
+    background: #fff !important; color: #000 !important;
+    color-scheme: light !important;
+    max-width: none !important; border: none !important;
+  }
   body > *:not(#print-area) { display: none !important; }
-  #print-area { display: block !important; }
+  #print-area { display: block !important; background: #fff !important; color: #000 !important; }
+  .sheet, .sheet *, .ho-sheet, .ho-sheet *, .tray-label-sheet, .tray-label-sheet * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
   /* Khối chữ ký: không đủ chỗ ở cuối trang thì ngắt sang trang mới nguyên
      khối, không để chức danh một trang, chữ ký/họ tên trang sau (v71) */
   .sh-sigs, .sh-sig { break-inside: avoid; page-break-inside: avoid; }
