@@ -617,15 +617,104 @@ function syncNativeAlarms() {
       ? window.webkit.messageHandlers.labAlarm : null;
     if (!bridge && !iosHandler) return;
     const now = Date.now();
-    const want = store.getAll()
+    const dueList = store.getAll()
       .filter((r) => !isDeferred(r) && !isRejected(r) && store.statusOf(r) === 'no-result' && r.timerEndsAt && new Date(r.timerEndsAt).getTime() > now)
       .map((r) => {
         const t = getTestType(r.typeId);
-        return { id: r.uid, at: new Date(r.timerEndsAt).getTime(), label: r.testId + ' — ' + (t ? t.name : r.typeId) };
+        return {
+          id: r.uid,
+          at: new Date(r.timerEndsAt).getTime(),
+          label: r.testId + ' — ' + (t ? t.name : r.typeId),
+          kind: 'due',
+          title: 'Tới giờ nhập kết quả',
+          speak: !!appMeta.speakDue,
+          segments: appMeta.speakDue ? buildDueSpeechSegments([r], false) : [],
+          repeatSegments: appMeta.speakDue ? buildDueSpeechSegments([r], true) : [],
+          repeatMs: appMeta.speakDue ? SPEAK_DUE_REPEAT_MS : 0,
+          repeatMax: appMeta.speakDue ? 3 : 0,
+        };
       });
     if (iosHandler) {
-      iosHandler.postMessage(JSON.stringify(want));
+      iosHandler.postMessage(JSON.stringify(dueList));
       return;
+    }
+    const want = dueList.slice();
+    if (typeof document !== 'undefined' && document.hidden && appMeta.speakDue) {
+      store.getAll()
+        .filter((r) => {
+          if (isDeferred(r) || isRejected(r) || store.statusOf(r) !== 'no-result' || !r.timerEndsAt) return false;
+          const dueAt = new Date(r.timerEndsAt).getTime();
+          return dueAt <= now && (now - dueAt <= 15 * 60000);
+        })
+        .forEach((r) => {
+          const t = getTestType(r.typeId);
+          const last = spokenDueAt.get(r.uid + '|' + r.timerEndsAt);
+          const nextAt = last ? Math.max(now + 15000, last + SPEAK_DUE_REPEAT_MS) : (now + 15000);
+          const repSegs = buildDueSpeechSegments([r], true);
+          want.push({
+            id: r.uid,
+            at: nextAt,
+            label: r.testId + ' — ' + (t ? t.name : r.typeId),
+            kind: 'due',
+            title: 'Tới giờ nhập kết quả',
+            speak: true,
+            segments: repSegs,
+            repeatSegments: repSegs,
+            repeatMs: SPEAK_DUE_REPEAT_MS,
+            repeatMax: 2,
+          });
+        });
+    }
+    if (appMeta.speakOverdue) {
+      const overMin = LAB_CONFIG.overdueMinutes || 60;
+      const overMs = overMin * 60000;
+      store.getAll()
+        .filter((r) => {
+          if (isDeferred(r) || isRejected(r)) return false;
+          const st = store.statusOf(r);
+          return st === 'no-result' || st === 'pending-release';
+        })
+        .forEach((r) => {
+          const overAt = new Date(r.createdAt).getTime() + overMs;
+          if (overAt <= now) return;
+          const t = getTestType(r.typeId);
+          const ovSegs = buildOverdueSpeechSegments([r]);
+          want.push({
+            id: 'overdue:' + r.uid,
+            at: overAt,
+            label: r.testId + ' — ' + (t ? t.name : r.typeId) + ' (quá ' + overMin + ' phút)',
+            kind: 'overdue',
+            title: 'Mẫu quá hạn chờ kết quả',
+            speak: true,
+            segments: ovSegs,
+            repeatSegments: [{ text: 'Nhắc lại.', pauseMs: 260, rate: 0.94 }].concat(ovSegs),
+            repeatMs: SPEAK_OVERDUE_REPEAT_MS,
+            repeatMax: 2,
+          });
+        });
+      if (typeof document !== 'undefined' && document.hidden) {
+        const ovNow = overdueRecords(now);
+        if (ovNow.length) {
+          const ovSegs = buildOverdueSpeechSegments(ovNow);
+          const hasUnspoken = !lastOverdueSpokenAt || ovNow.some((r) => !spokenOverdueUids.has(r.uid));
+          const nextAt = hasUnspoken ? (now + 15000) : Math.max(now + 15000, lastOverdueSpokenAt + SPEAK_OVERDUE_REPEAT_MS);
+          const label = ovNow.length === 1
+            ? (ovNow[0].testId + ' — ' + ((getTestType(ovNow[0].typeId) || {}).name || ovNow[0].typeId))
+            : ('Có ' + ovNow.length + ' mẫu quá hạn chờ xử lý');
+          want.push({
+            id: 'overdue:batch',
+            at: nextAt,
+            label,
+            kind: 'overdue',
+            title: 'Mẫu quá hạn chờ kết quả',
+            speak: true,
+            segments: ovSegs,
+            repeatSegments: [{ text: 'Nhắc lại.', pauseMs: 260, rate: 0.94 }].concat(ovSegs),
+            repeatMs: SPEAK_OVERDUE_REPEAT_MS,
+            repeatMax: 2,
+          });
+        }
+      }
     }
     const res = bridge.syncAll(JSON.stringify(want));
     if (res === 'NO_EXACT' && !nativeAlarmWarned) {
@@ -4743,6 +4832,7 @@ function setOperator(name) {
   currentOperator = name || '';
   persistOperator();
   renderOperatorControls();
+  syncNativeAlarms();
 }
 
 /* Điền một ô chọn KTV trong form nhập: danh sách + giá trị hiện tại + người trực */
@@ -6870,6 +6960,45 @@ function sampleSheetRecords() {
   ];
 }
 
+let pcfgPreviewZoomFull = false;
+function pcfgPaperWidthPx(pageSize, orient) {
+  if (pageSize === 'A5') return orient === 'landscape' ? 794 : 559;
+  return orient === 'landscape' ? 1123 : 794;
+}
+
+function scalePrintPreview() {
+  const wrap = $('pcfg-preview-wrap');
+  const stage = $('pcfg-preview-stage');
+  const pv = $('pcfg-preview');
+  const zoomBtn = $('btn-pcfg-zoom');
+  if (zoomBtn) {
+    zoomBtn.textContent = pcfgPreviewZoomFull ? 'Vừa khung' : '100%';
+    zoomBtn.setAttribute('aria-pressed', pcfgPreviewZoomFull ? 'true' : 'false');
+    zoomBtn.classList.toggle('active', pcfgPreviewZoomFull);
+  }
+  if (!wrap || !stage || !pv || !printSettings) return;
+  wrap.classList.toggle('pv-fit', !pcfgPreviewZoomFull);
+  const paperW = pcfgPaperWidthPx(printSettings.pageSize, printSettings.orient);
+  pv.style.width = paperW + 'px';
+  pv.style.transform = '';
+  stage.style.width = '';
+  stage.style.height = '';
+
+  const cs = typeof getComputedStyle === 'function' ? getComputedStyle(wrap) : null;
+  const padX = cs ? ((parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0)) : 24;
+  const availW = (wrap.clientWidth || 0) - padX;
+  const initH = pv.offsetHeight || 0;
+  if (availW <= 0 || initH <= 0) return;
+
+  const naturalW = Math.max(paperW, pv.scrollWidth || 0);
+  if (naturalW > paperW) pv.style.width = naturalW + 'px';
+  const naturalH = pv.offsetHeight || initH;
+  const scale = pcfgPreviewZoomFull ? 1 : Math.min(1, availW / naturalW);
+  pv.style.transform = scale < 0.999 ? ('scale(' + scale.toFixed(4) + ')') : 'none';
+  stage.style.width = Math.round(naturalW * scale) + 'px';
+  stage.style.height = Math.ceil(naturalH * scale) + 'px';
+}
+
 function renderPrintPreview() {
   const pv = $('pcfg-preview');
   if (!pv) return;
@@ -6886,6 +7015,11 @@ function renderPrintPreview() {
     tatText: 'Đã phát hành 1/3 mẫu · Thời gian trả kết quả: trung bình 45 phút · nhanh nhất 45 phút · lâu nhất 45 phút',
   });
   drawSheetBarcodes(pv); /* mã vạch khối tài liệu (F21) */
+  scalePrintPreview();
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(scalePrintPreview);
+  pv.querySelectorAll('img').forEach((img) => {
+    if (!img.complete) img.addEventListener('load', scalePrintPreview, { once: true });
+  });
 }
 
 function syncPrintStyleBlocks() {
@@ -7051,8 +7185,8 @@ function renderPrintCfgColumns() {
 
 function openPrintCfg() {
   fillPrintCfgControls();
-  renderPrintPreview();
   switchView('printcfg');
+  renderPrintPreview();
 }
 
 /* Nén ảnh (logo / ảnh thứ hai) về tối đa 360px rồi lưu dạng data URL (PNG; quá lớn thì JPEG) */
@@ -7179,6 +7313,18 @@ function bindPrintCfg() {
   $('btn-pcfg-print').addEventListener('click', () => { applyExport(); printSheet(); });
   $('btn-pcfg-back').addEventListener('click', () => switchView('export'));
   $('btn-printcfg').addEventListener('click', openPrintCfg);
+  if ($('btn-pcfg-zoom')) {
+    $('btn-pcfg-zoom').addEventListener('click', () => {
+      pcfgPreviewZoomFull = !pcfgPreviewZoomFull;
+      scalePrintPreview();
+    });
+  }
+  let pcfgResizeTimer = null;
+  window.addEventListener('resize', () => {
+    if ($('view-printcfg').classList.contains('hidden')) return;
+    clearTimeout(pcfgResizeTimer);
+    pcfgResizeTimer = setTimeout(scalePrintPreview, 80);
+  });
 }
 
 /* ================= Khởi tạo ================= */
@@ -8332,6 +8478,11 @@ function openTray(code, highlightIndex) {
   trayTargetCell = -1;
   trayKskMode = false;
   trayKskTypeFilter = inferTrayKskTypeId(tray);
+  if (trayKskTypeFilter && trayHighlight >= 0 && tray.positions[trayHighlight]) {
+    if (trayKskRecordsForSample(tray.positions[trayHighlight].sampleId, trayKskTypeFilter).length === 0) {
+      trayKskTypeFilter = '';
+    }
+  }
   switchView('tray');
 }
 
@@ -8396,15 +8547,25 @@ function trayKskRecordsForSample(sampleId, filterTypeId) {
 function inferTrayKskTypeId(tray) {
   if (!tray) return '';
   const lbl = (tray.label || '').toLowerCase();
-  if (/\bctm\b/.test(lbl)) return 'ksk-ctm';
-  if (/sh[-\s]*md/.test(lbl)) return 'ksk-shmd';
-  if (/\bnt\b|nước\s*tiểu|nuoc\s*tieu/.test(lbl)) return 'ksk-nuoc-tieu';
+  const hasKskKeyword = /\bksk\b|khám\s*sức\s*khỏe/.test(lbl);
+  let candidate = '';
+  if (/\bctm\b/.test(lbl)) candidate = 'ksk-ctm';
+  else if (/sh[-\s]*md/.test(lbl)) candidate = 'ksk-shmd';
+  else if (/\bnt\b|nước\s*tiểu|nuoc\s*tieu/.test(lbl)) candidate = 'ksk-nuoc-tieu';
+  const placed = (tray.positions || []).filter(Boolean);
+  if (candidate) {
+    if (!placed.length) return hasKskKeyword ? candidate : '';
+    const matchCount = placed.filter((p) => trayKskRecordsForSample(p.sampleId, candidate).length > 0).length;
+    return matchCount > 0 ? candidate : '';
+  }
   const kskTypes = new Set();
-  (tray.positions || []).forEach((p) => {
-    if (!p) return;
-    trayKskRecordsForSample(p.sampleId, '').forEach((r) => kskTypes.add(r.typeId));
+  let hasNonKskOnly = false;
+  placed.forEach((p) => {
+    const list = trayKskRecordsForSample(p.sampleId, '');
+    if (!list.length) hasNonKskOnly = true;
+    list.forEach((r) => kskTypes.add(r.typeId));
   });
-  return kskTypes.size === 1 ? Array.from(kskTypes)[0] : '';
+  return (!hasNonKskOnly && kskTypes.size === 1) ? Array.from(kskTypes)[0] : '';
 }
 
 function formatTrayCellIdHtml(sampleId) {
@@ -8511,7 +8672,8 @@ function trayRecordStatusMap(filterTypeId) {
       if (!isKskType(t)) return false;
       return !filterTypeId || r.typeId === filterTypeId;
     });
-    const active = (filterTypeId && kskRecs.length) ? kskRecs : recs;
+    const matchedFilter = !filterTypeId || kskRecs.length > 0;
+    const active = filterTypeId ? kskRecs : recs;
     let bestCls = '';
     active.forEach((r) => {
       const st = isRejected(r) ? 'rejected' : store.statusOf(r);
@@ -8532,6 +8694,7 @@ function trayRecordStatusMap(filterTypeId) {
     map.set(k, {
       cls: bestCls,
       label: labelOf[bestCls] || '',
+      matchedFilter,
       hasKsk: kskRecs.length > 0,
       kskTotal: kskRecs.length,
       kskReleased,
@@ -8608,7 +8771,7 @@ function renderTrayDetail() {
   }
   if ($('chk-tray-append')) $('chk-tray-append').checked = !!appMeta.trayAppend;
   renderTrayUnplaced();
-  const stMap = trayRecordStatusMap(trayKskMode ? trayKskTypeFilter : '');
+  const stMap = trayRecordStatusMap(trayKskTypeFilter);
   const kskAllMap = trayRecordStatusMap('');
   let totalKsk = 0;
   let releasedKsk = 0;
@@ -8634,22 +8797,92 @@ function renderTrayDetail() {
       return !!(info && info.hasKsk);
     });
   }
+  const filterTypeObj = trayKskTypeFilter ? getTestType(trayKskTypeFilter) : null;
+  const filterTypeName = filterTypeObj ? filterTypeObj.name : trayKskTypeFilter;
+  const hasKskLabel = /ksk|khám\s*sức\s*khỏe|\bctm\b|sh[-\s]*md/i.test(tray.label || '');
+  let visibleCount = 0;
+  let hiddenCount = 0;
+  const compact = !!appMeta.trayCompact;
+  const wideBtn = $('btn-tray-view-wide');
+  const compBtn = $('btn-tray-view-compact');
+  if (wideBtn) wideBtn.classList.toggle('active', !compact);
+  if (compBtn) compBtn.classList.toggle('active', compact);
+  const grid = $('tray-grid');
+  grid.classList.toggle('compact', compact);
+  grid.style.gridTemplateColumns = 'repeat(' + tray.cols + ', minmax(' + (compact ? '68px' : '96px') + ', 1fr))';
+  grid.innerHTML = tray.positions.map((p, i) => {
+    const st = p ? stMap.get(LabTrayCore.normalizeId(p.sampleId).toUpperCase()) : null;
+    const isFilteredOut = !!(p && trayKskTypeFilter && (!st || !st.matchedFilter));
+    const showSample = !!(p && !isFilteredOut);
+    if (showSample) visibleCount += 1;
+    else if (isFilteredOut) hiddenCount += 1;
+    const isRelCell = !!(showSample && st && st.cls === 'released');
+    const isKskReady = !!(showSample && trayKskMode && st && st.kskUnreleased > 0);
+    const isKskDim = !!(showSample && trayKskMode && (!st || !st.hasKsk));
+    const cls = 'tray-cell'
+      + (showSample ? ' filled' : '')
+      + (isFilteredOut ? ' ksk-filtered-out' : '')
+      + (isRelCell ? ' st-cell-released' : '')
+      + (isKskReady ? ' ksk-ready' : '')
+      + (isKskDim ? ' ksk-dim' : '')
+      + (showSample && i === traySelected ? ' selected' : '')
+      + (showSample && i === trayHighlight ? ' highlight' : '')
+      + (!p && i === trayTargetCell ? ' target' : '');
+    const posLbl = LabTrayCore.posLabel(tray, i);
+    const tip = isFilteredOut
+      ? ('Ô ' + posLbl + ' đang chứa mẫu khác (không thuộc loại ' + (filterTypeName || 'KSK đang lọc') + ')')
+      : (showSample ? (p.sampleId + (st && st.label ? ' · ' + st.label : '')) : posLbl);
+    const dot = (showSample && st && st.cls) ? '<span class="tc-dot st-' + st.cls + '"></span>' : '';
+    let subHtml = '';
+    if (showSample) {
+      if (isKskReady) {
+        const tag = st && st.typeTag ? st.typeTag : 'KSK';
+        subHtml = '<span class="tc-sub">⚡ ' + esc(tag) + '</span>';
+      } else if (isRelCell) {
+        subHtml = '<span class="tc-sub">✓ ' + esc((st && st.typeTag) ? st.typeTag : 'Đã PH') + '</span>';
+      } else if (st && st.typeTag) {
+        subHtml = '<span class="tc-sub">' + esc(st.typeTag) + '</span>';
+      } else if (p.typeName) {
+        subHtml = '<span class="tc-sub">' + esc(shortTypeTag('', p.typeName)) + '</span>';
+      }
+    }
+    return '<button type="button" class="' + cls + '" data-tray-cell="' + i + '"'
+      + (isFilteredOut ? ' data-tray-filtered-out="1"' : '')
+      + ' title="' + esc(tip) + '">'
+      + dot
+      + '<span class="tc-pos">' + esc(posLbl) + '</span>'
+      + '<span class="tc-id">' + (showSample ? formatTrayCellIdHtml(p.sampleId) : '·') + '</span>'
+      + subHtml + '</button>';
+  }).join('');
+  if (traySelected >= 0 && trayKskTypeFilter && tray.positions[traySelected]) {
+    const selSt = stMap.get(LabTrayCore.normalizeId(tray.positions[traySelected].sampleId).toUpperCase());
+    if (!selSt || !selSt.matchedFilter) traySelected = -1;
+  }
+  $('tray-count').textContent = trayKskTypeFilter
+    ? ('Hiển thị ' + visibleCount + ' mẫu ' + shortTypeTag(trayKskTypeFilter, filterTypeName) + ' · Đã cắm ' + filled + '/' + cap + (filled >= cap ? ' — ĐÃ ĐẦY' : ''))
+    : ('Đã cắm ' + filled + '/' + cap + (filled >= cap ? ' — ĐÃ ĐẦY' : ''));
   const kskBar = $('tray-ksk-bar');
   if (kskBar) {
-    kskBar.classList.toggle('hidden', !anyKskOnTray && !trayKskMode);
+    kskBar.classList.toggle('hidden', !anyKskOnTray && !trayKskMode && !trayKskTypeFilter && !hasKskLabel);
     const sel = $('tray-ksk-type');
     if (sel) {
       const kskTypes = getTestTypes().filter(isKskType);
-      const optsHtml = '<option value="">Tất cả loại KSK</option>' + kskTypes.map((t) =>
+      const optsHtml = '<option value="">Tất cả mẫu trên khay</option>' + kskTypes.map((t) =>
         '<option value="' + esc(t.id) + '">' + esc(t.name) + '</option>').join('');
       if (sel.innerHTML !== optsHtml) sel.innerHTML = optsHtml;
       sel.value = kskTypes.some((t) => t.id === trayKskTypeFilter) ? trayKskTypeFilter : '';
     }
+    const clearFilterBtn = $('btn-tray-ksk-clear-filter');
+    if (clearFilterBtn) clearFilterBtn.classList.toggle('hidden', !trayKskTypeFilter);
     const statsEl = $('tray-ksk-stats');
     if (statsEl) {
       statsEl.textContent = totalKsk
-        ? ('KSK trên khay: đã phát hành ' + releasedKsk + '/' + totalKsk + (unreleasedKsk ? ' · còn ' + unreleasedKsk : ' · đã xong hết'))
-        : 'Chưa có mẫu KSK khớp bộ lọc trên khay';
+        ? ('KSK trên khay: đã phát hành ' + releasedKsk + '/' + totalKsk
+          + (unreleasedKsk ? ' · còn ' + unreleasedKsk : ' · đã xong hết')
+          + (hiddenCount ? ' · ẩn ' + hiddenCount + ' mẫu khác' : ''))
+        : (trayKskTypeFilter
+          ? ('Không có mẫu ' + filterTypeName + ' trên khay' + (hiddenCount ? ' (đang ẩn ' + hiddenCount + ' mẫu khác)' : ''))
+          : 'Chưa có mẫu KSK trên khay');
     }
     const modeBtn = $('btn-tray-ksk-mode');
     if (modeBtn) {
@@ -8665,48 +8898,6 @@ function renderTrayDetail() {
       allBtn.textContent = unreleasedKsk ? ('✓ Phát hành tất cả KSK (' + unreleasedKsk + ')') : '✓ Đã phát hành hết KSK';
     }
   }
-  const compact = !!appMeta.trayCompact;
-  const wideBtn = $('btn-tray-view-wide');
-  const compBtn = $('btn-tray-view-compact');
-  if (wideBtn) wideBtn.classList.toggle('active', !compact);
-  if (compBtn) compBtn.classList.toggle('active', compact);
-  const grid = $('tray-grid');
-  grid.classList.toggle('compact', compact);
-  grid.style.gridTemplateColumns = 'repeat(' + tray.cols + ', minmax(' + (compact ? '68px' : '96px') + ', 1fr))';
-  grid.innerHTML = tray.positions.map((p, i) => {
-    const st = p ? stMap.get(LabTrayCore.normalizeId(p.sampleId).toUpperCase()) : null;
-    const isRelCell = !!(st && st.cls === 'released');
-    const isKskReady = !!(trayKskMode && st && st.kskUnreleased > 0);
-    const isKskDim = !!(trayKskMode && p && (!st || !st.hasKsk));
-    const cls = 'tray-cell'
-      + (p ? ' filled' : '')
-      + (isRelCell ? ' st-cell-released' : '')
-      + (isKskReady ? ' ksk-ready' : '')
-      + (isKskDim ? ' ksk-dim' : '')
-      + (i === traySelected ? ' selected' : '')
-      + (i === trayHighlight ? ' highlight' : '')
-      + (!p && i === trayTargetCell ? ' target' : '');
-    const tip = p ? (p.sampleId + (st && st.label ? ' · ' + st.label : '')) : LabTrayCore.posLabel(tray, i);
-    const dot = st ? '<span class="tc-dot st-' + st.cls + '"></span>' : '';
-    let subHtml = '';
-    if (p) {
-      if (isKskReady) {
-        const tag = st && st.typeTag ? st.typeTag : 'KSK';
-        subHtml = '<span class="tc-sub">⚡ ' + esc(tag) + '</span>';
-      } else if (isRelCell) {
-        subHtml = '<span class="tc-sub">✓ ' + esc((st && st.typeTag) ? st.typeTag : 'Đã PH') + '</span>';
-      } else if (st && st.typeTag) {
-        subHtml = '<span class="tc-sub">' + esc(st.typeTag) + '</span>';
-      } else if (p.typeName) {
-        subHtml = '<span class="tc-sub">' + esc(shortTypeTag('', p.typeName)) + '</span>';
-      }
-    }
-    return '<button type="button" class="' + cls + '" data-tray-cell="' + i + '" title="' + esc(tip) + '">'
-      + dot
-      + '<span class="tc-pos">' + esc(LabTrayCore.posLabel(tray, i)) + '</span>'
-      + '<span class="tc-id">' + (p ? formatTrayCellIdHtml(p.sampleId) : '·') + '</span>'
-      + subHtml + '</button>';
-  }).join('');
   renderTrayCellPanel();
   const hist = $('tray-history');
   if (tray.disposed.length) {
@@ -8798,6 +8989,9 @@ function placeFromTrayInput() {
   const r = trayPlace(code, {});
   if (r.status === 'placed') {
     input.value = '';
+    if (trayKskTypeFilter && trayKskRecordsForSample(code, trayKskTypeFilter).length === 0) {
+      trayKskTypeFilter = '';
+    }
     traySelected = r.index;
     trayHighlight = r.index;
     renderTrayDetail();
@@ -8824,6 +9018,9 @@ function placeFromTrayInput() {
           audit('tray-remove', 'Chuyển mẫu ' + entry.sampleId + ' khỏi khay ' + trayDisplayName(from) + ' (' + from.code + '), ô ' + r.atLabel, { testId: entry.sampleId, typeId: '' });
           audit('tray-place', 'Cắm mẫu ' + entry.sampleId + ' vào khay ' + trayDisplayName(tray) + ' (' + tray.code + '), ô ' + LabTrayCore.posLabel(tray, moved.index) + ' (chuyển từ khay ' + from.code + ')', { testId: entry.sampleId, typeId: '' });
           input.value = '';
+          if (trayKskTypeFilter && trayKskRecordsForSample(entry.sampleId, trayKskTypeFilter).length === 0) {
+            trayKskTypeFilter = '';
+          }
           traySelected = moved.index;
           trayHighlight = moved.index;
           renderTrayDetail();
@@ -9271,6 +9468,16 @@ function init() {
   if ($('tray-ksk-type')) {
     $('tray-ksk-type').addEventListener('change', () => {
       trayKskTypeFilter = $('tray-ksk-type').value || '';
+      traySelected = -1;
+      trayTargetCell = -1;
+      renderTrayDetail();
+    });
+  }
+  if ($('btn-tray-ksk-clear-filter')) {
+    $('btn-tray-ksk-clear-filter').addEventListener('click', () => {
+      trayKskTypeFilter = '';
+      traySelected = -1;
+      trayTargetCell = -1;
       renderTrayDetail();
     });
   }
@@ -9312,6 +9519,9 @@ function init() {
       const sampleId = btn.dataset.trayPick;
       const r = trayPlace(sampleId, {});
       if (r.status === 'placed') {
+        if (trayKskTypeFilter && trayKskRecordsForSample(sampleId, trayKskTypeFilter).length === 0) {
+          trayKskTypeFilter = '';
+        }
         traySelected = r.index;
         trayHighlight = r.index;
         renderTrayDetail();
@@ -9332,6 +9542,11 @@ function init() {
     if (!tray) return;
     const p = tray.positions[idx];
     if (p) {
+      if (trayKskTypeFilter && trayKskRecordsForSample(p.sampleId, trayKskTypeFilter).length === 0) {
+        const ft = getTestType(trayKskTypeFilter);
+        toast('Ô này chứa mẫu khác (không thuộc ' + (ft ? ft.name : trayKskTypeFilter) + ') — chọn "Tất cả mẫu trên khay" để xem');
+        return;
+      }
       if (trayKskMode) {
         const allKsk = trayKskRecordsForSample(p.sampleId, trayKskTypeFilter);
         const unrel = allKsk.filter((r) => !isRejected(r) && store.statusOf(r) !== 'released');
@@ -9499,6 +9714,7 @@ function init() {
     $('chk-speak-due').checked = checked;
     if ($('chk-speak-due-2')) $('chk-speak-due-2').checked = checked;
     saveMeta();
+    syncNativeAlarms();
     toast(appMeta.speakDue ? 'Đã bật đọc to mã mẫu khi tới giờ' : 'Đã tắt đọc to mã mẫu khi tới giờ');
   };
   $('chk-speak-due').addEventListener('change', () => onSpeakDueChange($('chk-speak-due').checked));
@@ -9508,6 +9724,7 @@ function init() {
     $('chk-speak-overdue').addEventListener('change', () => {
       appMeta.speakOverdue = $('chk-speak-overdue').checked;
       saveMeta();
+      syncNativeAlarms();
       toast(appMeta.speakOverdue ? 'Đã bật đọc nhắc mẫu quá hạn chờ' : 'Đã tắt đọc nhắc mẫu quá hạn chờ');
     });
   }
@@ -9818,7 +10035,10 @@ function init() {
   syncNativeAlarms();
   setTimeout(syncNativeAlarms, 1500);
   setTimeout(syncNativeAlarms, 4000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncNativeAlarms(); checkAutoLock(Date.now()); } }); /* v82: quay lại app sau thời gian vắng -> xét tự khóa ngay */
+  document.addEventListener('visibilitychange', () => {
+    syncNativeAlarms();
+    if (!document.hidden) checkAutoLock(Date.now());
+  }); /* v82 + v128: thu nhỏ -> đồng bộ nhắc giọng nói ngầm; quay lại app -> đồng bộ lại + xét tự khóa */
 }
 
 /* ---------- PWA: đăng ký Service Worker ----------

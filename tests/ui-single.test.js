@@ -660,7 +660,7 @@ const todayCode = (tail, hyphen) => {
     assert.ok($('group-pending').classList.contains('hidden'));
   });
 
-  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v127 và precache đúng URL ?v=127 (v24)', () => {
+  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v128 và precache đúng URL ?v=128 (v24)', () => {
     const link = document.querySelector('link[rel="manifest"]');
     assert.ok(link, 'phải có thẻ link manifest');
     assert.strictEqual(link.getAttribute('href'), 'manifest.webmanifest');
@@ -680,8 +680,8 @@ const todayCode = (tail, hyphen) => {
     for (const ic of man.icons) assert.ok(fs.existsSync(path.join(root, ic.src)), 'thiếu file icon ' + ic.src);
     assert.ok(fs.existsSync(path.join(root, 'apple-touch-icon.png')), 'thiếu apple-touch-icon.png');
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-    assert.ok(sw.includes("const VERSION = 'v127'"), 'sw.js phải gắn VERSION v127');
-    for (const a of ['styles.css?v=127', 'print.css?v=127', 'config.js?v=127', 'store.js?v=127', 'sync-core.js?v=127', 'tray-core.js?v=127', 'sync.js?v=127', 'mascot.js?v=127', 'app.js?v=127', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
+    assert.ok(sw.includes("const VERSION = 'v128'"), 'sw.js phải gắn VERSION v128');
+    for (const a of ['styles.css?v=128', 'print.css?v=128', 'config.js?v=128', 'store.js?v=128', 'sync-core.js?v=128', 'tray-core.js?v=128', 'sync.js?v=128', 'mascot.js?v=128', 'app.js?v=128', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
       assert.ok(sw.includes(a), 'sw.js phải precache ' + a);
     }
     assert.ok(sw.includes('skipWaiting') && sw.includes('clients.claim'), 'sw.js phải kích hoạt bản mới ngay');
@@ -2217,7 +2217,7 @@ const todayCode = (tail, hyphen) => {
 
     /* Thanh ứng dụng: logo + tên bản; hai trang con bỏ tiêu đề h2 cũ */
     assert.ok($96('app-bar'), 'có thanh ứng dụng ở đầu app');
-    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v127', 'thanh ứng dụng mang tên bản');
+    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v128', 'thanh ứng dụng mang tên bản');
     assert.ok(!d96.querySelector('#view-display .page-title') && !d96.querySelector('#view-export .page-title'), 'bỏ h2 tiêu đề trang ở Giao diện + Lọc');
 
     /* Avatar KTV trực: chữ cái đầu của tên riêng + màu nền theo tên */
@@ -4588,6 +4588,160 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     assert.ok(ev("sampleSheetRecords()[0].resultAt"), 'dữ liệu xem trước có resultAt');
 
     dom127.window.close();
+  });
+
+  test('v128: đọc voice ngầm Android khi thu nhỏ, lọc KSK trên khay khi 0 mẫu & thu vừa màn hình xem trước bản in', async () => {
+    const manifestXml = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+    const alarmServiceJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'LabAlarmService.java'), 'utf8');
+    const alarmBridgeJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'LabAlarmBridge.java'), 'utf8');
+    const alarmReceiverJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'LabAlarmReceiver.java'), 'utf8');
+    const mainActivityJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'MainActivity.java'), 'utf8');
+    const androidGradle = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'build.gradle'), 'utf8');
+
+    /* 1) Hạ tầng native Android đọc TTS khi app thu nhỏ/đóng */
+    assert.ok(manifestXml.includes('FOREGROUND_SERVICE_MEDIA_PLAYBACK') && manifestXml.includes('.LabAlarmService') && manifestXml.includes('vn.labentry.app.ALARM_DISMISS'),
+      'AndroidManifest.xml phải khai báo quyền FGS mediaPlayback, LabAlarmService và ALARM_DISMISS');
+    assert.ok(alarmServiceJava.includes('USAGE_ALARM') && alarmServiceJava.includes('STREAM_ALARM') && alarmServiceJava.includes('PARTIAL_WAKE_LOCK') && alarmServiceJava.includes('ToneGenerator') && alarmServiceJava.includes('stopNow'),
+      'LabAlarmService.java phải đọc TTS trên luồng báo thức, giữ wake lock, phát bíp và hỗ trợ stopNow');
+    assert.ok(alarmBridgeJava.includes('ACTION_DISMISS') && alarmBridgeJava.includes('repeatSegments') && alarmBridgeJava.includes('cancelAndClear'),
+      'LabAlarmBridge.java phải lưu metadata đọc ngầm + lặp và hủy gọn theo ID');
+    assert.ok(alarmReceiverJava.includes('CHANNEL_VOICE_ID') && alarmReceiverJava.includes('startForegroundService') && alarmReceiverJava.includes('isForeground'),
+      'LabAlarmReceiver.java phải khởi chạy LabAlarmService khi app không ở foreground và dùng kênh voice không chuông đè');
+    assert.ok(mainActivityJava.includes('isForeground') && mainActivityJava.includes('LabAlarmService.stopNow'),
+      'MainActivity.java phải cập nhật trạng thái foreground và dừng giọng đọc ngầm khi mở app');
+    assert.ok(androidGradle.includes('versionCode 11') && androidGradle.includes('1.0.0-trial11'),
+      'build.gradle phải nâng lên versionCode 11 / 1.0.0-trial11');
+
+    const dom128 = new JSDOM(htmlText, {
+      url: 'file://' + htmlPath,
+      runScripts: 'dangerously',
+      resources: 'usable',
+      pretendToBeVisual: true,
+      beforeParse(w) {
+        shimStorage(w, {
+          'labentry.staff.v1': JSON.stringify([{ name: 'KTV 128', salt: 's128', pinHash: 'h128' }]),
+          'labentry.operator.v1': 'KTV 128',
+        });
+      },
+    });
+    const w = dom128.window;
+    const d = w.document;
+    w.alert = () => {};
+    w.confirm = () => true;
+    w.scrollTo = () => {};
+    w.print = () => {};
+    w.HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+    w.HTMLMediaElement.prototype.pause = function () {};
+    for (let i = 0; i < 60 && !d.getElementById('select-type').options.length; i++) await sleep(50);
+
+    const $t = (id) => d.getElementById(id);
+    const ev = (expr) => w.eval(expr);
+    const setSelect = (el, val) => {
+      el.value = val;
+      el.dispatchEvent(new w.Event('change', { bubbles: true }));
+    };
+
+    const alarmSyncs = [];
+    w.LabAlarmNative = {
+      syncAll(json) { alarmSyncs.push(JSON.parse(json)); return 'OK'; },
+      openExactAlarmSettings() {},
+    };
+
+    /* 2) Đồng bộ lịch đọc tới giờ + quá giờ + visibilitychange thu nhỏ */
+    $t('chk-speak-due').click();
+    $t('chk-speak-overdue').click();
+    ev(`(() => {
+      const now = Date.now();
+      const rDue = store.add({ testId: '2612140001', typeId: 'mau-an', results: {} }, new Date(now - 5 * 60000)).record;
+      toggleTimer(rDue.uid);
+      store.add({ testId: '2612140002', typeId: 'cao-tim-nam', results: {} }, new Date(now - 70 * 60000));
+      syncNativeAlarms();
+    })()`);
+    let latestAlarms = alarmSyncs[alarmSyncs.length - 1] || [];
+    const dueItem = latestAlarms.find((a) => !a.id.startsWith('overdue:'));
+    const ovFuture = latestAlarms.find((a) => a.id.startsWith('overdue:') && a.id !== 'overdue:batch');
+    assert.ok(dueItem && dueItem.speak === true && Array.isArray(dueItem.segments) && dueItem.segments.length >= 2 && dueItem.repeatMs === 120000,
+      'syncNativeAlarms phải gửi danh sách đoạn đọc tiếng Việt + chu kỳ lặp cho mẫu hẹn giờ khi bật voice');
+    assert.ok(ovFuture && ovFuture.speak === true && ovFuture.kind === 'overdue',
+      'syncNativeAlarms phải đặt mốc đọc quá hạn 60 phút cho mẫu đang chờ khi bật nhắc quá hạn');
+
+    let isHidden = true;
+    Object.defineProperty(d, 'hidden', { configurable: true, get: () => isHidden });
+    d.dispatchEvent(new w.Event('visibilitychange'));
+    latestAlarms = alarmSyncs[alarmSyncs.length - 1] || [];
+    const ovBatch = latestAlarms.find((a) => a.id === 'overdue:batch');
+    assert.ok(ovBatch && ovBatch.speak === true && ovBatch.kind === 'overdue' && ovBatch.segments.length >= 1,
+      'khi thu nhỏ app (document.hidden), syncNativeAlarms phải đặt hẹn đọc ngầm các mẫu đã quá hạn');
+    isHidden = false;
+
+    /* 3) Lọc KSK trên khay: chọn loại KSK không có mẫu -> khay hiện trống đúng loại đó */
+    ev(`(() => {
+      store.add({ testId: '2612140011', typeId: 'ksk-nuoc-tieu', results: {} });
+      store.add({ testId: '2612140012', typeId: 'ksk-nuoc-tieu', results: {} });
+      store.add({ testId: '2612140012', typeId: 'ksk-shmd', results: {} });
+      store.add({ testId: '2612140013', typeId: 'cao-tim-nam', results: {} });
+      const tr = LabTrayCore.createTray({ label: 'Khay KSK tổng hợp', rows: 2, cols: 4, createdBy: 'KTV 128' }, new Date(), []).tray;
+      trays.push(tr);
+      saveTrays();
+      openTray(tr.code);
+      trayPlace('2612140011', {});
+      trayPlace('2612140012', {});
+      trayPlace('2612140013', {});
+      renderTrayDetail();
+    })()`);
+
+    assert.strictEqual(d.querySelectorAll('#tray-grid .tray-cell.filled').length, 3, 'mặc định khay hỗn hợp hiện đủ 3 mẫu đang cắm');
+    setSelect($t('tray-ksk-type'), 'ksk-ctm');
+    assert.strictEqual(d.querySelectorAll('#tray-grid .tray-cell.filled').length, 0, 'chọn loại KSK chưa có mẫu trên khay -> không hiện mẫu nào');
+    assert.strictEqual(d.querySelectorAll('#tray-grid .tray-cell[data-tray-filtered-out="1"]').length, 3, 'các ô khác loại đều ẩn ID thành ô trống');
+    assert.strictEqual(d.querySelectorAll('#tray-grid .tray-cell')[0].querySelector('.tc-id').textContent, '·');
+    assert.ok($t('tray-ksk-stats').textContent.includes('Không có mẫu') && $t('tray-ksk-stats').textContent.includes('ẩn 3 mẫu khác'));
+    assert.ok(!$t('btn-tray-ksk-clear-filter').classList.contains('hidden'), 'hiện nút Hiện tất cả khi đang lọc loại KSK');
+    d.querySelectorAll('#tray-grid .tray-cell')[0].click();
+    assert.ok($t('tray-cell-panel').classList.contains('hidden'), 'chạm vào ô đang bị ẩn do lọc không mở panel của mẫu khác loại');
+
+    setSelect($t('tray-ksk-type'), 'ksk-shmd');
+    const filledShmd = d.querySelectorAll('#tray-grid .tray-cell.filled');
+    assert.strictEqual(filledShmd.length, 1, 'chọn ksk-shmd chỉ hiện đúng 1 mẫu khớp loại SH-MD');
+    assert.strictEqual(filledShmd[0].querySelector('.tc-id').textContent, '2612140012');
+
+    $t('btn-tray-ksk-clear-filter').click();
+    assert.strictEqual($t('tray-ksk-type').value, '', 'bấm Hiện tất cả trả bộ lọc về toàn khay');
+    assert.strictEqual(d.querySelectorAll('#tray-grid .tray-cell.filled').length, 3, 'trả về đủ 3 mẫu trên khay');
+
+    /* 4) Khung xem trước bản in: tính đúng kích thước giấy và tự thu tỷ lệ khi khung điện thoại hẹp */
+    assert.strictEqual(ev("pcfgPaperWidthPx('A4', 'portrait')"), 794);
+    assert.strictEqual(ev("pcfgPaperWidthPx('A4', 'landscape')"), 1123);
+    assert.strictEqual(ev("pcfgPaperWidthPx('A5', 'portrait')"), 559);
+    assert.strictEqual(ev("pcfgPaperWidthPx('A5', 'landscape')"), 794);
+
+    ev("switchView('export')");
+    $t('btn-printcfg').click();
+    setSelect($t('pcfg-style'), 'ledger');
+    setSelect($t('pcfg-pagesize'), 'A4');
+    setSelect($t('pcfg-orient'), 'landscape');
+
+    const wrapEl = $t('pcfg-preview-wrap');
+    const pvEl = $t('pcfg-preview');
+    const stageEl = $t('pcfg-preview-stage');
+    Object.defineProperty(wrapEl, 'clientWidth', { configurable: true, get: () => 340 });
+    Object.defineProperty(pvEl, 'scrollWidth', { configurable: true, get: () => 1123 });
+    Object.defineProperty(pvEl, 'offsetHeight', { configurable: true, get: () => 620 });
+    ev('scalePrintPreview()');
+    assert.ok(wrapEl.classList.contains('pv-fit'), 'chế độ mặc định bật pv-fit không tràn khung');
+    assert.ok(pvEl.style.transform.startsWith('scale('), 'xem trước trên màn hình hẹp dùng CSS transform scale vừa khung');
+    assert.ok(parseFloat(stageEl.style.width) <= 340, 'chiều rộng stage sau scale không vượt quá khung xem 340px');
+    assert.strictEqual($t('btn-pcfg-zoom').textContent, '100%');
+
+    $t('btn-pcfg-zoom').click();
+    assert.strictEqual($t('btn-pcfg-zoom').textContent, 'Vừa khung');
+    assert.strictEqual($t('btn-pcfg-zoom').getAttribute('aria-pressed'), 'true');
+    assert.strictEqual(pvEl.style.transform, 'none', 'chế độ 100% hiển thị đúng kích thước giấy thật');
+    assert.strictEqual(stageEl.style.width, '1123px');
+    $t('btn-pcfg-zoom').click();
+    assert.ok(parseFloat(stageEl.style.width) <= 340, 'bấm Vừa khung thu lại gọn trong 340px');
+
+    dom128.window.close();
   });
 
   await chain;

@@ -36,6 +36,7 @@ public class LabAlarmBridge {
     static final String PREFS = "labentry_alarms";
     static final String KEY_IDS = "ids";
     static final String ACTION_DUE = "vn.labentry.app.ALARM_DUE";
+    static final String ACTION_DISMISS = "vn.labentry.app.ALARM_DISMISS";
 
     private final Activity activity;
     private final Context ctx;
@@ -91,6 +92,32 @@ public class LabAlarmBridge {
         if (am != null) am.cancel(dueIntent(c, id));
     }
 
+    static void removeKeys(SharedPreferences.Editor ed, String id) {
+        ed.remove(fKey(id, "at"))
+                .remove(fKey(id, "label"))
+                .remove(fKey(id, "kind"))
+                .remove(fKey(id, "title"))
+                .remove(fKey(id, "speak"))
+                .remove(fKey(id, "segments"))
+                .remove(fKey(id, "repeatSegments"))
+                .remove(fKey(id, "repeatMs"))
+                .remove(fKey(id, "repeatLeft"));
+    }
+
+    static void cancelAndClear(Context c, String id) {
+        if (c == null || id == null || id.isEmpty()) return;
+        cancelOne(c, id);
+        try {
+            NotificationManagerCompat.from(c).cancel(id.hashCode());
+        } catch (Exception ignored) {}
+        SharedPreferences sp = prefs(c);
+        Set<String> ids = new HashSet<>(sp.getStringSet(KEY_IDS, new HashSet<>()));
+        ids.remove(id);
+        SharedPreferences.Editor ed = sp.edit().putStringSet(KEY_IDS, ids);
+        removeKeys(ed, id);
+        ed.apply();
+    }
+
     /**
      * Đồng bộ toàn bộ: đặt/hủy để phía native khớp đúng danh sách web gửi sang.
      * Trả về "OK" | "NO_EXACT" (có mẫu cần báo nhưng chưa có quyền exact) | "ERR".
@@ -108,16 +135,35 @@ public class LabAlarmBridge {
                 String id = o.getString("id");
                 long at = o.getLong("at");
                 String label = o.optString("label", id);
+                String kind = o.optString("kind", "due");
+                String title = o.optString("title", "Tới giờ nhập kết quả");
+                boolean speak = o.optBoolean("speak", false);
+                JSONArray segArr = o.optJSONArray("segments");
+                String segments = segArr != null ? segArr.toString() : "";
+                JSONArray repArr = o.optJSONArray("repeatSegments");
+                String repeatSegments = repArr != null ? repArr.toString() : "";
+                long repeatMs = o.optLong("repeatMs", 0L);
+                int repeatLeft = o.optInt("repeatMax", 0);
+
                 newIds.add(id);
                 ed.putLong(fKey(id, "at"), at);
                 ed.putString(fKey(id, "label"), label);
+                ed.putString(fKey(id, "kind"), kind);
+                ed.putString(fKey(id, "title"), title);
+                ed.putBoolean(fKey(id, "speak"), speak);
+                ed.putString(fKey(id, "segments"), segments);
+                ed.putString(fKey(id, "repeatSegments"), repeatSegments);
+                ed.putLong(fKey(id, "repeatMs"), repeatMs);
+                ed.putInt(fKey(id, "repeatLeft"), repeatLeft);
                 scheduleOne(ctx, id, at);
             }
             for (String oldId : oldIds) {
                 if (!newIds.contains(oldId)) {
                     cancelOne(ctx, oldId);
-                    ed.remove(fKey(oldId, "at"));
-                    ed.remove(fKey(oldId, "label"));
+                    try {
+                        NotificationManagerCompat.from(ctx).cancel(oldId.hashCode());
+                    } catch (Exception ignored) {}
+                    removeKeys(ed, oldId);
                 }
             }
             ed.putStringSet(KEY_IDS, newIds);

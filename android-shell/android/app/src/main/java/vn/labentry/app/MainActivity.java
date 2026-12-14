@@ -10,8 +10,13 @@ import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    private static volatile boolean foreground = false;
     private LabTtsBridge ttsBridge;
     private LabScannerBridge scannerBridge;
+
+    public static boolean isForeground() {
+        return foreground;
+    }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -69,6 +74,19 @@ public class MainActivity extends BridgeActivity {
                     && grantResults[0] == PackageManager.PERMISSION_GRANTED;
             scannerBridge.onCameraPermissionResult(granted);
         }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        foreground = true;
+        LabAlarmService.stopNow(this);
+    }
+
+    @Override
+    public void onPause() {
+        foreground = false;
+        super.onPause();
     }
 
     @Override

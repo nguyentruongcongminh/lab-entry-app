@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="LabEntry">
-<link rel="stylesheet" href="styles.css?v=127">
-<link rel="stylesheet" href="print.css?v=127">
+<link rel="stylesheet" href="styles.css?v=128">
+<link rel="stylesheet" href="print.css?v=128">
 <style id="print-page-style"></style>
 </head>
 <body>
@@ -41,7 +41,7 @@
 <!-- Thanh ứng dụng (v96): logo + tên bản + avatar KTV trực -->
 <header id="app-bar">
   <img class="app-bar-logo" src="icon-192.png" alt="" width="26" height="26">
-  <span class="app-version">LabEntry v127</span>
+  <span class="app-version">LabEntry v128</span>
   <button type="button" id="op-avatar" class="op-avatar hidden" aria-label="KTV trực hiện tại"></button>
   <button type="button" id="btn-quick-lock" class="quick-lock-btn hidden" title="Khóa màn hình ngay" aria-label="Khóa màn hình ngay">🔒 Khóa</button>
 </header>
@@ -425,9 +425,14 @@
 
   <div class="pcfg-preview-head">
     <span>Xem trước (dữ liệu mẫu — bản in thật dùng dữ liệu đang lọc ở tab Xuất)</span>
-    <span id="pcfg-paper-badge" class="pcfg-paper-badge"></span>
+    <div class="pcfg-preview-tools">
+      <span id="pcfg-paper-badge" class="pcfg-paper-badge"></span>
+      <button type="button" id="btn-pcfg-zoom" class="mini-btn" aria-pressed="false">100%</button>
+    </div>
   </div>
-  <div class="pcfg-preview-wrap"><div id="pcfg-preview"></div></div>
+  <div id="pcfg-preview-wrap" class="pcfg-preview-wrap pv-fit">
+    <div id="pcfg-preview-stage" class="pcfg-preview-stage"><div id="pcfg-preview"></div></div>
+  </div>
 
   <div class="pcfg-presets">
     <label for="pcfg-preset">Mẫu bố cục:</label>
@@ -928,6 +933,7 @@
     <div class="tray-ksk-top">
       <span id="tray-ksk-stats" class="tray-ksk-stats"></span>
       <select id="tray-ksk-type" aria-label="Loại KSK phát hành nhanh"></select>
+      <button type="button" id="btn-tray-ksk-clear-filter" class="mini-btn hidden">Hiện tất cả</button>
     </div>
     <div class="tray-ksk-actions">
       <button type="button" id="btn-tray-ksk-mode" class="tray-ksk-toggle" aria-pressed="false">⚡ Chạm ô phát hành nhanh KSK</button>
@@ -1372,12 +1378,12 @@
 <!-- ============ VÙNG IN PDF ============ -->
 <div id="print-area"></div>
 
-<script src="config.js?v=127"></script>
-<script src="store.js?v=127"></script>
-<script src="sync-core.js?v=127"></script>
-<script src="tray-core.js?v=127"></script>
-<script src="sync.js?v=127"></script>
-<script src="mascot.js?v=127"></script>
-<script src="app.js?v=127"></script>
+<script src="config.js?v=128"></script>
+<script src="store.js?v=128"></script>
+<script src="sync-core.js?v=128"></script>
+<script src="tray-core.js?v=128"></script>
+<script src="sync.js?v=128"></script>
+<script src="mascot.js?v=128"></script>
+<script src="app.js?v=128"></script>
 </body>
 </html>
