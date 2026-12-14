@@ -1,21 +1,32 @@
 package vn.labentry.app;
 
 import android.Manifest;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.webkit.WebView;
 
 import androidx.activity.OnBackPressedCallback;
 
 import com.getcapacitor.BridgeActivity;
 
+import org.json.JSONObject;
+
 public class MainActivity extends BridgeActivity {
     private static volatile boolean foreground = false;
+    private static String pendingAlarmTapJson = "";
     private LabTtsBridge ttsBridge;
     private LabScannerBridge scannerBridge;
 
     public static boolean isForeground() {
         return foreground;
+    }
+
+    public static synchronized String consumePendingAlarmTap() {
+        String out = pendingAlarmTapJson == null ? "" : pendingAlarmTapJson;
+        pendingAlarmTapJson = "";
+        return out;
     }
 
     @Override
@@ -30,15 +41,18 @@ public class MainActivity extends BridgeActivity {
            quay lại app) nên kể cả khi cầu nối gắn xong sau lúc trang bắt đầu tải,
            báo thức vẫn khớp đúng trong cùng phiên. */
         if (getBridge() != null && getBridge().getWebView() != null) {
-            getBridge().getWebView().addJavascriptInterface(new LabAlarmBridge(this), "LabAlarmNative");
+            WebView webView = getBridge().getWebView();
+            ttsBridge.setWebView(webView);
+            webView.addJavascriptInterface(new LabAlarmBridge(this), "LabAlarmNative");
             /* Cầu nối ghi file (v52, F28): xuất sao lưu/CSV/nhắc Lịch ghi thẳng
                vào thư mục Tải xuống — WebView tự nó nuốt mất tải file blob */
-            getBridge().getWebView().addJavascriptInterface(new LabFileBridge(this), "LabFileNative");
+            webView.addJavascriptInterface(new LabFileBridge(this), "LabFileNative");
             /* Cầu nối đọc thành tiếng native (v123/v124): WebView Android thiếu speechSynthesis ổn định */
-            getBridge().getWebView().addJavascriptInterface(ttsBridge, "LabTtsNative");
+            webView.addJavascriptInterface(ttsBridge, "LabTtsNative");
             /* Cầu nối quét CameraX + ML Kit offline (v124): quét mã vạch & chữ trên mẫu chính xác */
-            getBridge().getWebView().addJavascriptInterface(scannerBridge, "LabScannerNative");
+            webView.addJavascriptInterface(scannerBridge, "LabScannerNative");
         }
+        handleAlarmLaunchIntent(getIntent());
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -74,6 +88,46 @@ public class MainActivity extends BridgeActivity {
                     && grantResults[0] == PackageManager.PERMISSION_GRANTED;
             scannerBridge.onCameraPermissionResult(granted);
         }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleAlarmLaunchIntent(intent);
+    }
+
+    private void handleAlarmLaunchIntent(Intent intent) {
+        if (intent == null || !intent.getBooleanExtra(LabAlarmBridge.EXTRA_FROM_ALARM_TAP, false)) return;
+        intent.removeExtra(LabAlarmBridge.EXTRA_FROM_ALARM_TAP);
+        String alarmId = intent.getStringExtra(LabAlarmBridge.EXTRA_OPEN_ALARM_ID);
+        String kind = intent.getStringExtra(LabAlarmBridge.EXTRA_OPEN_ALARM_KIND);
+        if (alarmId == null) alarmId = "";
+        if (kind == null || kind.isEmpty()) kind = "due";
+
+        LabAlarmService.stopNow(this);
+        if (!alarmId.isEmpty()) {
+            LabAlarmBridge.cancelAndClear(this, alarmId);
+        }
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("id", alarmId);
+            obj.put("kind", kind);
+            synchronized (MainActivity.class) {
+                pendingAlarmTapJson = obj.toString();
+            }
+        } catch (Exception ignored) {}
+
+        final String jsId = JSONObject.quote(alarmId);
+        final String jsKind = JSONObject.quote(kind);
+        runOnUiThread(() -> {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().evaluateJavascript(
+                        "window.__onNativeAlarmTap && window.__onNativeAlarmTap(" + jsId + "," + jsKind + ");",
+                        null
+                );
+            }
+        });
     }
 
     @Override

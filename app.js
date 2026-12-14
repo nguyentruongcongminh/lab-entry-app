@@ -153,8 +153,11 @@ function switchView(name) {
     if (tst) tst.textContent = '';
     if (printAreaKind === 'traylabel') printAreaKind = 'results';
   }
-  ['today', 'manage', 'export', 'display', 'form', 'types', 'typeform', 'printcfg', 'audit', 'handover', 'batch', 'deferred', 'rejected', 'trays', 'trayform', 'tray'].forEach((v) => $('view-' + v).classList.toggle('hidden', v !== name));
-  const subView = name === 'form' || name === 'types' || name === 'typeform' || name === 'printcfg' || name === 'audit' || name === 'handover' || name === 'batch' || name === 'deferred' || name === 'rejected' || name === 'trayform' || name === 'tray';
+  if (name !== 'voicerelease' && typeof voiceReleaseState !== 'undefined' && voiceReleaseState.active) {
+    stopVoiceRelease(true);
+  }
+  ['today', 'manage', 'export', 'display', 'form', 'types', 'typeform', 'printcfg', 'audit', 'handover', 'voicerelease', 'batch', 'deferred', 'rejected', 'trays', 'trayform', 'tray'].forEach((v) => $('view-' + v).classList.toggle('hidden', v !== name));
+  const subView = name === 'form' || name === 'types' || name === 'typeform' || name === 'printcfg' || name === 'audit' || name === 'handover' || name === 'voicerelease' || name === 'batch' || name === 'deferred' || name === 'rejected' || name === 'trayform' || name === 'tray';
   $('bottom-nav').style.display = subView ? 'none' : 'flex';
   /* Nút + hiện ở tab Hôm nay và tab Quản lý; ẩn ở tab Lọc & Xuất và các màn hình phụ */
   $('fab-add').classList.toggle('hidden', subView || name === 'export' || name === 'display' || name === 'trays');
@@ -285,7 +288,13 @@ function handleListClick(e) {
       if (rec && store.statusOf(rec) === 'pending-release') {
         if (!requireOperator('phát hành kết quả')) return;
         const res = store.update(uid, { releaseAt: new Date().toISOString(), releaser: currentOperator, deferReason: '', deferNote: '', deferAt: null, rejectReason: '', rejectNote: '', rejectAt: null }); /* F37: phát hành = tự bỏ hẹn lại; v117: và bỏ từ chối */
-        if (res.ok) { audit('release', '', res.record); toast('Đã phát hành kết quả ' + rec.testId); refreshCurrent(); }
+        if (res.ok) {
+          acknowledgeOverdueSample(uid);
+          audit('release', '', res.record);
+          toast('Đã phát hành kết quả ' + rec.testId);
+          refreshCurrent();
+          syncNativeAlarms();
+        }
         else toast(res.errors.join('. '));
       }
     }
@@ -332,6 +341,7 @@ let summaryUid = null;
 function openSummary(uid) {
   const rec = store.getByUid(uid);
   if (!rec) return;
+  stopAlertSpeech();
   summaryUid = uid;
   const type = getTestType(rec.typeId);
   const status = store.statusOf(rec);
@@ -430,10 +440,12 @@ function releaseFromSummary() {
   if (!requireOperator('phát hành kết quả')) return;
   const res = store.update(rec.uid, { releaseAt: new Date().toISOString(), releaser: currentOperator, deferReason: '', deferNote: '', deferAt: null, rejectReason: '', rejectNote: '', rejectAt: null }); /* F37: phát hành = tự bỏ hẹn lại; v117: và bỏ từ chối */
   if (!res.ok) { toast(res.errors.join('. ')); return; }
+  acknowledgeOverdueSample(rec.uid);
   audit('release', '', res.record);
   toast('Đã phát hành kết quả ' + rec.testId);
   closeSummary();
   refreshCurrent();
+  syncNativeAlarms();
 }
 
 /* Hủy phát hành từ trang xem — có hỏi xác nhận 1 lần (v27): xóa giờ phát hành
@@ -478,7 +490,9 @@ function beepDue() {
  *   quyết định nên thông báo có thể chậm — không web app nào đảm bảo tuyệt đối. */
 const notifiedDue = new Set();
 const spokenDueAt = new Map(); /* key -> timestamp lần đọc gần nhất (F24/v123) */
+const acknowledgedDueKeys = new Set(); /* v129: mẫu tới giờ user đã mở form hoặc chạm chuông -> ngừng lặp */
 const spokenOverdueUids = new Set();
+const acknowledgedOverdueUids = new Set(); /* v129: mẫu quá hạn đã phát hành hoặc user chạm thông báo -> ngừng lặp */
 let lastOverdueSpokenAt = 0;
 const SPEAK_DUE_REPEAT_MS = 120000;
 const SPEAK_OVERDUE_REPEAT_MS = 300000;
@@ -550,7 +564,8 @@ async function manageWakeLock() {
   try {
     if (!('wakeLock' in navigator)) return;
     const now = Date.now();
-    const anyRunning = store.getAll().some((r) => store.statusOf(r) === 'no-result' && r.timerEndsAt && new Date(r.timerEndsAt).getTime() > now);
+    const anyRunning = store.getAll().some((r) => store.statusOf(r) === 'no-result' && r.timerEndsAt && new Date(r.timerEndsAt).getTime() > now)
+      || (typeof voiceReleaseState !== 'undefined' && voiceReleaseState.active);
     if (anyRunning && document.visibilityState === 'visible' && !wakeLock) {
       wakeLock = await navigator.wakeLock.request('screen');
       wakeLock.addEventListener('release', () => { wakeLock = null; });
@@ -643,6 +658,7 @@ function syncNativeAlarms() {
       store.getAll()
         .filter((r) => {
           if (isDeferred(r) || isRejected(r) || store.statusOf(r) !== 'no-result' || !r.timerEndsAt) return false;
+          if (acknowledgedDueKeys.has(r.uid + '|' + r.timerEndsAt)) return false;
           const dueAt = new Date(r.timerEndsAt).getTime();
           return dueAt <= now && (now - dueAt <= 15 * 60000);
         })
@@ -670,7 +686,7 @@ function syncNativeAlarms() {
       const overMs = overMin * 60000;
       store.getAll()
         .filter((r) => {
-          if (isDeferred(r) || isRejected(r)) return false;
+          if (isDeferred(r) || isRejected(r) || acknowledgedOverdueUids.has(r.uid)) return false;
           const st = store.statusOf(r);
           return st === 'no-result' || st === 'pending-release';
         })
@@ -693,7 +709,7 @@ function syncNativeAlarms() {
           });
         });
       if (typeof document !== 'undefined' && document.hidden) {
-        const ovNow = overdueRecords(now);
+        const ovNow = overdueRecords(now).filter((r) => !acknowledgedOverdueUids.has(r.uid));
         if (ovNow.length) {
           const ovSegs = buildOverdueSpeechSegments(ovNow);
           const hasUnspoken = !lastOverdueSpokenAt || ovNow.some((r) => !spokenOverdueUids.has(r.uid));
@@ -831,7 +847,8 @@ function timerTick() {
     if (!notifiedDue.has(key)) { notifiedDue.add(key); showDueNotification(rec); }
     toast('Tới giờ nhập kết quả: ' + rec.testId + ' (' + ((getTestType(rec.typeId) || {}).name || rec.typeId) + ')');
   });
-  const dueToSpeak = shown.filter((r) => {
+  const unackShown = shown.filter((r) => !acknowledgedDueKeys.has(r.uid + '|' + r.timerEndsAt));
+  const dueToSpeak = unackShown.filter((r) => {
     const key = r.uid + '|' + r.timerEndsAt;
     const last = spokenDueAt.get(key);
     if (!last) return true;
@@ -841,8 +858,8 @@ function timerTick() {
     (window.LabTtsNative && (typeof window.LabTtsNative.speakSegments === 'function' || typeof window.LabTtsNative.speak === 'function')) ||
     ('speechSynthesis' in window && typeof SpeechSynthesisUtterance === 'function')
   );
-  const withinBurstWindow = shown.some((r) => now - new Date(r.timerEndsAt).getTime() <= 15 * 60000);
-  if (shown.length && withinBurstWindow && (newly.some((r) => shown.includes(r)) || now - lastBurstAt >= 15000)) {
+  const withinBurstWindow = unackShown.some((r) => now - new Date(r.timerEndsAt).getTime() <= 15 * 60000);
+  if (unackShown.length && withinBurstWindow && (newly.some((r) => unackShown.includes(r)) || now - lastBurstAt >= 15000)) {
     if (willSpeak) {
       beep(1560, 140, 0.75);
       if (navigator.vibrate) navigator.vibrate([300, 120, 300]);
@@ -851,7 +868,10 @@ function timerTick() {
     }
     lastBurstAt = now;
   }
-  speakDue(shown, now); /* đọc to mã mẫu tới giờ + nhắc lại mỗi 2 phút nếu chưa nhập (v123) */
+  if (newly.length && typeof voiceReleaseState !== 'undefined' && voiceReleaseState.active && !voiceReleaseState.paused) {
+    pauseVoiceRelease('Tạm dừng phát hành giọng đọc vì có mẫu tới giờ nhập kết quả');
+  }
+  speakDue(unackShown, now); /* đọc to mã mẫu tới giờ + nhắc lại mỗi 2 phút nếu chưa nhập/chưa mở (v123/v129) */
   checkSpeakOverdue(now, willSpeak); /* đọc nhắc mẫu quá hạn chờ nếu đã bật (v123) */
   if (newly.length) refreshCurrent();
   if (now - lastWakeCheckAt >= 5000) { lastWakeCheckAt = now; manageWakeLock(); }
@@ -950,8 +970,10 @@ function updatePendingBatchBar() {
   const total = $('list-pending') ? $('list-pending').children.length : 0;
   bar.classList.toggle('hidden', total === 0);
   const btnOpen = $('btn-pending-select');
+  const btnVr = $('btn-voice-release');
   const ctrl = $('pending-select-controls');
   if (btnOpen) btnOpen.classList.toggle('hidden', pendingSelectMode);
+  if (btnVr) btnVr.classList.toggle('hidden', pendingSelectMode);
   if (ctrl) ctrl.classList.toggle('hidden', !pendingSelectMode);
   const cnt = $('pending-sel-count');
   if (cnt) cnt.textContent = 'Đã chọn ' + pendingSelectedUids.size;
@@ -975,12 +997,14 @@ function releaseSelectedPending() {
     });
     if (res.ok) {
       okCount += 1;
+      acknowledgeOverdueSample(rec.uid);
       audit('release', 'Phát hành hàng loạt', res.record);
     }
   });
   pendingSelectedUids.clear();
   pendingSelectMode = false;
   renderManage();
+  syncNativeAlarms();
   toast('Đã phát hành ' + okCount + ' mẫu');
 }
 
@@ -2049,6 +2073,13 @@ function openForm(uid) {
     toast('Mẫu ' + rec.testId + ' đã phát hành nên không sửa trực tiếp được. Mở trang Xem → Hủy phát hành nếu cần sửa lại.');
     return;
   }
+  if (rec) {
+    if (rec.timerEndsAt && new Date(rec.timerEndsAt).getTime() <= Date.now()) {
+      acknowledgeDueSample(rec);
+    } else if (store.statusOf(rec) === 'no-result') {
+      stopAlertSpeech();
+    }
+  }
   formState = {
     uid: rec ? rec.uid : null,
     typeId: rec ? rec.typeId : getTestTypes()[0].id,
@@ -2314,6 +2345,9 @@ function saveForm() {
   } else {
     /* Sửa mẫu cũ: quay về đúng tab đang dùng trước khi mở form — không nhảy tab */
     switchView(mainView);
+  }
+  if (!wasAdd && oldRec && !oldReleaseAt && payload.releaseAt) {
+    acknowledgeOverdueSample(res.record.uid, true);
   }
   syncNativeAlarms(); /* F26: khớp báo thức native sau khi lưu (nhập kết quả = hủy báo) */
 }
@@ -5567,6 +5601,7 @@ function closeNonBlockingModals() {
 function checkAutoLock(now) {
   if (!currentOperator || !appMeta.autoLockMin) return;
   if (scannerState || anyBlockingModalOpen()) return; /* đang quét hoặc đang nhập thao tác trong hộp thoại thì không khóa giữa chừng */
+  if (typeof voiceReleaseState !== 'undefined' && voiceReleaseState.active && !voiceReleaseState.paused) return;
   if (now - lastActivityAt < appMeta.autoLockMin * 60000) return;
   const name = currentOperator;
   closeNonBlockingModals();
@@ -5703,8 +5738,135 @@ function buildOverdueSpeechSegments(ov) {
 let speakQueueTimer = null;
 let speakQueueGen = 0;
 let activeSpeechUtterance = null;
+let activeSpeechKind = '';
+let trackedSpeechState = null;
 
-function speakSegments(segments) {
+function stopSpeaking() {
+  if (speakQueueTimer) { clearTimeout(speakQueueTimer); speakQueueTimer = null; }
+  speakQueueGen += 1;
+  activeSpeechUtterance = null;
+  activeSpeechKind = '';
+  trackedSpeechState = null;
+  try {
+    if (window.LabTtsNative && typeof window.LabTtsNative.stop === 'function') window.LabTtsNative.stop();
+  } catch (e) {}
+  try {
+    if ('speechSynthesis' in window && typeof window.speechSynthesis.cancel === 'function') window.speechSynthesis.cancel();
+  } catch (e) {}
+}
+
+function stopAlertSpeech() {
+  if (activeSpeechKind !== 'release') stopSpeaking();
+}
+
+function acknowledgeDueSample(rec) {
+  if (!rec || !rec.uid || !rec.timerEndsAt) return;
+  acknowledgedDueKeys.add(rec.uid + '|' + rec.timerEndsAt);
+  stopAlertSpeech();
+  try {
+    if (window.LabAlarmNative && typeof window.LabAlarmNative.dismissAlarm === 'function') {
+      window.LabAlarmNative.dismissAlarm(rec.uid);
+    }
+  } catch (e) {}
+  syncNativeAlarms();
+}
+
+function acknowledgeOverdueSample(uid, skipSync) {
+  if (!uid) return;
+  acknowledgedOverdueUids.add(uid);
+  stopAlertSpeech();
+  try {
+    if (window.LabAlarmNative && typeof window.LabAlarmNative.dismissAlarm === 'function') {
+      window.LabAlarmNative.dismissAlarm('overdue:' + uid);
+      window.LabAlarmNative.dismissAlarm('overdue:batch');
+    }
+  } catch (e) {}
+  if (!skipSync) syncNativeAlarms();
+}
+
+function acknowledgeAllCurrentOverdue() {
+  overdueRecords(Date.now()).forEach((r) => acknowledgedOverdueUids.add(r.uid));
+  stopAlertSpeech();
+  try {
+    if (window.LabAlarmNative && typeof window.LabAlarmNative.dismissAlarm === 'function') {
+      window.LabAlarmNative.dismissAlarm('overdue:batch');
+    }
+  } catch (e) {}
+  syncNativeAlarms();
+}
+
+function handleNativeAlarmTap(alarmId, kind) {
+  try {
+    if (window.LabAlarmNative && typeof window.LabAlarmNative.consumePendingAlarmTap === 'function') {
+      window.LabAlarmNative.consumePendingAlarmTap();
+    }
+  } catch (e) {}
+  stopAlertSpeech();
+  const id = String(alarmId || '');
+  const alarmKind = String(kind || (id.startsWith('overdue:') ? 'overdue' : 'due'));
+  if (alarmKind === 'overdue') {
+    if (!id || id === 'overdue:batch') {
+      const ov = overdueRecords(Date.now());
+      acknowledgeAllCurrentOverdue();
+      const hasPending = ov.some((r) => store.statusOf(r) === 'pending-release');
+      managePanel = hasPending ? 'pending' : 'noresult';
+      switchView('manage');
+      return;
+    }
+    const uid = id.replace(/^overdue:/, '');
+    acknowledgeOverdueSample(uid);
+    const rec = store.getByUid(uid);
+    if (!rec) return;
+    const st = store.statusOf(rec);
+    if (st === 'pending-release') {
+      switchView('manage');
+      setManagePanel('pending');
+      openSummary(rec.uid);
+    } else if (st === 'no-result' && !isDeferred(rec) && !isRejected(rec)) {
+      openForm(rec.uid);
+    }
+    return;
+  }
+  const target = (id && store.getByUid(id)) || dueTimerRecords()[0] || null;
+  if (target) {
+    acknowledgeDueSample(target);
+    if (store.statusOf(target) === 'no-result' && !isDeferred(target) && !isRejected(target)) {
+      openForm(target.uid);
+    }
+  }
+}
+window.__onNativeAlarmTap = handleNativeAlarmTap;
+
+function consumePendingAlarmTap() {
+  try {
+    if (!window.LabAlarmNative || typeof window.LabAlarmNative.consumePendingAlarmTap !== 'function') return;
+    const raw = window.LabAlarmNative.consumePendingAlarmTap();
+    if (!raw) return;
+    const obj = JSON.parse(raw);
+    if (obj && (obj.id || obj.kind)) handleNativeAlarmTap(obj.id || '', obj.kind || '');
+  } catch (e) {}
+}
+
+window.__onNativeTtsEvent = function (token, segIdx, evName) {
+  const st = trackedSpeechState;
+  if (!st || st.token !== token) return;
+  if (evName === 'start') {
+    if (st.onSegStart) st.onSegStart(segIdx);
+  } else if (evName === 'done') {
+    trackedSpeechState = null;
+    activeSpeechKind = '';
+    if (st.onDone) st.onDone();
+  } else if (evName === 'error') {
+    trackedSpeechState = null;
+    activeSpeechKind = '';
+    if (st.onError) st.onError();
+  } else if (evName === 'stop') {
+    trackedSpeechState = null;
+    activeSpeechKind = '';
+  }
+};
+
+function speakSegments(segments, kind) {
   const list = Array.isArray(segments)
     ? segments.map((s) => ({
       text: String(s && s.text || '').trim(),
@@ -5717,6 +5879,8 @@ function speakSegments(segments) {
   speakQueueGen += 1;
   const gen = speakQueueGen;
   activeSpeechUtterance = null;
+  trackedSpeechState = null;
+  activeSpeechKind = kind || 'alert';
   try {
     if (window.LabTtsNative) {
       if (typeof window.LabTtsNative.speakSegments === 'function') {
@@ -5746,7 +5910,7 @@ function speakSegments(segments) {
       const advance = () => {
         if (done || gen !== speakQueueGen) return;
         done = true;
-        if (idx + 1 >= list.length) { activeSpeechUtterance = null; return; }
+        if (idx + 1 >= list.length) { activeSpeechUtterance = null; activeSpeechKind = ''; return; }
         const delay = Math.max(0, seg.pauseMs || 0);
         if (delay > 0) speakQueueTimer = setTimeout(() => { speakQueueTimer = null; playIdx(idx + 1); }, delay);
         else playIdx(idx + 1);
@@ -5770,9 +5934,11 @@ function speakText(text) {
 function speakDue(recs, nowMs) {
   try {
     if (!appMeta.speakDue || !recs.length) return;
+    if (typeof voiceReleaseState !== 'undefined' && voiceReleaseState.active && !voiceReleaseState.paused) return;
     const now = typeof nowMs === 'number' ? nowMs : Date.now();
     const toSpeak = recs.filter((r) => {
       const key = r.uid + '|' + r.timerEndsAt;
+      if (acknowledgedDueKeys.has(key)) return false;
       const last = spokenDueAt.get(key);
       if (!last) return true;
       const overdueMs = now - new Date(r.timerEndsAt).getTime();
@@ -5781,7 +5947,7 @@ function speakDue(recs, nowMs) {
     if (!toSpeak.length) return;
     const isRepeat = toSpeak.every((r) => spokenDueAt.has(r.uid + '|' + r.timerEndsAt));
     toSpeak.forEach((r) => spokenDueAt.set(r.uid + '|' + r.timerEndsAt, now));
-    speakSegments(buildDueSpeechSegments(toSpeak, isRepeat));
+    speakSegments(buildDueSpeechSegments(toSpeak, isRepeat), 'alert');
   } catch (e) { /* thiết bị không đọc được: bỏ qua */ }
 }
 
@@ -5798,14 +5964,16 @@ function overdueRecords(nowMs) {
 
 function checkSpeakOverdue(nowMs, alreadySpoke) {
   if (!appMeta.speakOverdue || alreadySpoke) return;
+  if (typeof voiceReleaseState !== 'undefined' && voiceReleaseState.active && !voiceReleaseState.paused) return;
+  if ($('summary-modal') && !$('summary-modal').classList.contains('hidden')) return;
   const now = typeof nowMs === 'number' ? nowMs : Date.now();
-  const ov = overdueRecords(now);
+  const ov = overdueRecords(now).filter((r) => !acknowledgedOverdueUids.has(r.uid));
   if (!ov.length) return;
   const hasNew = ov.some((r) => !spokenOverdueUids.has(r.uid));
   if (!hasNew && (now - lastOverdueSpokenAt < SPEAK_OVERDUE_REPEAT_MS)) return;
   ov.forEach((r) => spokenOverdueUids.add(r.uid));
   lastOverdueSpokenAt = now;
-  speakSegments(buildOverdueSpeechSegments(ov));
+  speakSegments(buildOverdueSpeechSegments(ov), 'alert');
 }
 
 function testSpeakVoice() {
@@ -5818,6 +5986,763 @@ function testSpeakVoice() {
   ]);
   if (!ok) toast('Thiết bị hoặc trình duyệt này chưa hỗ trợ đọc thành tiếng');
   else toast('Đang phát giọng đọc thử');
+}
+
+/* ---- 7) Phát hành liên tục bằng giọng đọc (v129) ---- */
+const VR_OPTS_KEY = 'labentry.voicerelease.v1';
+let voiceReleaseOpts = loadVoiceReleaseOpts();
+let trackedTokenSeq = 0;
+let voiceReleaseState = {
+  active: false,
+  paused: true,
+  phase: 'idle', /* 'idle' | 'speaking' | 'countdown' | 'waiting' | 'done' */
+  queueUids: [],
+  index: 0,
+  skippedUids: [],
+  releasedCount: 0,
+  undoStack: [],
+  countdownTimer: null,
+  countdownRemainMs: 0,
+  countdownTotalMs: 5000,
+  activeRowKey: '',
+  activeSegs: [],
+};
+
+function defaultVoiceReleaseOpts() {
+  return {
+    typeId: '',
+    autoRelease: true,
+    rate: 0.9,
+    idPauseMs: 2500,
+    fieldPauseMs: 1200,
+    countdownSec: 5,
+    readAllFields: false,
+    repeatId: false,
+  };
+}
+
+function loadVoiceReleaseOpts() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(VR_OPTS_KEY) || 'null');
+    if (raw && typeof raw === 'object') {
+      const d = defaultVoiceReleaseOpts();
+      return {
+        typeId: typeof raw.typeId === 'string' ? raw.typeId : d.typeId,
+        autoRelease: raw.autoRelease !== false,
+        rate: [0.75, 0.9, 1.05].includes(Number(raw.rate)) ? Number(raw.rate) : d.rate,
+        idPauseMs: [1500, 2500, 4000].includes(Number(raw.idPauseMs)) ? Number(raw.idPauseMs) : d.idPauseMs,
+        fieldPauseMs: [800, 1200, 2200].includes(Number(raw.fieldPauseMs)) ? Number(raw.fieldPauseMs) : d.fieldPauseMs,
+        countdownSec: [3, 5, 8].includes(Number(raw.countdownSec)) ? Number(raw.countdownSec) : d.countdownSec,
+        readAllFields: raw.readAllFields === true,
+        repeatId: raw.repeatId === true,
+      };
+    }
+  } catch (e) {}
+  return defaultVoiceReleaseOpts();
+}
+
+function saveVoiceReleaseOpts() {
+  try { localStorage.setItem(VR_OPTS_KEY, JSON.stringify(voiceReleaseOpts)); } catch (e) {}
+}
+
+function formatResultValueForSpeech(val, field) {
+  const raw = String(val == null ? '' : val).trim();
+  if (field && field.type === 'chips') {
+    if (!raw || raw === '(-)') return 'âm tính';
+  }
+  if (field && field.type === 'tick') {
+    return raw ? 'đã có kết quả' : 'chưa có kết quả';
+  }
+  if (!raw || raw === '-' || raw === '—') return 'âm tính';
+  return raw
+    .replace(/\(\s*\+\+\+\s*\)/g, 'ba cộng')
+    .replace(/\(\s*\+\+\s*\)/g, 'hai cộng')
+    .replace(/\(\s*\+\s*\)/g, 'một cộng')
+    .replace(/\(\s*\+\/-\s*\)/g, 'dương tính yếu')
+    .replace(/\(\s*-\s*\)/g, 'âm tính')
+    .replace(/(\d+(?:[.,]\d+)?)\s*[-–]\s*(\d+(?:[.,]\d+)?)/g, '$1 đến $2')
+    .replace(/\/QT\b/gi, ' trên quang trường')
+    .replace(/\/VT\b/gi, ' trên vi trường')
+    .replace(/≥|>=/g, ' lớn hơn hoặc bằng ')
+    .replace(/≤|<=/g, ' nhỏ hơn hoặc bằng ')
+    .replace(/>/g, ' lớn hơn ')
+    .replace(/</g, ' nhỏ hơn ')
+    .replace(/%/g, ' phần trăm')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function isNegativeResultForSpeech(raw, field) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (field && field.type === 'chips') return !s || s === '(-)' || /^âm\s*tính$/i.test(s);
+  if (field && field.type === 'tick') return !s;
+  return !s || s === '-' || s === '—' || /^âm\s*tính$/i.test(s);
+}
+
+function buildVoiceReleaseIdSegments(rec, opts) {
+  const o = opts || voiceReleaseOpts;
+  const rate = Number(o.rate) || 0.9;
+  const idRate = Math.max(0.7, Math.min(1.15, rate * 0.92));
+  const segs = [];
+  const baseIdSegs = buildTestIdSpeechSegments(rec.testId);
+  const passes = o.repeatId ? 2 : 1;
+  for (let p = 0; p < passes; p++) {
+    baseIdSegs.forEach((s, idx) => {
+      const isFirst = idx === 0;
+      const isLast = idx === baseIdSegs.length - 1;
+      const prefix = isFirst ? (p === 0 ? 'Mẫu ' : 'Đọc lại ID: ') : '';
+      let pause = s.pauseMs;
+      if (isLast) {
+        pause = (p === passes - 1) ? (Number(o.idPauseMs) || 2500) : 700;
+      }
+      segs.push({ text: prefix + s.text, pauseMs: pause, rate: idRate, rowKey: 'id' });
+    });
+  }
+  return segs;
+}
+
+function buildVoiceReleaseSegments(rec, opts) {
+  const o = opts || voiceReleaseOpts;
+  const rate = Number(o.rate) || 0.9;
+  const fieldPause = Number(o.fieldPauseMs) || 1200;
+  const type = getTestType(rec.typeId);
+  const fields = type ? (type.fields || []) : [];
+  const segs = buildVoiceReleaseIdSegments(rec, o);
+  if (!o.typeId && type && type.name) {
+    segs.push({ text: 'Loại: ' + formatTypeNameForSpeech(type.name) + '.', pauseMs: Math.min(fieldPause, 1000), rate, rowKey: 'id' });
+  }
+  const rows = [];
+  const readAll = !!o.readAllFields || fields.length <= 1;
+  if (readAll) {
+    fields.forEach((f) => {
+      const raw = rec.results && rec.results[f.key];
+      const neg = isNegativeResultForSpeech(raw, f);
+      if (fields.length > 1 && f.type === 'text' && !String(raw == null ? '' : raw).trim()) return;
+      const disp = fieldDisplayValue(rec, f);
+      rows.push({ rowKey: f.key, label: f.label, display: disp, muted: neg });
+      segs.push({
+        text: f.label + ': ' + formatResultValueForSpeech(raw, f) + '.',
+        pauseMs: fieldPause,
+        rate,
+        rowKey: f.key,
+      });
+    });
+  } else {
+    let omitted = 0;
+    fields.forEach((f) => {
+      const raw = rec.results && rec.results[f.key];
+      if (isNegativeResultForSpeech(raw, f)) {
+        omitted += 1;
+        return;
+      }
+      const disp = fieldDisplayValue(rec, f);
+      rows.push({ rowKey: f.key, label: f.label, display: disp, muted: false });
+      segs.push({
+        text: f.label + ': ' + formatResultValueForSpeech(raw, f) + '.',
+        pauseMs: fieldPause,
+        rate,
+        rowKey: f.key,
+      });
+    });
+    if (rows.length === 0 && fields.length > 0) {
+      rows.push({ rowKey: 'rest-neg', label: 'Tất cả chỉ số', display: 'Âm tính', muted: true });
+      segs.push({ text: 'Tất cả các chỉ số đều âm tính.', pauseMs: 400, rate, rowKey: 'rest-neg' });
+    } else if (omitted > 0) {
+      rows.push({ rowKey: 'rest-neg', label: 'Các chỉ số khác (' + omitted + ')', display: 'Âm tính', muted: true });
+      segs.push({ text: 'Các chỉ số khác âm tính.', pauseMs: 400, rate, rowKey: 'rest-neg' });
+    }
+  }
+  if (rec.note && rec.note.trim()) {
+    segs.push({ text: 'Ghi chú: ' + rec.note.trim() + '.', pauseMs: 300, rate, rowKey: 'note' });
+  }
+  if (segs.length) segs[segs.length - 1].pauseMs = 0;
+  return { segments: segs, rows };
+}
+
+function speakSegmentsTracked(segments, callbacks) {
+  const cb = callbacks || {};
+  const list = Array.isArray(segments)
+    ? segments.map((s) => ({
+      text: String(s && s.text || '').trim(),
+      pauseMs: Number(s && s.pauseMs) || 0,
+      rate: Number(s && s.rate) || 0.9,
+      rowKey: s && s.rowKey ? String(s.rowKey) : '',
+    })).filter((s) => s.text)
+    : [];
+  if (!list.length) return false;
+  if (speakQueueTimer) { clearTimeout(speakQueueTimer); speakQueueTimer = null; }
+  speakQueueGen += 1;
+  const gen = speakQueueGen;
+  activeSpeechUtterance = null;
+  trackedSpeechState = null;
+  activeSpeechKind = 'release';
+  const token = 'vr-' + (++trackedTokenSeq);
+  trackedSpeechState = {
+    token,
+    onSegStart: (idx) => {
+      const seg = list[idx];
+      if (cb.onSegStart) cb.onSegStart(idx, seg ? seg.rowKey : '');
+    },
+    onDone: () => { if (cb.onDone) cb.onDone(); },
+    onError: () => { if (cb.onError) cb.onError(); },
+  };
+  try {
+    if (window.LabTtsNative && typeof window.LabTtsNative.speakSegmentsTracked === 'function') {
+      const r = window.LabTtsNative.speakSegmentsTracked(JSON.stringify(list), token, false);
+      if (r === 'OK') return true;
+    }
+  } catch (e) {}
+  try {
+    if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance !== 'function') {
+      trackedSpeechState = null;
+      activeSpeechKind = '';
+      return false;
+    }
+    window.speechSynthesis.cancel();
+    const voices = typeof window.speechSynthesis.getVoices === 'function' ? (window.speechSynthesis.getVoices() || []) : [];
+    const vi = voices.find((v) => v && v.lang && /^vi/i.test(v.lang));
+    const playIdx = (idx) => {
+      if (gen !== speakQueueGen || !trackedSpeechState || trackedSpeechState.token !== token) return;
+      if (idx >= list.length) {
+        const doneCb = trackedSpeechState.onDone;
+        trackedSpeechState = null;
+        activeSpeechKind = '';
+        activeSpeechUtterance = null;
+        if (doneCb) doneCb();
+        return;
+      }
+      const seg = list[idx];
+      if (trackedSpeechState.onSegStart) trackedSpeechState.onSegStart(idx, seg.rowKey);
+      const u = new SpeechSynthesisUtterance(seg.text);
+      u.lang = 'vi-VN';
+      u.rate = seg.rate;
+      u.volume = 1.0;
+      if (vi) u.voice = vi;
+      activeSpeechUtterance = u;
+      let advanced = false;
+      const advance = () => {
+        if (advanced || gen !== speakQueueGen || !trackedSpeechState || trackedSpeechState.token !== token) return;
+        advanced = true;
+        if (idx + 1 >= list.length) {
+          const delayEnd = Math.max(0, seg.pauseMs || 0);
+          if (delayEnd > 0) speakQueueTimer = setTimeout(() => { speakQueueTimer = null; playIdx(idx + 1); }, delayEnd);
+          else playIdx(idx + 1);
+          return;
+        }
+        const delay = Math.max(0, seg.pauseMs || 0);
+        if (delay > 0) speakQueueTimer = setTimeout(() => { speakQueueTimer = null; playIdx(idx + 1); }, delay);
+        else playIdx(idx + 1);
+      };
+      u.onend = advance;
+      u.onerror = advance;
+      window.speechSynthesis.speak(u);
+    };
+    playIdx(0);
+    return true;
+  } catch (e) {
+    trackedSpeechState = null;
+    activeSpeechKind = '';
+    return false;
+  }
+}
+
+function vrPendingRecords(typeId) {
+  return store.getAll()
+    .filter((r) => !isDeferred(r) && !isRejected(r) && store.statusOf(r) === 'pending-release' && (!typeId || r.typeId === typeId))
+    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+}
+
+function vrAdvanceValidIndex() {
+  const q = voiceReleaseState.queueUids;
+  while (voiceReleaseState.index < q.length) {
+    const rec = store.getByUid(q[voiceReleaseState.index]);
+    if (rec && !isDeferred(rec) && !isRejected(rec) && store.statusOf(rec) === 'pending-release') {
+      return rec;
+    }
+    voiceReleaseState.index += 1;
+  }
+  return null;
+}
+
+function clearVrCountdown() {
+  if (voiceReleaseState.countdownTimer) {
+    clearInterval(voiceReleaseState.countdownTimer);
+    voiceReleaseState.countdownTimer = null;
+  }
+  voiceReleaseState.countdownRemainMs = 0;
+}
+
+function highlightVrRow(rowKey) {
+  voiceReleaseState.activeRowKey = rowKey || '';
+  const view = $('view-voicerelease');
+  if (!view) return;
+  view.querySelectorAll('[data-vr-row]').forEach((el) => {
+    el.classList.toggle('vr-row-active', !!rowKey && el.dataset.vrRow === rowKey);
+  });
+}
+
+function updateVrCountdownUi() {
+  const wrap = $('vr-countdown-wrap');
+  const txt = $('vr-countdown-text');
+  const bar = $('vr-countdown-bar');
+  if (!wrap || !txt || !bar) return;
+  const active = voiceReleaseState.phase === 'countdown';
+  wrap.classList.toggle('hidden', !active);
+  if (!active) return;
+  const total = Math.max(1000, voiceReleaseState.countdownTotalMs || 5000);
+  const rem = Math.max(0, voiceReleaseState.countdownRemainMs);
+  txt.textContent = 'Tự phát hành sau ' + (rem / 1000).toFixed(1) + ' giây (chạm Tạm dừng hoặc Bỏ qua để hủy)...';
+  bar.style.width = Math.max(0, Math.min(100, (rem / total) * 100)).toFixed(1) + '%';
+}
+
+function renderVoiceReleaseView() {
+  const view = $('view-voicerelease');
+  if (!view) return;
+  const allPending = vrPendingRecords('');
+  const typeSel = $('vr-type');
+  if (typeSel) {
+    const counts = new Map();
+    allPending.forEach((r) => counts.set(r.typeId, (counts.get(r.typeId) || 0) + 1));
+    let html = '<option value="">Tất cả loại (' + allPending.length + ')</option>';
+    getTestTypes().forEach((t) => {
+      const c = counts.get(t.id) || 0;
+      if (c > 0 || voiceReleaseOpts.typeId === t.id) {
+        html += '<option value="' + esc(t.id) + '">' + esc(t.name) + ' (' + c + ')</option>';
+      }
+    });
+    if (typeSel.innerHTML !== html) typeSel.innerHTML = html;
+    typeSel.value = voiceReleaseOpts.typeId || '';
+  }
+  if ($('vr-mode')) $('vr-mode').value = voiceReleaseOpts.autoRelease ? 'auto' : 'manual';
+  if ($('vr-rate')) $('vr-rate').value = String(voiceReleaseOpts.rate);
+  if ($('vr-id-pause')) $('vr-id-pause').value = String(voiceReleaseOpts.idPauseMs);
+  if ($('vr-field-pause')) $('vr-field-pause').value = String(voiceReleaseOpts.fieldPauseMs);
+  if ($('vr-countdown')) $('vr-countdown').value = String(voiceReleaseOpts.countdownSec);
+  if ($('vr-read-all')) $('vr-read-all').checked = !!voiceReleaseOpts.readAllFields;
+  if ($('vr-repeat-id')) $('vr-repeat-id').checked = !!voiceReleaseOpts.repeatId;
+
+  const rec = vrAdvanceValidIndex();
+  const qLen = voiceReleaseState.queueUids.length;
+  if ($('vr-progress')) {
+    $('vr-progress').textContent = rec ? ((voiceReleaseState.index + 1) + '/' + qLen) : (qLen + '/' + qLen);
+  }
+  if ($('vr-session-stats')) {
+    $('vr-session-stats').textContent = 'Đã PH: ' + voiceReleaseState.releasedCount
+      + (voiceReleaseState.skippedUids.length ? ' · Bỏ qua: ' + voiceReleaseState.skippedUids.length : '');
+  }
+
+  const card = $('vr-card');
+  const empty = $('vr-empty');
+  if (card) card.classList.toggle('hidden', !rec);
+  if (empty) empty.classList.toggle('hidden', !!rec);
+
+  const playBtn = $('btn-vr-play');
+  const nextBtn = $('btn-vr-release-next');
+  const repIdBtn = $('btn-vr-replay-id');
+  const repBtn = $('btn-vr-replay');
+  const skipBtn = $('btn-vr-skip');
+  const undoBtn = $('btn-vr-undo');
+  if (undoBtn) undoBtn.disabled = voiceReleaseState.undoStack.length === 0;
+
+  if (!rec) {
+    if ($('vr-status')) $('vr-status').textContent = 'Đã xong danh sách';
+    if ($('vr-empty-msg')) {
+      $('vr-empty-msg').textContent = voiceReleaseState.releasedCount || voiceReleaseState.skippedUids.length
+        ? ('Đã hoàn thành! Phát hành ' + voiceReleaseState.releasedCount + ' mẫu'
+          + (voiceReleaseState.skippedUids.length ? ', bỏ qua ' + voiceReleaseState.skippedUids.length + ' mẫu.' : '.'))
+        : 'Không còn mẫu nào đang chờ phát hành.';
+    }
+    [playBtn, nextBtn, repIdBtn, repBtn, skipBtn].forEach((b) => { if (b) b.disabled = true; });
+    updateVrCountdownUi();
+    return;
+  }
+
+  [playBtn, nextBtn, repIdBtn, repBtn, skipBtn].forEach((b) => { if (b) b.disabled = false; });
+  const type = getTestType(rec.typeId);
+  const built = buildVoiceReleaseSegments(rec, voiceReleaseOpts);
+  voiceReleaseState.activeSegs = built.segments;
+
+  const idRow = $('vr-id-row');
+  if (idRow) {
+    const s = String(rec.testId || '');
+    const idHtml = s.length >= 8
+      ? ('<span class="vr-id-head">' + esc(s.slice(0, -4)) + '</span><span class="vr-id-tail">' + esc(s.slice(-4)) + '</span>')
+      : esc(s);
+    idRow.innerHTML = '<div class="vr-id-big">' + idHtml + '</div>'
+      + '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">'
+      + (rec.urgent ? '<span class="urgent-tag">KHẨN</span>' : '')
+      + '<span class="vr-type-pill">' + esc(type ? type.name : rec.typeId) + '</span></div>';
+  }
+  const fieldsEl = $('vr-fields');
+  if (fieldsEl) {
+    fieldsEl.innerHTML = built.rows.map((row) =>
+      '<div class="vr-field-row' + (row.muted ? ' vr-row-muted' : '') + '" data-vr-row="' + esc(row.rowKey) + '">'
+      + '<span class="vr-field-lbl">' + esc(row.label) + '</span>'
+      + '<span class="vr-field-val">' + esc(row.display) + '</span></div>'
+    ).join('');
+  }
+  const noteEl = $('vr-note');
+  if (noteEl) {
+    const hasNote = !!(rec.note && rec.note.trim());
+    noteEl.classList.toggle('hidden', !hasNote);
+    noteEl.innerHTML = hasNote ? ('<b>Ghi chú:</b> ' + esc(rec.note.trim())) : '';
+  }
+  highlightVrRow(voiceReleaseState.activeRowKey);
+  updateVrCountdownUi();
+
+  const stMap = {
+    speaking: '🔊 Đang đọc kết quả...',
+    countdown: '⏳ Đọc xong — sắp tự phát hành...',
+    waiting: '✋ Đọc xong — bấm "Phát hành & Tiếp"',
+    idle: voiceReleaseState.releasedCount || voiceReleaseState.index > 0
+      ? '⏸ Đang tạm dừng — bấm "Tiếp tục"'
+      : '⏸ Sẵn sàng — bấm "Bắt đầu đọc"',
+  };
+  if ($('vr-status')) $('vr-status').textContent = stMap[voiceReleaseState.phase] || 'Sẵn sàng';
+  if (playBtn) {
+    playBtn.textContent = !voiceReleaseState.paused
+      ? '⏸ Tạm dừng'
+      : ((voiceReleaseState.releasedCount > 0 || voiceReleaseState.index > 0) ? '▶ Tiếp tục' : '▶ Bắt đầu đọc');
+  }
+}
+
+function pauseVoiceRelease(msg) {
+  clearVrCountdown();
+  stopSpeaking();
+  voiceReleaseState.paused = true;
+  if (voiceReleaseState.phase !== 'done') voiceReleaseState.phase = 'idle';
+  highlightVrRow('');
+  manageWakeLock();
+  renderVoiceReleaseView();
+  if (msg) toast(msg);
+}
+
+function stopVoiceRelease(silent) {
+  clearVrCountdown();
+  if (activeSpeechKind === 'release') stopSpeaking();
+  voiceReleaseState.active = false;
+  voiceReleaseState.paused = true;
+  voiceReleaseState.phase = 'idle';
+  highlightVrRow('');
+  manageWakeLock();
+  if (!silent) renderVoiceReleaseView();
+}
+
+function startVrCountdown(uid) {
+  clearVrCountdown();
+  const total = (Number(voiceReleaseOpts.countdownSec) || 5) * 1000;
+  voiceReleaseState.phase = 'countdown';
+  voiceReleaseState.countdownTotalMs = total;
+  voiceReleaseState.countdownRemainMs = total;
+  renderVoiceReleaseView();
+  const startedAt = Date.now();
+  voiceReleaseState.countdownTimer = setInterval(() => {
+    if (!voiceReleaseState.active || voiceReleaseState.paused || voiceReleaseState.phase !== 'countdown') {
+      clearVrCountdown();
+      return;
+    }
+    const rem = total - (Date.now() - startedAt);
+    voiceReleaseState.countdownRemainMs = Math.max(0, rem);
+    updateVrCountdownUi();
+    if (rem <= 0) {
+      clearVrCountdown();
+      const cur = vrAdvanceValidIndex();
+      if (cur && cur.uid === uid) releaseCurrentVoiceSample(true);
+    }
+  }, 100);
+}
+
+function speakCurrentVoiceSample(onlyId) {
+  const rec = vrAdvanceValidIndex();
+  if (!rec) {
+    clearVrCountdown();
+    voiceReleaseState.paused = true;
+    voiceReleaseState.phase = 'done';
+    manageWakeLock();
+    renderVoiceReleaseView();
+    return;
+  }
+  clearVrCountdown();
+  stopSpeaking();
+  voiceReleaseState.paused = false;
+  voiceReleaseState.phase = 'speaking';
+  highlightVrRow('id');
+  manageWakeLock();
+  renderVoiceReleaseView();
+
+  const segs = onlyId
+    ? buildVoiceReleaseIdSegments(rec, Object.assign({}, voiceReleaseOpts, { idPauseMs: 0 }))
+    : buildVoiceReleaseSegments(rec, voiceReleaseOpts).segments;
+
+  const ok = speakSegmentsTracked(segs, {
+    onSegStart: (idx, rowKey) => {
+      if (!voiceReleaseState.active || voiceReleaseState.paused) return;
+      highlightVrRow(rowKey || 'id');
+    },
+    onDone: () => {
+      if (!voiceReleaseState.active || voiceReleaseState.paused) return;
+      const cur = vrAdvanceValidIndex();
+      if (!cur || cur.uid !== rec.uid) { renderVoiceReleaseView(); return; }
+      highlightVrRow('');
+      if (onlyId) {
+        voiceReleaseState.phase = 'waiting';
+        renderVoiceReleaseView();
+        if ($('vr-status')) $('vr-status').textContent = '🔁 Đã đọc lại ID — bấm "Đọc lại mẫu" hoặc "Phát hành & Tiếp"';
+        return;
+      }
+      if (voiceReleaseOpts.autoRelease) startVrCountdown(rec.uid);
+      else {
+        voiceReleaseState.phase = 'waiting';
+        renderVoiceReleaseView();
+      }
+    },
+    onError: () => {
+      pauseVoiceRelease('Thiết bị chưa hỗ trợ đọc thành tiếng — hãy kiểm tra TTS tiếng Việt');
+    },
+  });
+  if (!ok) {
+    pauseVoiceRelease('Thiết bị chưa hỗ trợ đọc thành tiếng');
+  }
+}
+
+function releaseCurrentVoiceSample(autoAdvanceSpeak) {
+  clearVrCountdown();
+  stopSpeaking();
+  highlightVrRow('');
+  const rec = vrAdvanceValidIndex();
+  if (!rec) { renderVoiceReleaseView(); return false; }
+  if (!requireOperator('phát hành bằng giọng đọc')) {
+    pauseVoiceRelease('');
+    return false;
+  }
+  const res = store.update(rec.uid, {
+    releaseAt: new Date().toISOString(),
+    releaser: currentOperator,
+    deferReason: '', deferNote: '', deferAt: null,
+    rejectReason: '', rejectNote: '', rejectAt: null,
+  });
+  if (!res.ok) {
+    pauseVoiceRelease(res.errors.join('. '));
+    return false;
+  }
+  acknowledgeOverdueSample(res.record.uid, true);
+  audit('release', 'Phát hành liên tục bằng giọng đọc', res.record);
+  beepOk();
+  noteActivity();
+  syncNativeAlarms();
+  voiceReleaseState.undoStack.push({ uid: rec.uid });
+  voiceReleaseState.releasedCount += 1;
+  voiceReleaseState.index += 1;
+  toast('Đã phát hành ' + rec.testId);
+
+  const nextRec = vrAdvanceValidIndex();
+  if (!nextRec) {
+    voiceReleaseState.paused = true;
+    voiceReleaseState.phase = 'done';
+    manageWakeLock();
+    renderVoiceReleaseView();
+    return true;
+  }
+  if (autoAdvanceSpeak) {
+    speakCurrentVoiceSample(false);
+  } else {
+    voiceReleaseState.phase = 'idle';
+    renderVoiceReleaseView();
+  }
+  return true;
+}
+
+function skipCurrentVoiceSample() {
+  clearVrCountdown();
+  const wasRunning = !voiceReleaseState.paused;
+  stopSpeaking();
+  highlightVrRow('');
+  const rec = vrAdvanceValidIndex();
+  if (!rec) { renderVoiceReleaseView(); return; }
+  voiceReleaseState.skippedUids.push(rec.uid);
+  voiceReleaseState.index += 1;
+  toast('Đã bỏ qua ' + rec.testId);
+  const nextRec = vrAdvanceValidIndex();
+  if (!nextRec) {
+    voiceReleaseState.paused = true;
+    voiceReleaseState.phase = 'done';
+    manageWakeLock();
+    renderVoiceReleaseView();
+    return;
+  }
+  if (wasRunning) speakCurrentVoiceSample(false);
+  else {
+    voiceReleaseState.phase = 'idle';
+    renderVoiceReleaseView();
+  }
+}
+
+function undoLastVoiceRelease() {
+  if (!voiceReleaseState.undoStack.length) return;
+  if (!requireOperator('hoàn tác phát hành')) return;
+  clearVrCountdown();
+  stopSpeaking();
+  highlightVrRow('');
+  const last = voiceReleaseState.undoStack.pop();
+  const rec = store.getByUid(last.uid);
+  if (!rec || store.statusOf(rec) !== 'released') {
+    toast('Không thể hoàn tác mẫu này');
+    renderVoiceReleaseView();
+    return;
+  }
+  const res = store.update(rec.uid, { releaseAt: null, releaser: '' });
+  if (!res.ok) {
+    toast(res.errors.join('. '));
+    renderVoiceReleaseView();
+    return;
+  }
+  audit('unrelease', 'Hoàn tác phát hành bằng giọng đọc', res.record);
+  noteActivity();
+  syncNativeAlarms();
+  voiceReleaseState.releasedCount = Math.max(0, voiceReleaseState.releasedCount - 1);
+  if (voiceReleaseState.queueUids[voiceReleaseState.index] !== rec.uid) {
+    voiceReleaseState.queueUids.splice(voiceReleaseState.index, 0, rec.uid);
+  }
+  voiceReleaseState.paused = true;
+  voiceReleaseState.phase = 'idle';
+  manageWakeLock();
+  renderVoiceReleaseView();
+  toast('Đã hoàn tác phát hành ' + rec.testId);
+}
+
+function openVoiceRelease() {
+  if (!requireOperator('phát hành bằng giọng đọc')) return;
+  const list = vrPendingRecords(voiceReleaseOpts.typeId);
+  if (!list.length && voiceReleaseOpts.typeId) {
+    voiceReleaseOpts.typeId = '';
+    saveVoiceReleaseOpts();
+  }
+  const finalQueue = vrPendingRecords(voiceReleaseOpts.typeId);
+  if (!finalQueue.length) {
+    toast('Không có mẫu nào đang chờ phát hành');
+    return;
+  }
+  stopAlertSpeech();
+  clearVrCountdown();
+  voiceReleaseState = {
+    active: true,
+    paused: true,
+    phase: 'idle',
+    queueUids: finalQueue.map((r) => r.uid),
+    index: 0,
+    skippedUids: [],
+    releasedCount: 0,
+    undoStack: [],
+    countdownTimer: null,
+    countdownRemainMs: 0,
+    countdownTotalMs: (Number(voiceReleaseOpts.countdownSec) || 5) * 1000,
+    activeRowKey: '',
+    activeSegs: [],
+  };
+  switchView('voicerelease');
+  renderVoiceReleaseView();
+}
+
+function bindVoiceRelease() {
+  if ($('btn-voice-release')) $('btn-voice-release').addEventListener('click', openVoiceRelease);
+  if ($('btn-vr-back')) $('btn-vr-back').addEventListener('click', () => { stopVoiceRelease(true); switchView('manage'); setManagePanel('pending'); });
+  if ($('btn-vr-empty-back')) $('btn-vr-empty-back').addEventListener('click', () => { stopVoiceRelease(true); switchView('manage'); setManagePanel('pending'); });
+  if ($('vr-type')) {
+    $('vr-type').addEventListener('change', () => {
+      voiceReleaseOpts.typeId = $('vr-type').value || '';
+      saveVoiceReleaseOpts();
+      clearVrCountdown();
+      stopSpeaking();
+      voiceReleaseState.paused = true;
+      voiceReleaseState.phase = 'idle';
+      voiceReleaseState.queueUids = vrPendingRecords(voiceReleaseOpts.typeId).map((r) => r.uid);
+      voiceReleaseState.index = 0;
+      highlightVrRow('');
+      renderVoiceReleaseView();
+    });
+  }
+  if ($('vr-mode')) {
+    $('vr-mode').addEventListener('change', () => {
+      voiceReleaseOpts.autoRelease = $('vr-mode').value !== 'manual';
+      saveVoiceReleaseOpts();
+      if (!voiceReleaseOpts.autoRelease && voiceReleaseState.phase === 'countdown') {
+        clearVrCountdown();
+        voiceReleaseState.phase = 'waiting';
+      }
+      renderVoiceReleaseView();
+    });
+  }
+  [
+    ['vr-rate', 'rate', Number],
+    ['vr-id-pause', 'idPauseMs', Number],
+    ['vr-field-pause', 'fieldPauseMs', Number],
+    ['vr-countdown', 'countdownSec', Number],
+  ].forEach(([id, key, conv]) => {
+    if ($(id)) {
+      $(id).addEventListener('change', () => {
+        voiceReleaseOpts[key] = conv($(id).value);
+        saveVoiceReleaseOpts();
+        renderVoiceReleaseView();
+      });
+    }
+  });
+  if ($('vr-read-all')) {
+    $('vr-read-all').addEventListener('change', () => {
+      voiceReleaseOpts.readAllFields = $('vr-read-all').checked;
+      saveVoiceReleaseOpts();
+      renderVoiceReleaseView();
+    });
+  }
+  if ($('vr-repeat-id')) {
+    $('vr-repeat-id').addEventListener('change', () => {
+      voiceReleaseOpts.repeatId = $('vr-repeat-id').checked;
+      saveVoiceReleaseOpts();
+      renderVoiceReleaseView();
+    });
+  }
+  if ($('btn-vr-play')) {
+    $('btn-vr-play').addEventListener('click', () => {
+      if (!voiceReleaseState.paused) pauseVoiceRelease('');
+      else speakCurrentVoiceSample(false);
+    });
+  }
+  if ($('btn-vr-release-next')) {
+    $('btn-vr-release-next').addEventListener('click', () => {
+      releaseCurrentVoiceSample(!voiceReleaseState.paused);
+    });
+  }
+  if ($('btn-vr-replay-id')) {
+    $('btn-vr-replay-id').addEventListener('click', () => speakCurrentVoiceSample(true));
+  }
+  if ($('btn-vr-replay')) {
+    $('btn-vr-replay').addEventListener('click', () => speakCurrentVoiceSample(false));
+  }
+  if ($('btn-vr-skip')) $('btn-vr-skip').addEventListener('click', skipCurrentVoiceSample);
+  if ($('btn-vr-undo')) $('btn-vr-undo').addEventListener('click', undoLastVoiceRelease);
+  document.addEventListener('keydown', (e) => {
+    if (!voiceReleaseState.active || $('view-voicerelease').classList.contains('hidden')) return;
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (voiceReleaseState.phase === 'waiting' || voiceReleaseState.phase === 'countdown') {
+        releaseCurrentVoiceSample(true);
+      } else if (!voiceReleaseState.paused) {
+        pauseVoiceRelease('');
+      } else {
+        speakCurrentVoiceSample(false);
+      }
+    } else if (e.code === 'KeyR') {
+      e.preventDefault();
+      speakCurrentVoiceSample(false);
+    } else if (e.code === 'KeyI') {
+      e.preventDefault();
+      speakCurrentVoiceSample(true);
+    } else if (e.code === 'ArrowRight') {
+      e.preventDefault();
+      skipCurrentVoiceSample();
+    }
+  });
 }
 
 /* ---- 3) Bàn giao ca ---- */
@@ -8609,6 +9534,7 @@ function quickReleaseKskRecord(uid, tray, cellIndex, opts) {
   const where = tray
     ? ('từ khay ' + trayDisplayName(tray) + ' (' + tray.code + '), ô ' + LabTrayCore.posLabel(tray, cellIndex))
     : '';
+  acknowledgeOverdueSample(res.record.uid, true);
   audit('release', 'Phát hành nhanh KSK' + (where ? ' ' + where : ''), res.record);
   if (!o.silent) {
     beepOk();
@@ -8616,6 +9542,7 @@ function quickReleaseKskRecord(uid, tray, cellIndex, opts) {
     if (navigator.vibrate) navigator.vibrate(45);
     renderTrayDetail();
     updateMascot();
+    syncNativeAlarms();
     toast('Đã phát hành nhanh ' + rec.testId + ' (' + shortTypeTag(rec.typeId, type.name) + ')');
   }
   return { ok: true, record: res.record };
@@ -8652,6 +9579,7 @@ function quickReleaseAllTrayKsk() {
   noteActivity();
   renderTrayDetail();
   updateMascot();
+  syncNativeAlarms();
   toast('Đã phát hành nhanh ' + okCount + '/' + targets.length + ' mẫu KSK');
 }
 
@@ -8972,6 +9900,7 @@ function renderTrayCellPanel() {
       noteActivity();
       renderTrayDetail();
       updateMascot();
+      syncNativeAlarms();
       toast('Đã phát hành nhanh ' + count + ' ống KSK của mẫu ' + p.sampleId);
     });
   }
@@ -9321,6 +10250,7 @@ function init() {
   renderOperatorControls();
   renderAdminPinUi();
   bindPrintCfg();
+  bindVoiceRelease();
   initWedgeListener(); /* nhận mã từ máy quét cầm tay khi màn hình quét đang mở */
   initMascot(); /* Bot (F31) */
   initTheme(); /* chủ đề lễ hội (F33) */
@@ -10033,7 +10963,8 @@ function init() {
      (cầu nối của vỏ APK có thể gắn xong sau khi trang bắt đầu tải) + mỗi khi
      quay lại app. Trên trình duyệt thường các lần gọi này tự thoát ngay. */
   syncNativeAlarms();
-  setTimeout(syncNativeAlarms, 1500);
+  consumePendingAlarmTap();
+  setTimeout(() => { syncNativeAlarms(); consumePendingAlarmTap(); }, 1500);
   setTimeout(syncNativeAlarms, 4000);
   document.addEventListener('visibilitychange', () => {
     syncNativeAlarms();

@@ -37,6 +37,9 @@ public class LabAlarmBridge {
     static final String KEY_IDS = "ids";
     static final String ACTION_DUE = "vn.labentry.app.ALARM_DUE";
     static final String ACTION_DISMISS = "vn.labentry.app.ALARM_DISMISS";
+    static final String EXTRA_OPEN_ALARM_ID = "open_alarm_id";
+    static final String EXTRA_OPEN_ALARM_KIND = "open_alarm_kind";
+    static final String EXTRA_FROM_ALARM_TAP = "from_alarm_tap";
 
     private final Activity activity;
     private final Context ctx;
@@ -173,6 +176,17 @@ public class LabAlarmBridge {
         } catch (Exception e) {
             return "ERR";
         }
+    }
+
+    @JavascriptInterface
+    public String consumePendingAlarmTap() {
+        return MainActivity.consumePendingAlarmTap();
+    }
+
+    @JavascriptInterface
+    public void dismissAlarm(String id) {
+        LabAlarmService.stopNow(ctx);
+        cancelAndClear(ctx, id);
     }
 
     @JavascriptInterface

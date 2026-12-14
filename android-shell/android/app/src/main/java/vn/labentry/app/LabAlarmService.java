@@ -39,15 +39,15 @@ import java.util.Locale;
  */
 public class LabAlarmService extends Service {
     public static final String EXTRA_ALARM_ID = "alarm_id";
+    public static final String EXTRA_KIND = "alarm_kind";
     public static final String EXTRA_TITLE = "alarm_title";
     public static final String EXTRA_LABEL = "alarm_label";
     public static final String EXTRA_SEGMENTS = "alarm_segments";
 
     private static final int FG_NOTIF_ID = 79001;
-    private static final long JOB_TIMEOUT_MS = 45000L;
-    private static final long WAKE_LOCK_MS = 60000L;
+    private static final long JOB_TIMEOUT_MS = 30000L;
+    private static final long WAKE_LOCK_MS = 45000L;
     private static final long CHIME_BEFORE_SPEAK_MS = 400L;
-    private static final long REPEAT_PAUSE_MS = 2000L;
     private static final long TAIL_RESTORE_DELAY_MS = 250L;
 
     private static final Object SERVICE_LOCK = new Object();
@@ -55,12 +55,14 @@ public class LabAlarmService extends Service {
 
     private static final class SpeechJob {
         final String alarmId;
+        final String kind;
         final String title;
         final String label;
         final String segmentsJson;
 
-        SpeechJob(String alarmId, String title, String label, String segmentsJson) {
+        SpeechJob(String alarmId, String kind, String title, String label, String segmentsJson) {
             this.alarmId = alarmId;
+            this.kind = kind;
             this.title = title;
             this.label = label;
             this.segmentsJson = segmentsJson;
@@ -135,16 +137,18 @@ public class LabAlarmService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String alarmId = intent != null ? intent.getStringExtra(EXTRA_ALARM_ID) : null;
+        String kind = intent != null ? intent.getStringExtra(EXTRA_KIND) : null;
         String title = intent != null ? intent.getStringExtra(EXTRA_TITLE) : null;
         String label = intent != null ? intent.getStringExtra(EXTRA_LABEL) : null;
         String segments = intent != null ? intent.getStringExtra(EXTRA_SEGMENTS) : null;
+        if (kind == null || kind.trim().isEmpty()) kind = "due";
         if (title == null || title.trim().isEmpty()) title = "LabEntry nhắc kết quả";
         if (label == null) label = "";
 
         /* Gọi startForeground NGAY lập tức trước mọi kiểm tra khác để Android 14/15
            không báo ForegroundServiceDidNotStartInTimeException */
         LabAlarmReceiver.ensureChannel(this);
-        Notification fgNotif = buildForegroundNotification(alarmId, title, label);
+        Notification fgNotif = buildForegroundNotification(alarmId, kind, title, label);
         try {
             int fgsType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                     ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
@@ -171,7 +175,7 @@ public class LabAlarmService extends Service {
                 return START_NOT_STICKY;
             }
             acquireWakeLockLocked();
-            queue.addLast(new SpeechJob(alarmId == null ? "alarm" : alarmId, title, label, segments == null ? "" : segments));
+            queue.addLast(new SpeechJob(alarmId == null ? "alarm" : alarmId, kind, title, label, segments == null ? "" : segments));
             if (tts == null && !ttsInitializing) {
                 initTtsLocked();
             } else if (ttsReady && currentJob == null) {
@@ -181,9 +185,8 @@ public class LabAlarmService extends Service {
         return START_NOT_STICKY;
     }
 
-    private Notification buildForegroundNotification(String alarmId, String title, String label) {
-        Intent open = new Intent(this, MainActivity.class);
-        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    private Notification buildForegroundNotification(String alarmId, String kind, String title, String label) {
+        Intent open = LabAlarmReceiver.buildOpenAppIntent(this, alarmId, kind);
         int reqBase = (alarmId == null || alarmId.isEmpty()) ? FG_NOTIF_ID : alarmId.hashCode();
         PendingIntent contentPi = PendingIntent.getActivity(this, reqBase, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -214,7 +217,7 @@ public class LabAlarmService extends Service {
         try {
             NotificationManagerCompat.from(this).notify(
                     FG_NOTIF_ID,
-                    buildForegroundNotification(job.alarmId, job.title, job.label)
+                    buildForegroundNotification(job.alarmId, job.kind, job.title, job.label)
             );
         } catch (SecurityException ignored) {
         } catch (Exception ignored) {}
@@ -329,13 +332,13 @@ public class LabAlarmService extends Service {
     private void fallbackNotifyPendingJobsLocked() {
         if (currentJob != null) {
             LabAlarmReceiver.postFallbackAudibleNotification(
-                    this, currentJob.alarmId, currentJob.title, currentJob.label);
+                    this, currentJob.alarmId, currentJob.kind, currentJob.title, currentJob.label);
             currentJob = null;
         }
         while (!queue.isEmpty()) {
             SpeechJob j = queue.pollFirst();
             if (j != null) {
-                LabAlarmReceiver.postFallbackAudibleNotification(this, j.alarmId, j.title, j.label);
+                LabAlarmReceiver.postFallbackAudibleNotification(this, j.alarmId, j.kind, j.title, j.label);
             }
         }
     }
@@ -508,39 +511,30 @@ public class LabAlarmService extends Service {
             boolean spokenAny = false;
             String lastId = null;
 
-            for (int pass = 0; pass < 2; pass++) {
-                if (pass == 1) {
-                    int gapMode = first ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
-                    String gapId = "bg-repeat-gap-" + jobGen + "-" + ts;
-                    tts.playSilentUtterance(REPEAT_PAUSE_MS, gapMode, gapId);
+            for (int i = 0; i < segs.size(); i++) {
+                Segment s = segs.get(i);
+                int mode = first ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
+                String uid = "bg-tts-" + jobGen + "-" + i + "-" + ts;
+                int res = tts.speak(s.text, mode, params, uid);
+                if (res == TextToSpeech.SUCCESS) {
+                    spokenAny = true;
                     first = false;
-                    lastId = gapId;
+                    lastId = uid;
                 }
-                for (int i = 0; i < segs.size(); i++) {
-                    Segment s = segs.get(i);
-                    int mode = first ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
-                    String uid = "bg-tts-" + jobGen + "-" + pass + "-" + i + "-" + ts;
-                    int res = tts.speak(s.text, mode, params, uid);
-                    if (res == TextToSpeech.SUCCESS) {
-                        spokenAny = true;
-                        first = false;
-                        lastId = uid;
-                    }
-                    if (s.pauseMs > 0) {
-                        int clamped = Math.max(50, Math.min(2000, s.pauseMs));
-                        int pMode = first ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
-                        String pId = "bg-pause-" + jobGen + "-" + pass + "-" + i + "-" + ts;
-                        tts.playSilentUtterance(clamped, pMode, pId);
-                        first = false;
-                        lastId = pId;
-                    }
+                if (s.pauseMs > 0) {
+                    int clamped = Math.max(50, Math.min(2000, s.pauseMs));
+                    int pMode = first ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
+                    String pId = "bg-pause-" + jobGen + "-" + i + "-" + ts;
+                    tts.playSilentUtterance(clamped, pMode, pId);
+                    first = false;
+                    lastId = pId;
                 }
             }
 
             if (spokenAny && lastId != null) {
                 activeFinalUtteranceId = lastId;
             } else {
-                LabAlarmReceiver.postFallbackAudibleNotification(this, job.alarmId, job.title, job.label);
+                LabAlarmReceiver.postFallbackAudibleNotification(this, job.alarmId, job.kind, job.title, job.label);
                 finishJobLocked(jobGen);
             }
         }

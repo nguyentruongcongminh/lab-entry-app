@@ -12,10 +12,13 @@ import android.os.Looper;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -24,10 +27,12 @@ import java.util.Locale;
  * tiên gọi window.LabTtsNative.speakSegments(json) (hoặc speak(text)) khi có cầu nối này.
  */
 public class LabTtsBridge {
+    private final Activity activity;
     private final Context ctx;
     private final AudioManager audioManager;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Object lock = new Object();
+    private volatile WebView webView;
     private TextToSpeech tts;
     private boolean ready = false;
     private boolean destroyed = false;
@@ -36,9 +41,11 @@ public class LabTtsBridge {
     private boolean volumeBoosted = false;
     private String activeFinalUtteranceId = null;
     private AudioFocusRequest focusRequest = null;
+    private AudioFocusRequest mediaFocusRequest = null;
     private final Runnable restoreTimeoutTask = this::restoreAudioIfNeeded;
 
     public LabTtsBridge(Activity activity) {
+        this.activity = activity;
         this.ctx = activity.getApplicationContext();
         this.audioManager = (AudioManager) this.ctx.getSystemService(Context.AUDIO_SERVICE);
         try {
@@ -62,26 +69,32 @@ public class LabTtsBridge {
                         this.tts.setPitch(1.0f);
                         this.tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                             @Override
-                            public void onStart(String utteranceId) {}
+                            public void onStart(String utteranceId) {
+                                emitTrackedEvent(utteranceId, "start");
+                            }
 
                             @Override
                             public void onDone(String utteranceId) {
+                                emitTrackedEvent(utteranceId, "done");
                                 onUtteranceFinished(utteranceId, true);
                             }
 
                             @Override
                             @Deprecated
                             public void onError(String utteranceId) {
+                                emitTrackedEvent(utteranceId, "error");
                                 onUtteranceFinished(utteranceId, false);
                             }
 
                             @Override
                             public void onError(String utteranceId, int errorCode) {
+                                emitTrackedEvent(utteranceId, "error");
                                 onUtteranceFinished(utteranceId, false);
                             }
 
                             @Override
                             public void onStop(String utteranceId, boolean interrupted) {
+                                emitTrackedEvent(utteranceId, "stop");
                                 onUtteranceFinished(utteranceId, false);
                             }
                         });
@@ -116,25 +129,90 @@ public class LabTtsBridge {
         }
     }
 
-    private Bundle buildSpeakParams() {
+    public void setWebView(WebView wv) {
+        this.webView = wv;
+    }
+
+    private void emitTrackedEvent(String utteranceId, String eventName) {
+        if (utteranceId == null) return;
+        boolean isSpeech = utteranceId.startsWith("tr|");
+        boolean isPause = utteranceId.startsWith("trp|");
+        if (!isSpeech && !isPause) return;
+        if ("start".equals(eventName) && !isSpeech) return;
+        String[] parts = utteranceId.split("\\|");
+        if (parts.length < 4) return;
+        String token = parts[1];
+        int idx;
+        try {
+            idx = Integer.parseInt(parts[2]);
+        } catch (Exception e) {
+            return;
+        }
+        boolean isFinal = "1".equals(parts[3]);
+        if ("done".equals(eventName) && !isFinal) return;
+        final WebView wv = this.webView;
+        if (wv == null || activity == null) return;
+        final String js = "window.__onNativeTtsEvent && window.__onNativeTtsEvent("
+                + JSONObject.quote(token) + "," + idx + "," + JSONObject.quote(eventName) + ");";
+        activity.runOnUiThread(() -> {
+            try {
+                wv.evaluateJavascript(js, null);
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private AudioAttributes buildAlarmAttrs() {
+        return new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build();
+    }
+
+    private AudioAttributes buildMediaAttrs() {
+        return new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build();
+    }
+
+    private Bundle buildSpeakParams(int streamType) {
         Bundle params = new Bundle();
         params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
-        params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM);
+        params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, streamType);
         return params;
     }
 
+    private void prepareMediaFocusOnlyLocked(long timeoutMs) {
+        mainHandler.removeCallbacks(restoreTimeoutTask);
+        if (audioManager != null) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    if (mediaFocusRequest == null) {
+                        mediaFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                                .setAudioAttributes(buildMediaAttrs())
+                                .build();
+                    }
+                    audioManager.requestAudioFocus(mediaFocusRequest);
+                } else {
+                    audioManager.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
+                }
+            } catch (Exception ignored) {}
+        }
+        mainHandler.postDelayed(restoreTimeoutTask, timeoutMs);
+    }
+
     private void prepareLoudAudioLocked() {
+        prepareLoudAudioLocked(25000L);
+    }
+
+    private void prepareLoudAudioLocked(long timeoutMs) {
         mainHandler.removeCallbacks(restoreTimeoutTask);
         if (audioManager != null) {
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     if (focusRequest == null) {
-                        AudioAttributes attrs = new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_ALARM)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                                .build();
                         focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                                .setAudioAttributes(attrs)
+                                .setAudioAttributes(buildAlarmAttrs())
                                 .build();
                     }
                     audioManager.requestAudioFocus(focusRequest);
@@ -164,7 +242,7 @@ public class LabTtsBridge {
             } catch (Exception ignored) {}
             if (raised) volumeBoosted = true;
         }
-        mainHandler.postDelayed(restoreTimeoutTask, 25000L);
+        mainHandler.postDelayed(restoreTimeoutTask, timeoutMs);
     }
 
     private void onUtteranceFinished(String utteranceId, boolean withTailDelay) {
@@ -197,8 +275,9 @@ public class LabTtsBridge {
             savedMusicVolume = -1;
             if (audioManager != null) {
                 try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) {
-                        audioManager.abandonAudioFocusRequest(focusRequest);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        if (focusRequest != null) audioManager.abandonAudioFocusRequest(focusRequest);
+                        if (mediaFocusRequest != null) audioManager.abandonAudioFocusRequest(mediaFocusRequest);
                     } else {
                         audioManager.abandonAudioFocus(null);
                     }
@@ -215,8 +294,10 @@ public class LabTtsBridge {
             try {
                 activeFinalUtteranceId = null;
                 prepareLoudAudioLocked();
+                tts.setAudioAttributes(buildAlarmAttrs());
+                tts.setSpeechRate(0.90f);
                 String uid = "labentry-tts-" + System.currentTimeMillis();
-                int r = tts.speak(text, TextToSpeech.QUEUE_FLUSH, buildSpeakParams(), uid);
+                int r = tts.speak(text, TextToSpeech.QUEUE_FLUSH, buildSpeakParams(AudioManager.STREAM_ALARM), uid);
                 if (r == TextToSpeech.SUCCESS) {
                     activeFinalUtteranceId = uid;
                     return "OK";
@@ -249,7 +330,9 @@ public class LabTtsBridge {
             try {
                 activeFinalUtteranceId = null;
                 prepareLoudAudioLocked();
-                Bundle params = buildSpeakParams();
+                tts.setAudioAttributes(buildAlarmAttrs());
+                tts.setSpeechRate(0.90f);
+                Bundle params = buildSpeakParams(AudioManager.STREAM_ALARM);
                 long ts = System.currentTimeMillis();
                 boolean first = true;
                 boolean spokenAny = false;
@@ -274,6 +357,108 @@ public class LabTtsBridge {
                         int pMode = first ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
                         String pId = "labentry-pause-" + ts + "-" + i;
                         tts.playSilentUtterance(clamped, pMode, pId);
+                        first = false;
+                        lastId = pId;
+                    }
+                }
+                if (spokenAny && lastId != null) {
+                    activeFinalUtteranceId = lastId;
+                    return "OK";
+                }
+                restoreAudioIfNeeded();
+                return "ERR";
+            } catch (Exception e) {
+                restoreAudioIfNeeded();
+                return "ERR";
+            }
+        }
+    }
+
+    private static final class QueuedPart {
+        final boolean isPause;
+        final int segIdx;
+        final String text;
+        final int pauseMs;
+
+        QueuedPart(boolean isPause, int segIdx, String text, int pauseMs) {
+            this.isPause = isPause;
+            this.segIdx = segIdx;
+            this.text = text;
+            this.pauseMs = pauseMs;
+        }
+    }
+
+    /**
+     * Đọc nhiều đoạn có theo dõi tiến độ từng đoạn về WebView (window.__onNativeTtsEvent)
+     * phục vụ chế độ Phát hành liên tục bằng giọng đọc. Khi boostVolume=false dùng kênh
+     * STREAM_MUSIC / USAGE_MEDIA để KTV chỉnh âm lượng thoải mái bằng nút cứng điện thoại.
+     */
+    @JavascriptInterface
+    public String speakSegmentsTracked(String json, String token, boolean boostVolume) {
+        if (json == null || json.trim().isEmpty()) return "ERR";
+        JSONArray arr;
+        try {
+            arr = new JSONArray(json);
+        } catch (Exception e) {
+            return "ERR";
+        }
+        if (arr.length() == 0) return "ERR";
+        String safeToken = token == null ? "vr" : token.replace("|", "_");
+        List<QueuedPart> parts = new ArrayList<>();
+        float reqRate = 0.90f;
+        boolean foundRate = false;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject obj = arr.optJSONObject(i);
+            if (obj == null) continue;
+            String segText = obj.optString("text", "").trim();
+            int pauseMs = obj.optInt("pauseMs", 0);
+            if (!foundRate && obj.has("rate")) {
+                reqRate = (float) obj.optDouble("rate", 0.90);
+                foundRate = true;
+            }
+            if (!segText.isEmpty()) {
+                parts.add(new QueuedPart(false, i, segText, 0));
+            }
+            if (pauseMs > 0) {
+                int clamped = Math.max(50, Math.min(8000, pauseMs));
+                parts.add(new QueuedPart(true, i, "", clamped));
+            }
+        }
+        if (parts.isEmpty()) return "ERR";
+        float clampedRate = Math.max(0.60f, Math.min(1.35f, reqRate));
+        synchronized (lock) {
+            if (!ready || tts == null) return "NOT_READY";
+            try {
+                activeFinalUtteranceId = null;
+                if (boostVolume) {
+                    prepareLoudAudioLocked(90000L);
+                    tts.setAudioAttributes(buildAlarmAttrs());
+                } else {
+                    restoreAudioIfNeeded();
+                    prepareMediaFocusOnlyLocked(90000L);
+                    tts.setAudioAttributes(buildMediaAttrs());
+                }
+                tts.setSpeechRate(clampedRate);
+                int streamType = boostVolume ? AudioManager.STREAM_ALARM : AudioManager.STREAM_MUSIC;
+                Bundle params = buildSpeakParams(streamType);
+                boolean first = true;
+                boolean spokenAny = false;
+                String lastId = null;
+                for (int k = 0; k < parts.size(); k++) {
+                    QueuedPart qp = parts.get(k);
+                    String fin = (k == parts.size() - 1) ? "1" : "0";
+                    int mode = first ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
+                    if (!qp.isPause) {
+                        String uid = "tr|" + safeToken + "|" + qp.segIdx + "|" + fin;
+                        int r = tts.speak(qp.text, mode, params, uid);
+                        if (r == TextToSpeech.SUCCESS) {
+                            spokenAny = true;
+                            first = false;
+                            lastId = uid;
+                        }
+                    } else {
+                        String pId = "trp|" + safeToken + "|" + qp.segIdx + "|" + fin;
+                        tts.playSilentUtterance(qp.pauseMs, mode, pId);
                         first = false;
                         lastId = pId;
                     }

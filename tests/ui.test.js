@@ -660,7 +660,7 @@ const todayCode = (tail, hyphen) => {
     assert.ok($('group-pending').classList.contains('hidden'));
   });
 
-  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v128 và precache đúng URL ?v=128 (v24)', () => {
+  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v129 và precache đúng URL ?v=129 (v24)', () => {
     const link = document.querySelector('link[rel="manifest"]');
     assert.ok(link, 'phải có thẻ link manifest');
     assert.strictEqual(link.getAttribute('href'), 'manifest.webmanifest');
@@ -680,8 +680,8 @@ const todayCode = (tail, hyphen) => {
     for (const ic of man.icons) assert.ok(fs.existsSync(path.join(root, ic.src)), 'thiếu file icon ' + ic.src);
     assert.ok(fs.existsSync(path.join(root, 'apple-touch-icon.png')), 'thiếu apple-touch-icon.png');
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-    assert.ok(sw.includes("const VERSION = 'v128'"), 'sw.js phải gắn VERSION v128');
-    for (const a of ['styles.css?v=128', 'print.css?v=128', 'config.js?v=128', 'store.js?v=128', 'sync-core.js?v=128', 'tray-core.js?v=128', 'sync.js?v=128', 'mascot.js?v=128', 'app.js?v=128', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
+    assert.ok(sw.includes("const VERSION = 'v129'"), 'sw.js phải gắn VERSION v129');
+    for (const a of ['styles.css?v=129', 'print.css?v=129', 'config.js?v=129', 'store.js?v=129', 'sync-core.js?v=129', 'tray-core.js?v=129', 'sync.js?v=129', 'mascot.js?v=129', 'app.js?v=129', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
       assert.ok(sw.includes(a), 'sw.js phải precache ' + a);
     }
     assert.ok(sw.includes('skipWaiting') && sw.includes('clients.claim'), 'sw.js phải kích hoạt bản mới ngay');
@@ -2217,7 +2217,7 @@ const todayCode = (tail, hyphen) => {
 
     /* Thanh ứng dụng: logo + tên bản; hai trang con bỏ tiêu đề h2 cũ */
     assert.ok($96('app-bar'), 'có thanh ứng dụng ở đầu app');
-    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v128', 'thanh ứng dụng mang tên bản');
+    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v129', 'thanh ứng dụng mang tên bản');
     assert.ok(!d96.querySelector('#view-display .page-title') && !d96.querySelector('#view-export .page-title'), 'bỏ h2 tiêu đề trang ở Giao diện + Lọc');
 
     /* Avatar KTV trực: chữ cái đầu của tên riêng + màu nền theo tên */
@@ -4609,8 +4609,8 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
       'LabAlarmReceiver.java phải khởi chạy LabAlarmService khi app không ở foreground và dùng kênh voice không chuông đè');
     assert.ok(mainActivityJava.includes('isForeground') && mainActivityJava.includes('LabAlarmService.stopNow'),
       'MainActivity.java phải cập nhật trạng thái foreground và dừng giọng đọc ngầm khi mở app');
-    assert.ok(androidGradle.includes('versionCode 11') && androidGradle.includes('1.0.0-trial11'),
-      'build.gradle phải nâng lên versionCode 11 / 1.0.0-trial11');
+    assert.ok(/versionCode\s+(?:1[1-9]|[2-9]\d)/.test(androidGradle) && /1\.0\.0-trial(?:1[1-9]|[2-9]\d)/.test(androidGradle),
+      'build.gradle phải ở versionCode >= 11 / trial >= 11');
 
     const dom128 = new JSDOM(htmlText, {
       url: 'file://' + htmlPath,
@@ -4742,6 +4742,150 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     assert.ok(parseFloat(stageEl.style.width) <= 340, 'bấm Vừa khung thu lại gọn trong 340px');
 
     dom128.window.close();
+  });
+
+  test('v129: dừng lặp voice khi mở form/chạm chuông & Phát hành liên tục bằng giọng đọc', async () => {
+    const alarmServiceJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'LabAlarmService.java'), 'utf8');
+    const alarmBridgeJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'LabAlarmBridge.java'), 'utf8');
+    const alarmReceiverJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'LabAlarmReceiver.java'), 'utf8');
+    const mainActivityJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'MainActivity.java'), 'utf8');
+    const ttsBridgeJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'LabTtsBridge.java'), 'utf8');
+    const androidGradle = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'build.gradle'), 'utf8');
+
+    assert.ok(!alarmServiceJava.includes('pass < 2') && alarmServiceJava.includes('buildOpenAppIntent'), 'LabAlarmService chỉ đọc 1 lượt mỗi lần nổ chuông và gắn intent mở mẫu');
+    assert.ok(alarmReceiverJava.includes('buildOpenAppIntent') && alarmReceiverJava.includes('EXTRA_FROM_ALARM_TAP'), 'LabAlarmReceiver gắn ID/loại mẫu khi bấm thông báo');
+    assert.ok(alarmBridgeJava.includes('consumePendingAlarmTap') && alarmBridgeJava.includes('dismissAlarm'), 'LabAlarmBridge hỗ trợ consumePendingAlarmTap và dismissAlarm');
+    assert.ok(mainActivityJava.includes('onNewIntent') && mainActivityJava.includes('__onNativeAlarmTap') && mainActivityJava.includes('setWebView'), 'MainActivity bắt chạm thông báo kể cả onNewIntent và gắn WebView TTS');
+    assert.ok(ttsBridgeJava.includes('speakSegmentsTracked') && ttsBridgeJava.includes('__onNativeTtsEvent') && ttsBridgeJava.includes('USAGE_MEDIA'), 'LabTtsBridge hỗ trợ đọc có callback tiến độ theo đoạn');
+    assert.ok(androidGradle.includes('versionCode 12') && androidGradle.includes('1.0.0-trial12'));
+
+    const dom129 = new JSDOM(htmlText, {
+      url: 'file://' + htmlPath,
+      runScripts: 'dangerously',
+      resources: 'usable',
+      pretendToBeVisual: true,
+      beforeParse(w) {
+        shimStorage(w, {
+          'labentry.staff.v1': JSON.stringify([{ name: 'KTV 129', salt: 's129', pinHash: 'h129' }]),
+          'labentry.operator.v1': 'KTV 129',
+        });
+      },
+    });
+    const w = dom129.window;
+    const d = w.document;
+    w.alert = () => {};
+    w.confirm = () => true;
+    w.scrollTo = () => {};
+    w.print = () => {};
+    w.HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+    w.HTMLMediaElement.prototype.pause = function () {};
+    for (let i = 0; i < 60 && !d.getElementById('select-type').options.length; i++) await sleep(50);
+
+    const $t = (id) => d.getElementById(id);
+    const ev = (expr) => w.eval(expr);
+    const setSelect = (el, val) => {
+      el.value = val;
+      el.dispatchEvent(new w.Event('change', { bubbles: true }));
+    };
+
+    const dismissed = [];
+    const speakAlertCalls = [];
+    const trackedCalls = [];
+    let ttsStopCount = 0;
+    w.LabAlarmNative = {
+      syncAll() { return 'OK'; },
+      dismissAlarm(id) { dismissed.push(id); },
+      consumePendingAlarmTap() { return ''; },
+      openExactAlarmSettings() {},
+    };
+    w.LabTtsNative = {
+      isAvailable: () => true,
+      speak: () => 'OK',
+      speakSegments: (j) => { speakAlertCalls.push(JSON.parse(j)); return 'OK'; },
+      speakSegmentsTracked: (j, token, boost) => { trackedCalls.push({ list: JSON.parse(j), token, boost }); return 'OK'; },
+      stop: () => { ttsStopCount += 1; },
+    };
+
+    $t('chk-speak-due').click();
+    $t('chk-speak-overdue').click();
+    const ids = ev(`(() => {
+      const now = Date.now();
+      const rDue = store.add({ testId: '2612140020', typeId: 'mau-an', results: {} }, new Date(now - 25 * 60000)).record;
+      store.update(rDue.uid, { timerEndsAt: new Date(now - 20000).toISOString() });
+      const rOv = store.add({
+        testId: '2612140021', typeId: 'soi-tuoi-huyet-trang',
+        results: { nam: '(++)', tapTrung: '(+)' },
+        note: 'Mẫu có nấm nhiều'
+      }, new Date(now - 80 * 60000)).record;
+      const r2 = store.add({
+        testId: '2612140022', typeId: 'mau-an',
+        results: { ketQua: 'Âm tính' }
+      }, new Date(now - 10 * 60000)).record;
+      return { dueUid: rDue.uid, ovUid: rOv.uid, secondUid: r2.uid };
+    })()`);
+
+    /* 1) Sửa lặp voice: mở form mẫu tới giờ -> tắt giọng + đánh dấu đã nhận -> timerTick không lặp lại */
+    ev('timerTick()');
+    const beforeStopCount = speakAlertCalls.length;
+    assert.ok(beforeStopCount >= 1);
+    ev('openForm("' + ids.dueUid + '")');
+    assert.ok(ttsStopCount >= 1 && dismissed.includes(ids.dueUid), 'mở form mẫu tới giờ phải dừng TTS và hủy báo thức');
+    ev('leaveForm(); spokenDueAt.clear(); timerTick();');
+    const repeatedDue = speakAlertCalls.slice(beforeStopCount).some((c) => JSON.stringify(c).includes('0 0 2 0'));
+    assert.ok(!repeatedDue, 'sau khi user đã mở form mẫu tới giờ, voice KHÔNG lặp lại mã đó nữa');
+
+    /* Chạm thông báo báo thức tới giờ / quá hạn -> dừng lặp + mở đúng form / xem mẫu */
+    ev('__onNativeAlarmTap("' + ids.dueUid + '", "due")');
+    assert.ok(!$t('view-form').classList.contains('hidden') && ev('formState.uid') === ids.dueUid, 'chạm chuông mẫu tới giờ mở thẳng form');
+    ev('switchView("manage"); setManagePanel("pending");');
+    ev('__onNativeAlarmTap("overdue:' + ids.ovUid + '", "overdue")');
+    assert.ok(!$t('summary-modal').classList.contains('hidden') && ev('summaryUid') === ids.ovUid, 'chạm thông báo quá hạn mở đúng trang xem/phát hành');
+    assert.ok(dismissed.includes('overdue:' + ids.ovUid));
+    $t('btn-summary-close').click();
+
+    /* 2) Phát hành liên tục bằng giọng đọc: chuẩn hóa chữ ký hiệu + lọc trường âm tính + luồng đọc/đếm ngược/hoàn tác */
+    assert.strictEqual(ev("formatResultValueForSpeech('(++)', { type: 'chips' })"), 'hai cộng');
+    assert.strictEqual(ev("formatResultValueForSpeech('5-10/QT', { type: 'text' })"), '5 đến 10 trên quang trường');
+    const segPos = ev("buildVoiceReleaseSegments(store.getByUid('" + ids.ovUid + "'), { rate: 0.9, idPauseMs: 2500, fieldPauseMs: 1200, readAllFields: false, repeatId: false })");
+    assert.ok(segPos.segments.some((s) => s.text.includes('Nấm: hai cộng')) && segPos.segments.some((s) => s.text.includes('Các chỉ số khác âm tính')),
+      'mặc định đọc trường dương tính rồi tóm tắt các chỉ số khác âm tính');
+    const segAll = ev("buildVoiceReleaseSegments(store.getByUid('" + ids.ovUid + "'), { rate: 0.9, idPauseMs: 2500, fieldPauseMs: 1200, readAllFields: true, repeatId: false })");
+    assert.ok(!segAll.segments.some((s) => s.text.includes('Các chỉ số khác')) && segAll.segments.some((s) => s.text.includes('Clue cell: âm tính')),
+      'khi bật đọc đầy đủ phải đọc từng trường âm tính');
+
+    $t('btn-voice-release').click();
+    assert.ok(!$t('view-voicerelease').classList.contains('hidden') && $t('vr-progress').textContent === '1/2');
+    $t('btn-vr-play').click();
+    assert.strictEqual(trackedCalls.length, 1);
+    assert.strictEqual(trackedCalls[0].boost, false, 'phát hành giọng đọc dùng luồng media thoải mái, không ép max volume báo thức');
+    const tk1 = trackedCalls[0].token;
+    const namIdx = trackedCalls[0].list.findIndex((s) => s.rowKey === 'nam');
+    ev('__onNativeTtsEvent("' + tk1 + '", ' + namIdx + ', "start")');
+    assert.ok(d.querySelector('[data-vr-row="nam"]').classList.contains('vr-row-active'), 'tô sáng đúng trường đang đọc');
+    ev('__onNativeTtsEvent("' + tk1 + '", ' + (trackedCalls[0].list.length - 1) + ', "done")');
+    assert.ok(!$t('vr-countdown-wrap').classList.contains('hidden'), 'đọc xong chuyển sang đếm ngược trước khi tự phát hành');
+
+    /* Chuyển sang chế độ Chờ bấm "Xong & Tiếp" rồi phát hành + tự chuyển sang mẫu 2/2 */
+    setSelect($t('vr-mode'), 'manual');
+    assert.ok($t('vr-countdown-wrap').classList.contains('hidden'));
+    $t('btn-vr-release-next').click();
+    assert.strictEqual(ev("store.statusOf(store.getByUid('" + ids.ovUid + "'))"), 'released', 'bấm Phát hành & Tiếp phát hành mẫu 1');
+    assert.strictEqual($t('vr-progress').textContent, '2/2', 'tự chuyển sang mẫu tiếp theo 2/2');
+    assert.strictEqual(trackedCalls.length, 2, 'tự động đọc luôn mẫu tiếp theo');
+
+    /* Hoàn tác mẫu vừa phát hành -> quay về chưa phát hành */
+    assert.ok(!$t('btn-vr-undo').disabled);
+    $t('btn-vr-undo').click();
+    assert.strictEqual(ev("store.statusOf(store.getByUid('" + ids.ovUid + "'))"), 'pending-release', 'hoàn tác đưa mẫu vừa phát hành về Chờ phát hành');
+
+    /* Bỏ qua mẫu 1 -> không phát hành, sang mẫu 2 -> phát hành hết danh sách */
+    $t('btn-vr-skip').click();
+    assert.strictEqual(ev("store.statusOf(store.getByUid('" + ids.ovUid + "'))"), 'pending-release', 'bỏ qua giữ nguyên mẫu ở Chờ phát hành');
+    $t('btn-vr-release-next').click();
+    assert.strictEqual(ev("store.statusOf(store.getByUid('" + ids.secondUid + "'))"), 'released', 'phát hành nốt mẫu thứ 2');
+    assert.ok(!$t('vr-empty').classList.contains('hidden'), 'xong hết hàng chờ hiện màn hình hoàn thành');
+
+    dom129.window.close();
   });
 
   await chain;

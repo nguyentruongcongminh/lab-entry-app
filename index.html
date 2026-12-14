@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="LabEntry">
-<link rel="stylesheet" href="styles.css?v=128">
-<link rel="stylesheet" href="print.css?v=128">
+<link rel="stylesheet" href="styles.css?v=129">
+<link rel="stylesheet" href="print.css?v=129">
 <style id="print-page-style"></style>
 </head>
 <body>
@@ -41,7 +41,7 @@
 <!-- Thanh ứng dụng (v96): logo + tên bản + avatar KTV trực -->
 <header id="app-bar">
   <img class="app-bar-logo" src="icon-192.png" alt="" width="26" height="26">
-  <span class="app-version">LabEntry v128</span>
+  <span class="app-version">LabEntry v129</span>
   <button type="button" id="op-avatar" class="op-avatar hidden" aria-label="KTV trực hiện tại"></button>
   <button type="button" id="btn-quick-lock" class="quick-lock-btn hidden" title="Khóa màn hình ngay" aria-label="Khóa màn hình ngay">🔒 Khóa</button>
 </header>
@@ -145,6 +145,7 @@
   <div id="group-pending" class="hidden">
     <h2 class="group-title">Chờ phát hành</h2>
     <div id="pending-batch-bar" class="pending-batch-bar hidden">
+      <button type="button" id="btn-voice-release" class="mini-btn primary">🔊 Phát hành giọng đọc</button>
       <button type="button" id="btn-pending-select" class="mini-btn">Chọn phát hành hàng loạt</button>
       <div id="pending-select-controls" class="pending-select-controls hidden">
         <span id="pending-sel-count">Đã chọn 0</span>
@@ -666,6 +667,100 @@
   <div class="form-actions padded-actions">
     <button type="button" id="btn-handover-copy" class="primary-btn outline">📋 Sao chép danh sách</button>
     <button type="button" id="btn-handover-print" class="primary-btn">🖨 In bàn giao</button>
+  </div>
+</section>
+
+<!-- ============ TRANG: PHÁT HÀNH LIÊN TỤC BẰNG GIỌNG ĐỌC (v129) ============ -->
+<section id="view-voicerelease" class="view hidden">
+  <header class="toolbar">
+    <button id="btn-vr-back" class="icon-btn" title="Quay lại" aria-label="Quay lại">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <span class="toolbar-title">Phát hành giọng đọc</span>
+    <span id="vr-progress" class="vr-progress">0/0</span>
+  </header>
+
+  <div class="vr-wrap">
+    <div class="vr-top">
+      <select id="vr-type" aria-label="Lọc loại xét nghiệm"></select>
+      <select id="vr-mode" aria-label="Chế độ chuyển mẫu">
+        <option value="auto">Tự động PH sau đếm ngược</option>
+        <option value="manual">Chờ bấm "Xong &amp; Tiếp"</option>
+      </select>
+    </div>
+
+    <details class="vr-opts">
+      <summary>Tùy chỉnh tốc độ &amp; cách đọc</summary>
+      <div class="vr-opts-body">
+        <label class="vr-opt-row">
+          <span>Tốc độ đọc</span>
+          <select id="vr-rate">
+            <option value="0.75">Chậm (0.75x)</option>
+            <option value="0.9">Vừa (0.9x)</option>
+            <option value="1.05">Nhanh (1.05x)</option>
+          </select>
+        </label>
+        <label class="vr-opt-row">
+          <span>Nghỉ sau ID (gõ tìm LIS)</span>
+          <select id="vr-id-pause">
+            <option value="1500">1.5 giây</option>
+            <option value="2500">2.5 giây</option>
+            <option value="4000">4 giây</option>
+          </select>
+        </label>
+        <label class="vr-opt-row">
+          <span>Nghỉ giữa các trường</span>
+          <select id="vr-field-pause">
+            <option value="800">0.8 giây</option>
+            <option value="1200">1.2 giây</option>
+            <option value="2200">2.2 giây</option>
+          </select>
+        </label>
+        <label class="vr-opt-row">
+          <span>Đếm ngược tự phát hành</span>
+          <select id="vr-countdown">
+            <option value="3">3 giây</option>
+            <option value="5">5 giây</option>
+            <option value="8">8 giây</option>
+          </select>
+        </label>
+        <label class="vr-opt-check"><input type="checkbox" id="vr-read-all"> <span>Đọc đầy đủ mọi trường (kể cả Âm tính)</span></label>
+        <label class="vr-opt-check"><input type="checkbox" id="vr-repeat-id"> <span>Đọc lặp ID 2 lần</span></label>
+      </div>
+    </details>
+
+    <div class="vr-status-bar">
+      <span id="vr-status" class="vr-status">Sẵn sàng</span>
+      <span id="vr-session-stats" class="vr-session-stats"></span>
+    </div>
+
+    <div id="vr-card" class="vr-card">
+      <div id="vr-id-row" class="vr-id-row" data-vr-row="id"></div>
+      <div id="vr-fields" class="vr-fields"></div>
+      <div id="vr-note" class="vr-note hidden" data-vr-row="note"></div>
+      <div id="vr-countdown-wrap" class="vr-countdown-wrap hidden">
+        <div id="vr-countdown-text" class="vr-countdown-text"></div>
+        <div class="vr-countdown-track"><div id="vr-countdown-bar" class="vr-countdown-bar"></div></div>
+      </div>
+    </div>
+
+    <div id="vr-empty" class="vr-empty hidden">
+      <div id="vr-empty-msg" class="vr-empty-msg">Không còn mẫu chờ phát hành.</div>
+      <button type="button" id="btn-vr-empty-back" class="primary-btn outline">Quay lại Quản lý</button>
+    </div>
+
+    <div class="vr-controls">
+      <div class="vr-ctrl-main">
+        <button type="button" id="btn-vr-play" class="primary-btn">▶ Bắt đầu đọc</button>
+        <button type="button" id="btn-vr-release-next" class="primary-btn">✓ Phát hành &amp; Tiếp</button>
+      </div>
+      <div class="vr-ctrl-sub">
+        <button type="button" id="btn-vr-replay-id" class="mini-btn">🔁 Đọc lại ID</button>
+        <button type="button" id="btn-vr-replay" class="mini-btn">🔁 Đọc lại mẫu</button>
+        <button type="button" id="btn-vr-skip" class="mini-btn">⏭ Bỏ qua</button>
+        <button type="button" id="btn-vr-undo" class="mini-btn" disabled>↩ Hoàn tác mẫu vừa PH</button>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -1378,12 +1473,12 @@
 <!-- ============ VÙNG IN PDF ============ -->
 <div id="print-area"></div>
 
-<script src="config.js?v=128"></script>
-<script src="store.js?v=128"></script>
-<script src="sync-core.js?v=128"></script>
-<script src="tray-core.js?v=128"></script>
-<script src="sync.js?v=128"></script>
-<script src="mascot.js?v=128"></script>
-<script src="app.js?v=128"></script>
+<script src="config.js?v=129"></script>
+<script src="store.js?v=129"></script>
+<script src="sync-core.js?v=129"></script>
+<script src="tray-core.js?v=129"></script>
+<script src="sync.js?v=129"></script>
+<script src="mascot.js?v=129"></script>
+<script src="app.js?v=129"></script>
 </body>
 </html>

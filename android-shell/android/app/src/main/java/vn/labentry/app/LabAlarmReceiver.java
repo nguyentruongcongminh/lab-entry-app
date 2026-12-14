@@ -61,6 +61,17 @@ public class LabAlarmReceiver extends BroadcastReceiver {
         }
     }
 
+    static Intent buildOpenAppIntent(Context context, String id, String kind) {
+        Intent open = new Intent(context, MainActivity.class);
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        if (id != null && !id.isEmpty()) {
+            open.putExtra(LabAlarmBridge.EXTRA_OPEN_ALARM_ID, id);
+            open.putExtra(LabAlarmBridge.EXTRA_OPEN_ALARM_KIND, (kind != null && !kind.isEmpty()) ? kind : "due");
+            open.putExtra(LabAlarmBridge.EXTRA_FROM_ALARM_TAP, true);
+        }
+        return open;
+    }
+
     static PendingIntent dismissPendingIntent(Context context, String id) {
         Intent dismiss = new Intent(context, LabAlarmReceiver.class);
         dismiss.setAction(LabAlarmBridge.ACTION_DISMISS);
@@ -70,10 +81,13 @@ public class LabAlarmReceiver extends BroadcastReceiver {
     }
 
     static void postFallbackAudibleNotification(Context context, String id, String title, String label) {
+        postFallbackAudibleNotification(context, id, "due", title, label);
+    }
+
+    static void postFallbackAudibleNotification(Context context, String id, String kind, String title, String label) {
         if (context == null || id == null || id.isEmpty()) return;
         ensureChannel(context);
-        Intent open = new Intent(context, MainActivity.class);
-        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        Intent open = buildOpenAppIntent(context, id, kind);
         PendingIntent content = PendingIntent.getActivity(context, id.hashCode(), open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification notification = new NotificationCompat.Builder(context, CHANNEL_ID)
@@ -151,8 +165,7 @@ public class LabAlarmReceiver extends BroadcastReceiver {
         }
 
         ensureChannel(context);
-        Intent open = new Intent(context, MainActivity.class);
-        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        Intent open = buildOpenAppIntent(context, id, kind);
         PendingIntent content = PendingIntent.getActivity(context, id.hashCode(), open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
@@ -177,13 +190,14 @@ public class LabAlarmReceiver extends BroadcastReceiver {
 
                 Intent svc = new Intent(context, LabAlarmService.class);
                 svc.putExtra(LabAlarmService.EXTRA_ALARM_ID, id);
+                svc.putExtra(LabAlarmService.EXTRA_KIND, kind);
                 svc.putExtra(LabAlarmService.EXTRA_TITLE, title);
                 svc.putExtra(LabAlarmService.EXTRA_LABEL, label);
                 svc.putExtra(LabAlarmService.EXTRA_SEGMENTS, segments);
                 try {
                     ContextCompat.startForegroundService(context, svc);
                 } catch (Exception e) {
-                    postFallbackAudibleNotification(context, id, title, label);
+                    postFallbackAudibleNotification(context, id, kind, title, label);
                 }
             } else if ("due".equals(kind)) {
                 /* App đang mở ở foreground: JS timerTick() tự đọc qua LabTtsNative nên chỉ hiện thẻ nhẹ không reo chuông */
@@ -205,6 +219,6 @@ public class LabAlarmReceiver extends BroadcastReceiver {
         }
 
         /* Chế độ báo thức không đọc giọng nói: kêu chuông báo thức lặp liên tục tới khi mở app */
-        postFallbackAudibleNotification(context, id, title, label);
+        postFallbackAudibleNotification(context, id, kind, title, label);
     }
 }
