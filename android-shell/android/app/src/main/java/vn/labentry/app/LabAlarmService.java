@@ -9,6 +9,7 @@ import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
+import android.media.AudioTrack;
 import android.media.ToneGenerator;
 import android.os.Build;
 import android.os.Bundle;
@@ -16,6 +17,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 
@@ -26,16 +28,24 @@ import androidx.core.app.ServiceCompat;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Foreground Service đọc giọng nói tiếng Việt qua kênh báo thức ngay cả khi app bị
  * thu nhỏ, tắt màn hình hoặc đã đóng WebView. Tự nâng tạm thời mức âm lượng báo thức/media,
- * phát bíp báo trước khi đọc lặp 2 lượt rồi khôi phục âm lượng cũ và tự dừng.
+ * phát bíp báo rồi đọc TTS đã khuếch đại PCM + LoudnessEnhancer (to rõ như chuông báo thức),
+ * sau đó khôi phục âm lượng cũ và tự dừng.
  */
 public class LabAlarmService extends Service {
     public static final String EXTRA_ALARM_ID = "alarm_id";
@@ -45,13 +55,19 @@ public class LabAlarmService extends Service {
     public static final String EXTRA_SEGMENTS = "alarm_segments";
 
     private static final int FG_NOTIF_ID = 79001;
-    private static final long JOB_TIMEOUT_MS = 30000L;
-    private static final long WAKE_LOCK_MS = 45000L;
+    private static final long JOB_TIMEOUT_MS = 45000L;
+    private static final long WAKE_LOCK_MS = 60000L;
     private static final long CHIME_BEFORE_SPEAK_MS = 400L;
     private static final long TAIL_RESTORE_DELAY_MS = 250L;
+    private static final long SYNTH_TIMEOUT_MS = 12000L;
 
     private static final Object SERVICE_LOCK = new Object();
     private static LabAlarmService activeInstance = null;
+
+    private static final class SynthWaiter {
+        final CountDownLatch latch = new CountDownLatch(1);
+        volatile boolean ok = false;
+    }
 
     private static final class SpeechJob {
         final String alarmId;
@@ -72,16 +88,25 @@ public class LabAlarmService extends Service {
     private static final class Segment {
         final String text;
         final int pauseMs;
+        final float rate;
 
-        Segment(String text, int pauseMs) {
+        Segment(String text, int pauseMs, float rate) {
             this.text = text;
             this.pauseMs = pauseMs;
+            this.rate = rate;
         }
     }
 
     private final Object lock = new Object();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Deque<SpeechJob> queue = new ArrayDeque<>();
+    private final ExecutorService playExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "LabAlarmBoostPlay");
+        t.setDaemon(true);
+        return t;
+    });
+    private final AtomicReference<AudioTrack> activeTrack = new AtomicReference<>(null);
+    private final ConcurrentHashMap<String, SynthWaiter> waiters = new ConcurrentHashMap<>();
 
     private AudioManager audioManager;
     private PowerManager.WakeLock wakeLock;
@@ -89,18 +114,16 @@ public class LabAlarmService extends Service {
     private TextToSpeech tts;
     private boolean ttsInitializing = false;
     private boolean ttsReady = false;
-    private boolean destroyed = false;
-    private int generation = 0;
+    private volatile boolean destroyed = false;
+    private volatile int generation = 0;
 
     private SpeechJob currentJob = null;
-    private String activeFinalUtteranceId = null;
 
     private int savedAlarmVolume = -1;
     private int savedMusicVolume = -1;
     private boolean volumeBoosted = false;
     private AudioFocusRequest focusRequest = null;
 
-    private Runnable pendingSpeakTask = null;
     private Runnable pendingTimeoutTask = null;
     private Runnable pendingFinishTask = null;
     private Runnable pendingToneReleaseTask = null;
@@ -124,6 +147,7 @@ public class LabAlarmService extends Service {
     public void onCreate() {
         super.onCreate();
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        LabVoiceBoost.cleanupTempDir(getApplicationContext());
         synchronized (SERVICE_LOCK) {
             activeInstance = this;
         }
@@ -246,6 +270,32 @@ public class LabAlarmService extends Service {
         } catch (Exception ignored) {}
     }
 
+    private AudioAttributes buildAlarmAttrs() {
+        return new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build();
+    }
+
+    private void completeWaiter(String utteranceId, boolean ok) {
+        if (utteranceId == null) return;
+        SynthWaiter w = waiters.remove(utteranceId);
+        if (w != null) {
+            w.ok = ok;
+            w.latch.countDown();
+        }
+    }
+
+    private void clearAllWaiters() {
+        for (String key : waiters.keySet()) {
+            SynthWaiter w = waiters.remove(key);
+            if (w != null) {
+                w.ok = false;
+                w.latch.countDown();
+            }
+        }
+    }
+
     private void initTtsLocked() {
         ttsInitializing = true;
         final TextToSpeech[] holder = new TextToSpeech[1];
@@ -267,11 +317,7 @@ public class LabAlarmService extends Service {
                         if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
                             this.tts.setLanguage(Locale.getDefault());
                         }
-                        AudioAttributes attrs = new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_ALARM)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                                .build();
-                        this.tts.setAudioAttributes(attrs);
+                        this.tts.setAudioAttributes(buildAlarmAttrs());
                         this.tts.setSpeechRate(0.90f);
                         this.tts.setPitch(1.0f);
                         this.tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
@@ -280,23 +326,23 @@ public class LabAlarmService extends Service {
 
                             @Override
                             public void onDone(String utteranceId) {
-                                onUtteranceFinished(utteranceId, true);
+                                completeWaiter(utteranceId, true);
                             }
 
                             @Override
                             @Deprecated
                             public void onError(String utteranceId) {
-                                onUtteranceFinished(utteranceId, false);
+                                completeWaiter(utteranceId, false);
                             }
 
                             @Override
                             public void onError(String utteranceId, int errorCode) {
-                                onUtteranceFinished(utteranceId, false);
+                                completeWaiter(utteranceId, false);
                             }
 
                             @Override
                             public void onStop(String utteranceId, boolean interrupted) {
-                                onUtteranceFinished(utteranceId, false);
+                                completeWaiter(utteranceId, false);
                             }
                         });
                         ttsReady = true;
@@ -344,10 +390,6 @@ public class LabAlarmService extends Service {
     }
 
     private void cancelScheduledJobTasksLocked() {
-        if (pendingSpeakTask != null) {
-            mainHandler.removeCallbacks(pendingSpeakTask);
-            pendingSpeakTask = null;
-        }
         if (pendingTimeoutTask != null) {
             mainHandler.removeCallbacks(pendingTimeoutTask);
             pendingTimeoutTask = null;
@@ -376,17 +418,13 @@ public class LabAlarmService extends Service {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 if (focusRequest == null) {
-                    AudioAttributes attrs = new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ALARM)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build();
-                    focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                            .setAudioAttributes(attrs)
+                    focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                            .setAudioAttributes(buildAlarmAttrs())
                             .build();
                 }
                 audioManager.requestAudioFocus(focusRequest);
             } else {
-                audioManager.requestAudioFocus(null, AudioManager.STREAM_ALARM, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
+                audioManager.requestAudioFocus(null, AudioManager.STREAM_ALARM, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
             }
         } catch (Exception ignored) {}
 
@@ -438,6 +476,8 @@ public class LabAlarmService extends Service {
     private void runNextJobLocked() {
         if (destroyed) return;
         cancelScheduledJobTasksLocked();
+        LabVoiceBoost.stopTrack(activeTrack);
+        clearAllWaiters();
         SpeechJob next = queue.pollFirst();
         if (next == null) {
             currentJob = null;
@@ -445,7 +485,6 @@ public class LabAlarmService extends Service {
             return;
         }
         currentJob = next;
-        activeFinalUtteranceId = null;
         final int jobGen = ++generation;
         updateForegroundNotification(next);
         acquireWakeLockLocked();
@@ -467,8 +506,13 @@ public class LabAlarmService extends Service {
             releaseToneLocked();
         }
 
-        pendingSpeakTask = () -> speakJob(next, jobGen);
-        mainHandler.postDelayed(pendingSpeakTask, CHIME_BEFORE_SPEAK_MS);
+        final long speakNotBefore = SystemClock.elapsedRealtime() + CHIME_BEFORE_SPEAK_MS;
+        try {
+            playExecutor.execute(() -> speakJobBoosted(next, jobGen, speakNotBefore));
+        } catch (Exception e) {
+            LabAlarmReceiver.postFallbackAudibleNotification(this, next.alarmId, next.kind, next.title, next.label);
+            finishJobLocked(jobGen);
+        }
     }
 
     private List<Segment> parseSegments(SpeechJob job) {
@@ -480,9 +524,10 @@ public class LabAlarmService extends Service {
                     JSONObject o = arr.optJSONObject(i);
                     if (o == null) continue;
                     String text = o.optString("text", "").trim();
-                    int pauseMs = o.optInt("pauseMs", 0);
+                    int pauseMs = Math.max(0, Math.min(2000, o.optInt("pauseMs", 0)));
+                    float rate = Math.max(0.60f, Math.min(1.35f, (float) o.optDouble("rate", 0.90)));
                     if (!text.isEmpty()) {
-                        out.add(new Segment(text, pauseMs));
+                        out.add(new Segment(text, pauseMs, rate));
                     }
                 }
             } catch (Exception ignored) {}
@@ -491,72 +536,151 @@ public class LabAlarmService extends Service {
             String fb = job.label != null && !job.label.trim().isEmpty()
                     ? (job.title + ". " + job.label)
                     : job.title;
-            out.add(new Segment(fb, 0));
+            out.add(new Segment(fb, 0, 0.90f));
         }
         return out;
     }
 
-    private void speakJob(SpeechJob job, int jobGen) {
-        synchronized (lock) {
-            if (destroyed || jobGen != generation || !ttsReady || tts == null) {
-                return;
-            }
-            List<Segment> segs = parseSegments(job);
-            Bundle params = new Bundle();
-            params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
-            params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM);
+    private boolean isCancelled(int jobGen) {
+        return destroyed || generation != jobGen;
+    }
 
-            long ts = System.currentTimeMillis();
-            boolean first = true;
-            boolean spokenAny = false;
-            String lastId = null;
-
-            for (int i = 0; i < segs.size(); i++) {
-                Segment s = segs.get(i);
-                int mode = first ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
-                String uid = "bg-tts-" + jobGen + "-" + i + "-" + ts;
-                int res = tts.speak(s.text, mode, params, uid);
-                if (res == TextToSpeech.SUCCESS) {
-                    spokenAny = true;
-                    first = false;
-                    lastId = uid;
+    private LabVoiceBoost.BoostedPcm synthesizeBoostedSegment(int jobGen, Segment seg, int idx) {
+        if (isCancelled(jobGen)) return null;
+        File wav = LabVoiceBoost.createTempWav(getApplicationContext(), "bg-" + jobGen + "-" + idx);
+        String uid = "syn-bg-" + jobGen + "-" + idx + "-" + System.nanoTime();
+        SynthWaiter waiter = new SynthWaiter();
+        waiters.put(uid, waiter);
+        try {
+            int r;
+            synchronized (lock) {
+                if (destroyed || generation != jobGen || !ttsReady || tts == null) {
+                    waiters.remove(uid);
+                    return null;
                 }
-                if (s.pauseMs > 0) {
-                    int clamped = Math.max(50, Math.min(2000, s.pauseMs));
-                    int pMode = first ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
-                    String pId = "bg-pause-" + jobGen + "-" + i + "-" + ts;
-                    tts.playSilentUtterance(clamped, pMode, pId);
-                    first = false;
-                    lastId = pId;
-                }
+                tts.setSpeechRate(seg.rate);
+                r = tts.synthesizeToFile(seg.text, new Bundle(), wav, uid);
             }
-
-            if (spokenAny && lastId != null) {
-                activeFinalUtteranceId = lastId;
-            } else {
-                LabAlarmReceiver.postFallbackAudibleNotification(this, job.alarmId, job.kind, job.title, job.label);
-                finishJobLocked(jobGen);
+            if (r != TextToSpeech.SUCCESS) {
+                waiters.remove(uid);
+                return null;
             }
+            waiter.latch.await(SYNTH_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            waiters.remove(uid);
+            if (!waiter.ok || isCancelled(jobGen)) return null;
+            return LabVoiceBoost.parseAndBoostWav(wav, LabVoiceBoost.TARGET_ACTIVE_RMS, LabVoiceBoost.MAX_GAIN);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            waiters.remove(uid);
+            return null;
+        } catch (Exception e) {
+            waiters.remove(uid);
+            return null;
+        } finally {
+            LabVoiceBoost.safeDelete(wav);
         }
     }
 
-    private void onUtteranceFinished(String utteranceId, boolean withTailDelay) {
+    private boolean speakFallbackDirect(int jobGen, Segment seg, int idx) {
+        if (isCancelled(jobGen)) return false;
+        String uid = "fb-bg-" + jobGen + "-" + idx + "-" + System.nanoTime();
+        SynthWaiter waiter = new SynthWaiter();
+        waiters.put(uid, waiter);
+        try {
+            int r;
+            synchronized (lock) {
+                if (destroyed || generation != jobGen || !ttsReady || tts == null) {
+                    waiters.remove(uid);
+                    return false;
+                }
+                tts.setAudioAttributes(buildAlarmAttrs());
+                tts.setSpeechRate(seg.rate);
+                Bundle params = new Bundle();
+                params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
+                params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM);
+                r = tts.speak(seg.text, TextToSpeech.QUEUE_FLUSH, params, uid);
+            }
+            if (r != TextToSpeech.SUCCESS) {
+                waiters.remove(uid);
+                return false;
+            }
+            waiter.latch.await(SYNTH_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            waiters.remove(uid);
+            return waiter.ok && !isCancelled(jobGen);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            waiters.remove(uid);
+            return false;
+        } catch (Exception e) {
+            waiters.remove(uid);
+            return false;
+        }
+    }
+
+    private void speakJobBoosted(SpeechJob job, int jobGen, long speakNotBefore) {
+        LabVoiceBoost.CancelCheck cancelCheck = () -> isCancelled(jobGen);
+        List<Segment> segs = parseSegments(job);
+        AudioAttributes alarmAttrs = buildAlarmAttrs();
+        boolean spokenAny = false;
+
+        try {
+            LabVoiceBoost.BoostedPcm prefetched = synthesizeBoostedSegment(jobGen, segs.get(0), 0);
+            long remChime = speakNotBefore - SystemClock.elapsedRealtime();
+            if (remChime > 0) {
+                if (!LabVoiceBoost.sleepInterruptible(remChime, cancelCheck)) return;
+            }
+
+            for (int i = 0; i < segs.size(); i++) {
+                if (isCancelled(jobGen)) return;
+                Segment s = segs.get(i);
+                LabVoiceBoost.BoostedPcm pcm = prefetched;
+                prefetched = null;
+                boolean ok = false;
+                if (pcm != null) {
+                    ok = LabVoiceBoost.playBoostedPcm(
+                            pcm,
+                            alarmAttrs,
+                            LabVoiceBoost.LOUDNESS_ALARM_MB,
+                            cancelCheck,
+                            activeTrack
+                    );
+                }
+                if (!ok && !isCancelled(jobGen)) {
+                    ok = speakFallbackDirect(jobGen, s, i);
+                }
+                if (ok) spokenAny = true;
+                if (isCancelled(jobGen)) return;
+
+                boolean hasNext = (i + 1 < segs.size());
+                long pauseStart = SystemClock.elapsedRealtime();
+                if (hasNext) {
+                    prefetched = synthesizeBoostedSegment(jobGen, segs.get(i + 1), i + 1);
+                }
+                if (s.pauseMs > 0) {
+                    long spent = SystemClock.elapsedRealtime() - pauseStart;
+                    long rem = s.pauseMs - spent;
+                    if (rem > 0) {
+                        if (!LabVoiceBoost.sleepInterruptible(rem, cancelCheck)) return;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        final boolean finalSpoken = spokenAny;
         synchronized (lock) {
-            if (destroyed || utteranceId == null || !utteranceId.equals(activeFinalUtteranceId)) {
+            if (destroyed || generation != jobGen) return;
+            if (!finalSpoken) {
+                LabAlarmReceiver.postFallbackAudibleNotification(this, job.alarmId, job.kind, job.title, job.label);
+                finishJobLocked(jobGen);
                 return;
             }
-            activeFinalUtteranceId = null;
-            final int jobGen = generation;
             if (pendingFinishTask != null) {
                 mainHandler.removeCallbacks(pendingFinishTask);
                 pendingFinishTask = null;
             }
-            if (withTailDelay) {
-                pendingFinishTask = () -> finishJob(jobGen);
-                mainHandler.postDelayed(pendingFinishTask, TAIL_RESTORE_DELAY_MS);
-            } else {
-                finishJobLocked(jobGen);
-            }
+            pendingFinishTask = () -> finishJob(jobGen);
+            mainHandler.postDelayed(pendingFinishTask, TAIL_RESTORE_DELAY_MS);
         }
     }
 
@@ -569,8 +693,9 @@ public class LabAlarmService extends Service {
     private void finishJobLocked(int jobGen) {
         if (destroyed || jobGen != generation) return;
         cancelScheduledJobTasksLocked();
+        LabVoiceBoost.stopTrack(activeTrack);
+        clearAllWaiters();
         currentJob = null;
-        activeFinalUtteranceId = null;
         if (!queue.isEmpty()) {
             runNextJobLocked();
         } else {
@@ -583,8 +708,9 @@ public class LabAlarmService extends Service {
             generation++;
             queue.clear();
             currentJob = null;
-            activeFinalUtteranceId = null;
             cancelScheduledJobTasksLocked();
+            LabVoiceBoost.stopTrack(activeTrack);
+            clearAllWaiters();
             if (tts != null) {
                 try { tts.stop(); } catch (Exception ignored) {}
                 try { tts.shutdown(); } catch (Exception ignored) {}
@@ -595,6 +721,7 @@ public class LabAlarmService extends Service {
             restoreAudioLocked();
             releaseWakeLockLocked();
         }
+        LabVoiceBoost.cleanupTempDir(getApplicationContext());
         try {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
         } catch (Exception ignored) {}
@@ -613,8 +740,9 @@ public class LabAlarmService extends Service {
             generation++;
             queue.clear();
             currentJob = null;
-            activeFinalUtteranceId = null;
             cancelScheduledJobTasksLocked();
+            LabVoiceBoost.stopTrack(activeTrack);
+            clearAllWaiters();
             if (tts != null) {
                 try { tts.stop(); } catch (Exception ignored) {}
                 try { tts.shutdown(); } catch (Exception ignored) {}
@@ -625,6 +753,8 @@ public class LabAlarmService extends Service {
             restoreAudioLocked();
             releaseWakeLockLocked();
         }
+        try { playExecutor.shutdownNow(); } catch (Exception ignored) {}
+        LabVoiceBoost.cleanupTempDir(getApplicationContext());
         super.onDestroy();
     }
 }

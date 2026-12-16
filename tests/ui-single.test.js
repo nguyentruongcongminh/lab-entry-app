@@ -660,7 +660,7 @@ const todayCode = (tail, hyphen) => {
     assert.ok($('group-pending').classList.contains('hidden'));
   });
 
-  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v129 và precache đúng URL ?v=129 (v24)', () => {
+  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v130 và precache đúng URL ?v=130 (v24)', () => {
     const link = document.querySelector('link[rel="manifest"]');
     assert.ok(link, 'phải có thẻ link manifest');
     assert.strictEqual(link.getAttribute('href'), 'manifest.webmanifest');
@@ -680,8 +680,8 @@ const todayCode = (tail, hyphen) => {
     for (const ic of man.icons) assert.ok(fs.existsSync(path.join(root, ic.src)), 'thiếu file icon ' + ic.src);
     assert.ok(fs.existsSync(path.join(root, 'apple-touch-icon.png')), 'thiếu apple-touch-icon.png');
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-    assert.ok(sw.includes("const VERSION = 'v129'"), 'sw.js phải gắn VERSION v129');
-    for (const a of ['styles.css?v=129', 'print.css?v=129', 'config.js?v=129', 'store.js?v=129', 'sync-core.js?v=129', 'tray-core.js?v=129', 'sync.js?v=129', 'mascot.js?v=129', 'app.js?v=129', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
+    assert.ok(sw.includes("const VERSION = 'v130'"), 'sw.js phải gắn VERSION v130');
+    for (const a of ['styles.css?v=130', 'print.css?v=130', 'config.js?v=130', 'store.js?v=130', 'sync-core.js?v=130', 'tray-core.js?v=130', 'sync.js?v=130', 'mascot.js?v=130', 'app.js?v=130', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
       assert.ok(sw.includes(a), 'sw.js phải precache ' + a);
     }
     assert.ok(sw.includes('skipWaiting') && sw.includes('clients.claim'), 'sw.js phải kích hoạt bản mới ngay');
@@ -2217,7 +2217,7 @@ const todayCode = (tail, hyphen) => {
 
     /* Thanh ứng dụng: logo + tên bản; hai trang con bỏ tiêu đề h2 cũ */
     assert.ok($96('app-bar'), 'có thanh ứng dụng ở đầu app');
-    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v129', 'thanh ứng dụng mang tên bản');
+    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v130', 'thanh ứng dụng mang tên bản');
     assert.ok(!d96.querySelector('#view-display .page-title') && !d96.querySelector('#view-export .page-title'), 'bỏ h2 tiêu đề trang ở Giao diện + Lọc');
 
     /* Avatar KTV trực: chữ cái đầu của tên riêng + màu nền theo tên */
@@ -4069,8 +4069,8 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     spoken.length = 0;
     wL.eval("setOperator('Trần Thị Bình'); spokenDueAt.clear(); spokenOverdueUids.clear(); timerTick();");
     await sleep(950);
-    assert.ok(spoken.some((t) => t.includes('2 6 1 2 0 6')), 'đọc cụm đầu mã tới giờ: ' + JSON.stringify(spoken));
-    assert.ok(spoken.some((t) => t.includes('1 2 3 4')), 'đọc cụm cuối mã tới giờ tách nhịp: ' + JSON.stringify(spoken));
+    assert.ok(spoken.some((t) => t.includes('1 2 3 4')), 'đọc 4 số cuối mã tới giờ: ' + JSON.stringify(spoken));
+    assert.ok(spoken.some((t) => t.includes('ngày 6 tháng 12')), 'mã khác ngày hôm nay tự đọc kèm ngày xét nghiệm: ' + JSON.stringify(spoken));
     assert.ok(spoken.some((t) => t.includes('Loại xét nghiệm: Máu ẩn')), 'đọc tách riêng tên loại xét nghiệm: ' + JSON.stringify(spoken));
     /* Đọc quá hạn khi tới lượt checkSpeakOverdue riêng */
     wL.eval("checkSpeakOverdue(Date.now() + 1000, false)");
@@ -4174,15 +4174,15 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     /* 1) TTS tách nhịp & chuẩn hóa tên XN & LabTtsNative.speakSegments */
     assert.strictEqual(w.eval("formatTypeNameForSpeech('KSK máu ống SH-MD')"), 'khám sức khỏe máu ống sinh hóa miễn dịch');
     assert.strictEqual(w.eval("formatTypeNameForSpeech('SP')"), 'S P');
-    const idSegs = w.eval("buildTestIdSpeechSegments('2612081234')");
-    assert.strictEqual(idSegs.length, 2, 'mã 10 số tách làm 2 cụm (6 đầu + 4 cuối)');
+    const idSegs = w.eval("buildTestIdSpeechSegments('2612081234', { shortId: false })");
+    assert.strictEqual(idSegs.length, 2, 'mã 10 số khi tắt rút gọn tách làm 2 cụm (6 đầu + 4 cuối)');
     assert.strictEqual(idSegs[0].text, '2 6 1 2 0 8');
     assert.strictEqual(idSegs[1].text, '1 2 3 4');
     assert.ok(idSegs[0].pauseMs >= 200, 'có nhịp nghỉ giữa 6 số đầu và 4 số cuối');
 
     const nativeTtsCalls = [];
     w.LabTtsNative = { isAvailable: () => true, speak: () => 'OK', speakSegments: (j) => { nativeTtsCalls.push(JSON.parse(j)); return 'OK'; } };
-    const dueRec = w.eval("store.add({ testId: '2612084321', typeId: 'mau-an', results: {} }).record");
+    const dueRec = w.eval("store.add({ testId: '" + todayCode('4321') + "', typeId: 'mau-an', results: {} }).record");
     w.eval("store.update('" + dueRec.uid + "', { timerEndsAt: new Date(Date.now() - 5000).toISOString() })");
     w.eval("appMeta.speakDue = true; speakDue([store.getByUid('" + dueRec.uid + "')], Date.now())");
     assert.strictEqual(nativeTtsCalls.length, 1, 'ưu tiên gọi LabTtsNative.speakSegments');
@@ -4757,7 +4757,7 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     assert.ok(alarmBridgeJava.includes('consumePendingAlarmTap') && alarmBridgeJava.includes('dismissAlarm'), 'LabAlarmBridge hỗ trợ consumePendingAlarmTap và dismissAlarm');
     assert.ok(mainActivityJava.includes('onNewIntent') && mainActivityJava.includes('__onNativeAlarmTap') && mainActivityJava.includes('setWebView'), 'MainActivity bắt chạm thông báo kể cả onNewIntent và gắn WebView TTS');
     assert.ok(ttsBridgeJava.includes('speakSegmentsTracked') && ttsBridgeJava.includes('__onNativeTtsEvent') && ttsBridgeJava.includes('USAGE_MEDIA'), 'LabTtsBridge hỗ trợ đọc có callback tiến độ theo đoạn');
-    assert.ok(androidGradle.includes('versionCode 12') && androidGradle.includes('1.0.0-trial12'));
+    assert.ok(/versionCode\s+(?:1[2-9]|[2-9]\d)/.test(androidGradle) && /1\.0\.0-trial(?:1[2-9]|[2-9]\d)/.test(androidGradle));
 
     const dom129 = new JSDOM(htmlText, {
       url: 'file://' + htmlPath,
@@ -4857,7 +4857,7 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     assert.ok(!$t('view-voicerelease').classList.contains('hidden') && $t('vr-progress').textContent === '1/2');
     $t('btn-vr-play').click();
     assert.strictEqual(trackedCalls.length, 1);
-    assert.strictEqual(trackedCalls[0].boost, false, 'phát hành giọng đọc dùng luồng media thoải mái, không ép max volume báo thức');
+    assert.strictEqual(trackedCalls[0].boost, true, 'phát hành giọng đọc mặc định bật tăng âm lượng tối đa');
     const tk1 = trackedCalls[0].token;
     const namIdx = trackedCalls[0].list.findIndex((s) => s.rowKey === 'nam');
     ev('__onNativeTtsEvent("' + tk1 + '", ' + namIdx + ', "start")');
@@ -4886,6 +4886,133 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     assert.ok(!$t('vr-empty').classList.contains('hidden'), 'xong hết hàng chờ hiện màn hình hoàn thành');
 
     dom129.window.close();
+  });
+
+  test('v130: đọc 4 số cuối khi trùng ngày hiện tại, đọc kèm ngày khi khác ngày, đọc nguyên dãy với ID khác & tăng âm lượng native TTS', async () => {
+    const voiceBoostJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'LabVoiceBoost.java'), 'utf8');
+    const ttsBridgeJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'LabTtsBridge.java'), 'utf8');
+    const alarmServiceJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'LabAlarmService.java'), 'utf8');
+    const androidGradle = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'build.gradle'), 'utf8');
+
+    assert.ok(voiceBoostJava.includes('LoudnessEnhancer') && voiceBoostJava.includes('AudioTrack') && voiceBoostJava.includes('tanh') && voiceBoostJava.includes('parseAndBoostWav'),
+      'LabVoiceBoost.java phải chuẩn hóa RMS PCM bằng soft-knee tanh + LoudnessEnhancer qua AudioTrack');
+    assert.ok(ttsBridgeJava.includes('synthesizeToFile') && ttsBridgeJava.includes('AUDIOFOCUS_GAIN_TRANSIENT') && ttsBridgeJava.includes('LabVoiceBoost.playBoostedPcm'),
+      'LabTtsBridge.java phải tổng hợp WAV để tăng âm lượng qua LabVoiceBoost và xin AUDIOFOCUS_GAIN_TRANSIENT');
+    assert.ok(alarmServiceJava.includes('synthesizeToFile') && alarmServiceJava.includes('AUDIOFOCUS_GAIN_TRANSIENT') && alarmServiceJava.includes('LabVoiceBoost.playBoostedPcm'),
+      'LabAlarmService.java phải đọc báo thức ngầm qua LabVoiceBoost + AUDIOFOCUS_GAIN_TRANSIENT');
+    assert.ok(androidGradle.includes('versionCode 13') && androidGradle.includes('1.0.0-trial13'),
+      'build.gradle phải lên versionCode 13 / 1.0.0-trial13');
+
+    const dom130 = new JSDOM(htmlText, {
+      url: 'file://' + htmlPath,
+      runScripts: 'dangerously',
+      resources: 'usable',
+      pretendToBeVisual: true,
+      beforeParse(w) {
+        shimStorage(w, {
+          'labentry.staff.v1': JSON.stringify([{ name: 'KTV 130', salt: 's130', pinHash: 'h130' }]),
+          'labentry.operator.v1': 'KTV 130',
+        });
+      },
+    });
+    const w = dom130.window;
+    const d = w.document;
+    w.alert = () => {};
+    w.confirm = () => true;
+    w.scrollTo = () => {};
+    w.print = () => {};
+    for (let i = 0; i < 60 && !d.getElementById('select-type').options.length; i++) await sleep(50);
+
+    const $t = (id) => d.getElementById(id);
+    const ev = (expr) => w.eval(expr);
+    const trackedCalls = [];
+    w.LabAlarmNative = { syncAll: () => 'OK', dismissAlarm: () => {}, consumePendingAlarmTap: () => '', openExactAlarmSettings: () => {} };
+    w.LabTtsNative = {
+      isAvailable: () => true,
+      speak: () => 'OK',
+      speakSegments: () => 'OK',
+      speakSegmentsTracked: (j, token, boost) => { trackedCalls.push({ list: JSON.parse(j), token, boost }); return 'OK'; },
+      stop: () => {},
+    };
+
+    /* 1) Quy tắc đọc ID mẫu với mốc ngày giả lập 16/12/2026 (prefix 261216) */
+    const sToday10 = ev("buildTestIdSpeechSegments('2612164734', { nowDate: new Date(2026, 11, 16) })");
+    assert.strictEqual(sToday10.length, 1);
+    assert.strictEqual(sToday10[0].text, '4 7 3 4', '10 số trùng ngày hiện tại chỉ đọc 4 số cuối');
+
+    const sToday64 = ev("buildTestIdSpeechSegments('261216-4734', { nowDate: new Date(2026, 11, 16) })");
+    assert.strictEqual(sToday64.length, 1);
+    assert.strictEqual(sToday64[0].text, '4 7 3 4', '6-4 trùng ngày hiện tại chỉ đọc 4 số cuối');
+
+    const sDiffSameYear = ev("buildTestIdSpeechSegments('2612144734', { nowDate: new Date(2026, 11, 16) })");
+    assert.strictEqual(sDiffSameYear.length, 2);
+    assert.strictEqual(sDiffSameYear[0].text, '4 7 3 4');
+    assert.strictEqual(sDiffSameYear[1].text, 'ngày 14 tháng 12', '10 số khác ngày cùng năm đọc 4 số cuối + ngày tháng');
+
+    const sDiffYear = ev("buildTestIdSpeechSegments('2512144734', { nowDate: new Date(2026, 11, 16) })");
+    assert.strictEqual(sDiffYear.length, 2);
+    assert.strictEqual(sDiffYear[0].text, '4 7 3 4');
+    assert.strictEqual(sDiffYear[1].text, 'ngày 14 tháng 12 năm 2025', '10 số khác năm đọc kèm năm');
+
+    const sId4Today = ev("buildTestIdSpeechSegments('4734', { recordDate: new Date(2026, 11, 16), nowDate: new Date(2026, 11, 16) })");
+    assert.strictEqual(sId4Today.length, 1);
+    assert.strictEqual(sId4Today[0].text, '4 7 3 4', 'ID 4 số tạo trong ngày hôm nay chỉ đọc 4 số');
+
+    const sId4Diff = ev("buildTestIdSpeechSegments('4734', { recordDate: new Date(2026, 11, 14), nowDate: new Date(2026, 11, 16) })");
+    assert.strictEqual(sId4Diff.length, 2);
+    assert.strictEqual(sId4Diff[0].text, '4 7 3 4');
+    assert.strictEqual(sId4Diff[1].text, 'ngày 14 tháng 12', 'ID 4 số khác ngày tạo đọc kèm ngày xét nghiệm');
+
+    const sDoc = ev("buildTestIdSpeechSegments('B24-0008458', { nowDate: new Date(2026, 11, 16) })");
+    assert.strictEqual(sDoc.length, 3);
+    assert.strictEqual(sDoc[0].text, 'B 2 4');
+    assert.strictEqual(sDoc[2].text, '8 4 5 8', 'mã hồ sơ kiểu khác vẫn đọc nguyên dãy');
+
+    const sOther = ev("buildTestIdSpeechSegments('XN-001', { nowDate: new Date(2026, 11, 16) })");
+    assert.strictEqual(sOther[0].text, 'XN-001', 'kiểu ID chữ-số khác đọc nguyên dãy');
+
+    const sBadDate = ev("buildTestIdSpeechSegments('9999991234', { nowDate: new Date(2026, 11, 16) })");
+    assert.strictEqual(sBadDate.length, 2);
+    assert.strictEqual(sBadDate[0].text, '9 9 9 9 9 9', '10 số nhưng ngày không hợp lệ đọc nguyên dãy');
+
+    /* 2) Kiểm tra trong thông báo tới giờ, quá hạn & phát hành giọng đọc */
+    const nowReal = new Date();
+    const yestReal = new Date(nowReal.getTime() - 2 * 86400000);
+    const p2 = (n) => String(n).padStart(2, '0');
+    const todayPfx = String(nowReal.getFullYear()).slice(-2) + p2(nowReal.getMonth() + 1) + p2(nowReal.getDate());
+    const yestPfx = String(yestReal.getFullYear()).slice(-2) + p2(yestReal.getMonth() + 1) + p2(yestReal.getDate());
+
+    const dueToday = ev("buildDueSpeechSegments([{ testId: '" + todayPfx + "1122', typeId: 'mau-an', createdAt: new Date().toISOString() }], false)");
+    assert.ok(dueToday.some((s) => s.text === 'Mẫu 1 1 2 2') && !dueToday.some((s) => s.text.includes(todayPfx.split('').join(' '))),
+      'thông báo tới giờ mặc định chỉ đọc 4 số cuối khi trùng ngày');
+
+    const ovPast = ev("buildOverdueSpeechSegments([{ testId: '" + yestPfx + "3344', typeId: 'mau-an', createdAt: new Date(Date.now() - 2 * 86400000).toISOString() }])");
+    assert.ok(ovPast.some((s) => s.text === 'Mẫu 3 3 4 4') && ovPast.some((s) => s.text.startsWith('ngày ')),
+      'thông báo quá hạn khác ngày tự động đọc 4 số cuối kèm ngày xét nghiệm');
+
+    const rPastVr = ev("store.add({ testId: '" + yestPfx + "5566', typeId: 'mau-an', results: { ketQua: 'Âm tính' } }, new Date(Date.now() - 2 * 86400000)).record");
+    const vrSegs = ev("buildVoiceReleaseSegments(store.getByUid('" + rPastVr.uid + "'), { rate: 0.9, idPauseMs: 2500, fieldPauseMs: 1200, readAllFields: false, repeatId: true })");
+    assert.ok(vrSegs.segments.some((s) => s.text === 'Mẫu 5 5 6 6') && vrSegs.segments.filter((s) => s.text.startsWith('ngày ')).length === 2,
+      'phát hành giọng đọc lặp ID 2 lần cho mẫu khác ngày giữ cả 4 số cuối và ngày');
+
+    /* 3) Tùy chọn rút gọn 4 số & tăng âm lượng loa trong UI */
+    $t('btn-voice-release').click();
+    assert.ok(d.querySelector('.vr-date-pill'), 'thẻ phát hành giọng đọc hiện nhãn ngày cho mẫu khác ngày hôm nay');
+    assert.strictEqual($t('vr-loud-boost').checked, true);
+    $t('vr-loud-boost').click();
+    assert.strictEqual(ev('voiceReleaseOpts.loudBoost'), false);
+    $t('btn-vr-play').click();
+    assert.strictEqual(trackedCalls.length, 1);
+    assert.strictEqual(trackedCalls[0].boost, false, 'tắt tăng âm lượng chuyển boost=false về LabTtsNative');
+    $t('btn-vr-back').click();
+
+    assert.strictEqual($t('chk-speak-short-id').checked, true);
+    $t('chk-speak-short-id').click();
+    assert.strictEqual(JSON.parse(w.localStorage.getItem('labentry.meta.v1')).speakShortId, false);
+    const fullFallback = ev("buildTestIdSpeechSegments('" + todayPfx + "4734')");
+    assert.strictEqual(fullFallback.length, 2, 'tắt tùy chọn rút gọn sẽ đọc lại cả 6+4 số');
+
+    dom130.window.close();
   });
 
   await chain;

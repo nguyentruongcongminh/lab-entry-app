@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="LabEntry">
-<link rel="stylesheet" href="styles.css?v=129">
-<link rel="stylesheet" href="print.css?v=129">
+<link rel="stylesheet" href="styles.css?v=130">
+<link rel="stylesheet" href="print.css?v=130">
 <style id="print-page-style"></style>
 </head>
 <body>
@@ -41,7 +41,7 @@
 <!-- Thanh ứng dụng (v96): logo + tên bản + avatar KTV trực -->
 <header id="app-bar">
   <img class="app-bar-logo" src="icon-192.png" alt="" width="26" height="26">
-  <span class="app-version">LabEntry v129</span>
+  <span class="app-version">LabEntry v130</span>
   <button type="button" id="op-avatar" class="op-avatar hidden" aria-label="KTV trực hiện tại"></button>
   <button type="button" id="btn-quick-lock" class="quick-lock-btn hidden" title="Khóa màn hình ngay" aria-label="Khóa màn hình ngay">🔒 Khóa</button>
 </header>
@@ -191,10 +191,11 @@
     </div>
     <label class="appear-row"><span>Đọc mã mẫu khi tới giờ</span><input type="checkbox" id="chk-speak-due-2"></label>
     <label class="appear-row"><span>Đọc nhắc mẫu quá hạn chờ (&gt;60p)</span><input type="checkbox" id="chk-speak-overdue"></label>
+    <label class="appear-row"><span>Rút gọn đọc 4 số cuối (mã trùng ngày hôm nay)</span><input type="checkbox" id="chk-speak-short-id" checked></label>
     <div class="mascot-set-btns">
       <button type="button" id="btn-speak-test" class="mascot-set-btn">🔊 Thử giọng đọc</button>
     </div>
-    <p class="mascot-set-note">Tự dùng giọng đọc hệ thống Android khi chạy trong app, hoặc giọng trình duyệt trên web. Khi màn hình đang khóa, chỉ đọc số lượng để bảo mật mã mẫu.</p>
+    <p class="mascot-set-note">Tự dùng giọng đọc hệ thống Android khi chạy trong app, hoặc giọng trình duyệt trên web. Mặc định đọc 4 số cuối với mã 10 số/4 số trùng ngày hôm nay; khác ngày sẽ tự đọc kèm ngày xét nghiệm (kiểu ID khác đọc nguyên dãy). Khi màn hình đang khóa, chỉ đọc số lượng để bảo mật mã mẫu.</p>
   </div>
 
   <div class="mascot-settings">
@@ -726,6 +727,7 @@
         </label>
         <label class="vr-opt-check"><input type="checkbox" id="vr-read-all"> <span>Đọc đầy đủ mọi trường (kể cả Âm tính)</span></label>
         <label class="vr-opt-check"><input type="checkbox" id="vr-repeat-id"> <span>Đọc lặp ID 2 lần</span></label>
+        <label class="vr-opt-check"><input type="checkbox" id="vr-loud-boost" checked> <span>Tăng âm lượng loa tối đa (kênh báo thức)</span></label>
       </div>
     </details>
 
@@ -1473,12 +1475,12 @@
 <!-- ============ VÙNG IN PDF ============ -->
 <div id="print-area"></div>
 
-<script src="config.js?v=129"></script>
-<script src="store.js?v=129"></script>
-<script src="sync-core.js?v=129"></script>
-<script src="tray-core.js?v=129"></script>
-<script src="sync.js?v=129"></script>
-<script src="mascot.js?v=129"></script>
-<script src="app.js?v=129"></script>
+<script src="config.js?v=130"></script>
+<script src="store.js?v=130"></script>
+<script src="sync-core.js?v=130"></script>
+<script src="tray-core.js?v=130"></script>
+<script src="sync.js?v=130"></script>
+<script src="mascot.js?v=130"></script>
+<script src="app.js?v=130"></script>
 </body>
 </html>

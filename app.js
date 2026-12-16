@@ -643,8 +643,8 @@ function syncNativeAlarms() {
           kind: 'due',
           title: 'Tới giờ nhập kết quả',
           speak: !!appMeta.speakDue,
-          segments: appMeta.speakDue ? buildDueSpeechSegments([r], false) : [],
-          repeatSegments: appMeta.speakDue ? buildDueSpeechSegments([r], true) : [],
+          segments: appMeta.speakDue ? buildDueSpeechSegments([r], false, new Date(new Date(r.timerEndsAt).getTime())) : [],
+          repeatSegments: appMeta.speakDue ? buildDueSpeechSegments([r], true, new Date(new Date(r.timerEndsAt).getTime())) : [],
           repeatMs: appMeta.speakDue ? SPEAK_DUE_REPEAT_MS : 0,
           repeatMax: appMeta.speakDue ? 3 : 0,
         };
@@ -666,7 +666,7 @@ function syncNativeAlarms() {
           const t = getTestType(r.typeId);
           const last = spokenDueAt.get(r.uid + '|' + r.timerEndsAt);
           const nextAt = last ? Math.max(now + 15000, last + SPEAK_DUE_REPEAT_MS) : (now + 15000);
-          const repSegs = buildDueSpeechSegments([r], true);
+          const repSegs = buildDueSpeechSegments([r], true, new Date(nextAt));
           want.push({
             id: r.uid,
             at: nextAt,
@@ -694,7 +694,7 @@ function syncNativeAlarms() {
           const overAt = new Date(r.createdAt).getTime() + overMs;
           if (overAt <= now) return;
           const t = getTestType(r.typeId);
-          const ovSegs = buildOverdueSpeechSegments([r]);
+          const ovSegs = buildOverdueSpeechSegments([r], new Date(overAt));
           want.push({
             id: 'overdue:' + r.uid,
             at: overAt,
@@ -711,9 +711,9 @@ function syncNativeAlarms() {
       if (typeof document !== 'undefined' && document.hidden) {
         const ovNow = overdueRecords(now).filter((r) => !acknowledgedOverdueUids.has(r.uid));
         if (ovNow.length) {
-          const ovSegs = buildOverdueSpeechSegments(ovNow);
           const hasUnspoken = !lastOverdueSpokenAt || ovNow.some((r) => !spokenOverdueUids.has(r.uid));
           const nextAt = hasUnspoken ? (now + 15000) : Math.max(now + 15000, lastOverdueSpokenAt + SPEAK_OVERDUE_REPEAT_MS);
+          const ovSegs = buildOverdueSpeechSegments(ovNow, new Date(nextAt));
           const label = ovNow.length === 1
             ? (ovNow[0].testId + ' — ' + ((getTestType(ovNow[0].typeId) || {}).name || ovNow[0].typeId))
             : ('Có ' + ovNow.length + ' mẫu quá hạn chờ xử lý');
@@ -5498,7 +5498,7 @@ let printSettings = null;
  *    chưa có thì mở form nhập); không thấy thì báo ngay tại màn hình quét.
  * (Mục 2 trong danh sách đề xuất ban đầu — hoãn báo động — Minh không chọn.) */
 const META_KEY = 'labentry.meta.v1';
-let appMeta = { lastBackupAt: null, autoLockMin: 10, speakDue: false, speakOverdue: false, trayAppend: false, trayCompact: false, backupNagUntil: '', deferDay: '', lastActAt: 0, scanDateMode: 'year', scanDateCheckDays: -1, scanAllowCode39: true };
+let appMeta = { lastBackupAt: null, autoLockMin: 10, speakDue: false, speakOverdue: false, speakShortId: true, trayAppend: false, trayCompact: false, backupNagUntil: '', deferDay: '', lastActAt: 0, scanDateMode: 'year', scanDateCheckDays: -1, scanAllowCode39: true };
 
 function loadMeta() {
   try {
@@ -5508,6 +5508,7 @@ function loadMeta() {
       if ([0, 5, 10, 15, 30].indexOf(m.autoLockMin) >= 0) appMeta.autoLockMin = m.autoLockMin;
       appMeta.speakDue = m.speakDue === true;
       appMeta.speakOverdue = m.speakOverdue === true;
+      if (typeof m.speakShortId === 'boolean') appMeta.speakShortId = m.speakShortId;
       appMeta.trayAppend = m.trayAppend === true;
       appMeta.trayCompact = m.trayCompact === true;
       if (['year', '0', '3', '7', '14', '30'].indexOf(String(m.scanDateMode)) >= 0) {
@@ -5633,8 +5634,94 @@ function formatTypeNameForSpeech(name) {
     .replace(/\bSP\b/gi, 'S P');
 }
 
-function buildTestIdSpeechSegments(id) {
+function currentAppDatePrefix(nowDate) {
+  const d = nowDate instanceof Date ? nowDate : new Date();
+  return String(d.getFullYear()).slice(-2) + pad2(d.getMonth() + 1) + pad2(d.getDate());
+}
+
+function formatDateForSpeech(day, month, year, nowYear) {
+  return 'ngày ' + Number(day) + ' tháng ' + Number(month) + (year !== nowYear ? (' năm ' + year) : '');
+}
+
+function parseSampleSpeechDate(id, recordDate, nowDate) {
   const raw = String(id || '').trim();
+  const now = nowDate instanceof Date ? nowDate : new Date();
+  const todayPrefix = currentAppDatePrefix(now);
+  const m = /^(\d{2})(\d{2})(\d{2})-?(\d{4})$/.exec(raw);
+  if (m) {
+    const yy = Number(m[1]);
+    const mm = Number(m[2]);
+    const dd = Number(m[3]);
+    const year = 2000 + yy;
+    const dt = new Date(year, mm - 1, dd);
+    if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31
+      && dt.getFullYear() === year && dt.getMonth() === mm - 1 && dt.getDate() === dd) {
+      const prefix = m[1] + m[2] + m[3];
+      return {
+        kind: 'dated10',
+        tail4: m[4],
+        prefix,
+        day: dd,
+        month: mm,
+        year,
+        sameDay: prefix === todayPrefix,
+        dateLabel: pad2(dd) + '/' + pad2(mm) + (year !== now.getFullYear() ? ('/' + year) : ''),
+      };
+    }
+    return { kind: 'other' };
+  }
+  const m4 = /^(\d{4})$/.exec(raw);
+  if (m4) {
+    if (recordDate !== undefined && recordDate !== null && recordDate !== '') {
+      const rd = new Date(recordDate);
+      if (!isNaN(rd.getTime())) {
+        const recPrefix = currentAppDatePrefix(rd);
+        const day = rd.getDate();
+        const month = rd.getMonth() + 1;
+        const year = rd.getFullYear();
+        return {
+          kind: 'id4',
+          tail4: m4[1],
+          prefix: recPrefix,
+          day,
+          month,
+          year,
+          sameDay: recPrefix === todayPrefix,
+          dateLabel: pad2(day) + '/' + pad2(month) + (year !== now.getFullYear() ? ('/' + year) : ''),
+        };
+      }
+    }
+    return {
+      kind: 'id4',
+      tail4: m4[1],
+      prefix: todayPrefix,
+      day: now.getDate(),
+      month: now.getMonth() + 1,
+      year: now.getFullYear(),
+      sameDay: true,
+      dateLabel: '',
+    };
+  }
+  return { kind: 'other' };
+}
+
+function buildTestIdSpeechSegments(id, opts) {
+  const raw = String(id || '').trim();
+  const o = opts || {};
+  const useShort = typeof o.shortId === 'boolean' ? o.shortId : (appMeta.speakShortId !== false);
+  const now = o.nowDate instanceof Date ? o.nowDate : new Date();
+  if (useShort) {
+    const info = parseSampleSpeechDate(raw, o.recordDate, now);
+    if (info.kind === 'dated10' || info.kind === 'id4') {
+      if (info.sameDay) {
+        return [{ text: info.tail4.split('').join(' '), pauseMs: 0, rate: 0.85 }];
+      }
+      return [
+        { text: info.tail4.split('').join(' '), pauseMs: 240, rate: 0.85 },
+        { text: formatDateForSpeech(info.day, info.month, info.year, now.getFullYear()), pauseMs: 0, rate: 0.94, isDate: true },
+      ];
+    }
+  }
   const m10 = /^(\d{6})-?(\d{4})$/.exec(raw);
   if (m10) {
     return [
@@ -5653,7 +5740,7 @@ function buildTestIdSpeechSegments(id) {
   return [{ text: formatTestIdForSpeech(raw), pauseMs: 0, rate: 0.85 }];
 }
 
-function buildDueSpeechSegments(toSpeak, isRepeat) {
+function buildDueSpeechSegments(toSpeak, isRepeat, nowDate) {
   if (!toSpeak || !toSpeak.length) return [];
   if (!currentOperator) {
     return [{ text: (isRepeat ? 'Nhắc lại: có ' : 'Có ') + toSpeak.length + ' mẫu tới giờ nhập kết quả.', pauseMs: 0, rate: 0.94 }];
@@ -5663,7 +5750,7 @@ function buildDueSpeechSegments(toSpeak, isRepeat) {
     const r = toSpeak[0];
     const type = getTestType(r.typeId);
     const tName = type ? formatTypeNameForSpeech(type.name) : '';
-    const idSegs = buildTestIdSpeechSegments(r.testId);
+    const idSegs = buildTestIdSpeechSegments(r.testId, { recordDate: r.createdAt, nowDate });
     const prefix = isRepeat ? 'Nhắc lại. Mẫu ' : 'Mẫu ';
     idSegs.forEach((s, idx) => {
       segs.push({ text: (idx === 0 ? prefix : '') + s.text, pauseMs: idx === idSegs.length - 1 ? 520 : s.pauseMs, rate: s.rate });
@@ -5678,7 +5765,7 @@ function buildDueSpeechSegments(toSpeak, isRepeat) {
     const r = toSpeak[i];
     const type = getTestType(r.typeId);
     const tName = type ? formatTypeNameForSpeech(type.name) : '';
-    const idSegs = buildTestIdSpeechSegments(r.testId);
+    const idSegs = buildTestIdSpeechSegments(r.testId, { recordDate: r.createdAt, nowDate });
     const hasMore = (i + 1 < limit) || toSpeak.length > 3;
     idSegs.forEach((s, idx) => {
       const isLastId = idx === idSegs.length - 1;
@@ -5694,7 +5781,7 @@ function buildDueSpeechSegments(toSpeak, isRepeat) {
   return segs;
 }
 
-function buildOverdueSpeechSegments(ov) {
+function buildOverdueSpeechSegments(ov, nowDate) {
   if (!ov || !ov.length) return [];
   const overMin = LAB_CONFIG.overdueMinutes || 60;
   if (!currentOperator) {
@@ -5705,7 +5792,7 @@ function buildOverdueSpeechSegments(ov) {
     const r = ov[0];
     const type = getTestType(r.typeId);
     const tName = type ? formatTypeNameForSpeech(type.name) : '';
-    const idSegs = buildTestIdSpeechSegments(r.testId);
+    const idSegs = buildTestIdSpeechSegments(r.testId, { recordDate: r.createdAt, nowDate });
     idSegs.forEach((s, idx) => {
       segs.push({ text: (idx === 0 ? 'Mẫu ' : '') + s.text, pauseMs: idx === idSegs.length - 1 ? 520 : s.pauseMs, rate: s.rate });
     });
@@ -5719,7 +5806,7 @@ function buildOverdueSpeechSegments(ov) {
     const r = ov[i];
     const type = getTestType(r.typeId);
     const tName = type ? formatTypeNameForSpeech(type.name) : '';
-    const idSegs = buildTestIdSpeechSegments(r.testId);
+    const idSegs = buildTestIdSpeechSegments(r.testId, { recordDate: r.createdAt, nowDate });
     const hasMore = (i + 1 < limit) || ov.length > 3;
     idSegs.forEach((s, idx) => {
       const isLastId = idx === idSegs.length - 1;
@@ -5947,7 +6034,7 @@ function speakDue(recs, nowMs) {
     if (!toSpeak.length) return;
     const isRepeat = toSpeak.every((r) => spokenDueAt.has(r.uid + '|' + r.timerEndsAt));
     toSpeak.forEach((r) => spokenDueAt.set(r.uid + '|' + r.timerEndsAt, now));
-    speakSegments(buildDueSpeechSegments(toSpeak, isRepeat), 'alert');
+    speakSegments(buildDueSpeechSegments(toSpeak, isRepeat, new Date(now)), 'alert');
   } catch (e) { /* thiết bị không đọc được: bỏ qua */ }
 }
 
@@ -5973,17 +6060,22 @@ function checkSpeakOverdue(nowMs, alreadySpoke) {
   if (!hasNew && (now - lastOverdueSpokenAt < SPEAK_OVERDUE_REPEAT_MS)) return;
   ov.forEach((r) => spokenOverdueUids.add(r.uid));
   lastOverdueSpokenAt = now;
-  speakSegments(buildOverdueSpeechSegments(ov), 'alert');
+  speakSegments(buildOverdueSpeechSegments(ov, new Date(now)), 'alert');
 }
 
 function testSpeakVoice() {
-  const ok = speakSegments([
-    { text: 'LabEntry kiểm tra giọng đọc tiếng Việt.', pauseMs: 380, rate: 0.94 },
-    { text: 'Mẫu 2 6 1 1 2 6', pauseMs: 260, rate: 0.85 },
-    { text: '4 7 3 4', pauseMs: 520, rate: 0.85 },
+  const now = new Date();
+  const sampleIdSegs = buildTestIdSpeechSegments(currentAppDatePrefix(now) + '4734', { nowDate: now });
+  const segs = [{ text: 'LabEntry kiểm tra giọng đọc tiếng Việt.', pauseMs: 380, rate: 0.94 }];
+  sampleIdSegs.forEach((s, idx) => {
+    const isLast = idx === sampleIdSegs.length - 1;
+    segs.push({ text: (idx === 0 ? 'Mẫu ' : '') + s.text, pauseMs: isLast ? 520 : s.pauseMs, rate: s.rate });
+  });
+  segs.push(
     { text: 'Loại xét nghiệm: Máu ẩn.', pauseMs: 380, rate: 0.94 },
-    { text: 'Tới giờ nhập kết quả.', pauseMs: 0, rate: 0.94 },
-  ]);
+    { text: 'Tới giờ nhập kết quả.', pauseMs: 0, rate: 0.94 }
+  );
+  const ok = speakSegments(segs);
   if (!ok) toast('Thiết bị hoặc trình duyệt này chưa hỗ trợ đọc thành tiếng');
   else toast('Đang phát giọng đọc thử');
 }
@@ -6018,6 +6110,7 @@ function defaultVoiceReleaseOpts() {
     countdownSec: 5,
     readAllFields: false,
     repeatId: false,
+    loudBoost: true,
   };
 }
 
@@ -6035,6 +6128,7 @@ function loadVoiceReleaseOpts() {
         countdownSec: [3, 5, 8].includes(Number(raw.countdownSec)) ? Number(raw.countdownSec) : d.countdownSec,
         readAllFields: raw.readAllFields === true,
         repeatId: raw.repeatId === true,
+        loudBoost: raw.loudBoost !== false,
       };
     }
   } catch (e) {}
@@ -6084,7 +6178,11 @@ function buildVoiceReleaseIdSegments(rec, opts) {
   const rate = Number(o.rate) || 0.9;
   const idRate = Math.max(0.7, Math.min(1.15, rate * 0.92));
   const segs = [];
-  const baseIdSegs = buildTestIdSpeechSegments(rec.testId);
+  const baseIdSegs = buildTestIdSpeechSegments(rec.testId, {
+    recordDate: rec && rec.createdAt,
+    nowDate: o.nowDate instanceof Date ? o.nowDate : new Date(),
+    shortId: o.shortId,
+  });
   const passes = o.repeatId ? 2 : 1;
   for (let p = 0; p < passes; p++) {
     baseIdSegs.forEach((s, idx) => {
@@ -6095,7 +6193,7 @@ function buildVoiceReleaseIdSegments(rec, opts) {
       if (isLast) {
         pause = (p === passes - 1) ? (Number(o.idPauseMs) || 2500) : 700;
       }
-      segs.push({ text: prefix + s.text, pauseMs: pause, rate: idRate, rowKey: 'id' });
+      segs.push({ text: prefix + s.text, pauseMs: pause, rate: s.isDate ? rate : idRate, rowKey: 'id' });
     });
   }
   return segs;
@@ -6159,8 +6257,9 @@ function buildVoiceReleaseSegments(rec, opts) {
   return { segments: segs, rows };
 }
 
-function speakSegmentsTracked(segments, callbacks) {
+function speakSegmentsTracked(segments, callbacks, opts) {
   const cb = callbacks || {};
+  const boostVolume = (opts && typeof opts.boostVolume === 'boolean') ? opts.boostVolume : (voiceReleaseOpts.loudBoost !== false);
   const list = Array.isArray(segments)
     ? segments.map((s) => ({
       text: String(s && s.text || '').trim(),
@@ -6188,7 +6287,7 @@ function speakSegmentsTracked(segments, callbacks) {
   };
   try {
     if (window.LabTtsNative && typeof window.LabTtsNative.speakSegmentsTracked === 'function') {
-      const r = window.LabTtsNative.speakSegmentsTracked(JSON.stringify(list), token, false);
+      const r = window.LabTtsNative.speakSegmentsTracked(JSON.stringify(list), token, boostVolume);
       if (r === 'OK') return true;
     }
   } catch (e) {}
@@ -6320,6 +6419,7 @@ function renderVoiceReleaseView() {
   if ($('vr-countdown')) $('vr-countdown').value = String(voiceReleaseOpts.countdownSec);
   if ($('vr-read-all')) $('vr-read-all').checked = !!voiceReleaseOpts.readAllFields;
   if ($('vr-repeat-id')) $('vr-repeat-id').checked = !!voiceReleaseOpts.repeatId;
+  if ($('vr-loud-boost')) $('vr-loud-boost').checked = voiceReleaseOpts.loudBoost !== false;
 
   const rec = vrAdvanceValidIndex();
   const qLen = voiceReleaseState.queueUids.length;
@@ -6368,9 +6468,14 @@ function renderVoiceReleaseView() {
     const idHtml = s.length >= 8
       ? ('<span class="vr-id-head">' + esc(s.slice(0, -4)) + '</span><span class="vr-id-tail">' + esc(s.slice(-4)) + '</span>')
       : esc(s);
+    const dateInfo = parseSampleSpeechDate(rec.testId, rec.createdAt, new Date());
+    const datePill = ((dateInfo.kind === 'dated10' || dateInfo.kind === 'id4') && !dateInfo.sameDay && dateInfo.dateLabel)
+      ? '<span class="vr-date-pill">📅 ' + esc(dateInfo.dateLabel) + '</span>'
+      : '';
     idRow.innerHTML = '<div class="vr-id-big">' + idHtml + '</div>'
       + '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">'
       + (rec.urgent ? '<span class="urgent-tag">KHẨN</span>' : '')
+      + datePill
       + '<span class="vr-type-pill">' + esc(type ? type.name : rec.typeId) + '</span></div>';
   }
   const fieldsEl = $('vr-fields');
@@ -6696,6 +6801,13 @@ function bindVoiceRelease() {
   if ($('vr-repeat-id')) {
     $('vr-repeat-id').addEventListener('change', () => {
       voiceReleaseOpts.repeatId = $('vr-repeat-id').checked;
+      saveVoiceReleaseOpts();
+      renderVoiceReleaseView();
+    });
+  }
+  if ($('vr-loud-boost')) {
+    $('vr-loud-boost').addEventListener('change', () => {
+      voiceReleaseOpts.loudBoost = $('vr-loud-boost').checked;
       saveVoiceReleaseOpts();
       renderVoiceReleaseView();
     });
@@ -10659,6 +10771,17 @@ function init() {
     });
   }
   if ($('btn-speak-test')) $('btn-speak-test').addEventListener('click', testSpeakVoice);
+  if ($('chk-speak-short-id')) {
+    $('chk-speak-short-id').checked = appMeta.speakShortId !== false;
+    $('chk-speak-short-id').addEventListener('change', () => {
+      appMeta.speakShortId = $('chk-speak-short-id').checked;
+      saveMeta();
+      syncNativeAlarms();
+      toast(appMeta.speakShortId
+        ? 'Đã bật đọc 4 số cuối (kèm ngày nếu mẫu khác ngày hôm nay)'
+        : 'Đã tắt rút gọn — giọng đọc sẽ đọc đủ cả dãy ID');
+    });
+  }
   if ($('scan-date-check')) {
     $('scan-date-check').value = String(appMeta.scanDateMode || 'year');
     $('scan-date-check').addEventListener('change', () => {
