@@ -660,7 +660,7 @@ const todayCode = (tail, hyphen) => {
     assert.ok($('group-pending').classList.contains('hidden'));
   });
 
-  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v130 và precache đúng URL ?v=130 (v24)', () => {
+  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v131 và precache đúng URL ?v=131 (v24)', () => {
     const link = document.querySelector('link[rel="manifest"]');
     assert.ok(link, 'phải có thẻ link manifest');
     assert.strictEqual(link.getAttribute('href'), 'manifest.webmanifest');
@@ -680,8 +680,8 @@ const todayCode = (tail, hyphen) => {
     for (const ic of man.icons) assert.ok(fs.existsSync(path.join(root, ic.src)), 'thiếu file icon ' + ic.src);
     assert.ok(fs.existsSync(path.join(root, 'apple-touch-icon.png')), 'thiếu apple-touch-icon.png');
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-    assert.ok(sw.includes("const VERSION = 'v130'"), 'sw.js phải gắn VERSION v130');
-    for (const a of ['styles.css?v=130', 'print.css?v=130', 'config.js?v=130', 'store.js?v=130', 'sync-core.js?v=130', 'tray-core.js?v=130', 'sync.js?v=130', 'mascot.js?v=130', 'app.js?v=130', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
+    assert.ok(sw.includes("const VERSION = 'v131'"), 'sw.js phải gắn VERSION v131');
+    for (const a of ['styles.css?v=131', 'print.css?v=131', 'config.js?v=131', 'store.js?v=131', 'sync-core.js?v=131', 'tray-core.js?v=131', 'sync.js?v=131', 'mascot.js?v=131', 'voice-core.js?v=131', 'app.js?v=131', 'voice-ctrl.js?v=131', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
       assert.ok(sw.includes(a), 'sw.js phải precache ' + a);
     }
     assert.ok(sw.includes('skipWaiting') && sw.includes('clients.claim'), 'sw.js phải kích hoạt bản mới ngay');
@@ -2217,7 +2217,7 @@ const todayCode = (tail, hyphen) => {
 
     /* Thanh ứng dụng: logo + tên bản; hai trang con bỏ tiêu đề h2 cũ */
     assert.ok($96('app-bar'), 'có thanh ứng dụng ở đầu app');
-    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v130', 'thanh ứng dụng mang tên bản');
+    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v131', 'thanh ứng dụng mang tên bản');
     assert.ok(!d96.querySelector('#view-display .page-title') && !d96.querySelector('#view-export .page-title'), 'bỏ h2 tiêu đề trang ở Giao diện + Lọc');
 
     /* Avatar KTV trực: chữ cái đầu của tên riêng + màu nền theo tên */
@@ -4900,8 +4900,8 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
       'LabTtsBridge.java phải tổng hợp WAV để tăng âm lượng qua LabVoiceBoost và xin AUDIOFOCUS_GAIN_TRANSIENT');
     assert.ok(alarmServiceJava.includes('synthesizeToFile') && alarmServiceJava.includes('AUDIOFOCUS_GAIN_TRANSIENT') && alarmServiceJava.includes('LabVoiceBoost.playBoostedPcm'),
       'LabAlarmService.java phải đọc báo thức ngầm qua LabVoiceBoost + AUDIOFOCUS_GAIN_TRANSIENT');
-    assert.ok(androidGradle.includes('versionCode 13') && androidGradle.includes('1.0.0-trial13'),
-      'build.gradle phải lên versionCode 13 / 1.0.0-trial13');
+    assert.ok(/versionCode\s+(?:1[3-9]|[2-9]\d)/.test(androidGradle) && /1\.0\.0-trial(?:1[3-9]|[2-9]\d)/.test(androidGradle),
+      'build.gradle phải ở versionCode >= 13 / trial >= 13');
 
     const dom130 = new JSDOM(htmlText, {
       url: 'file://' + htmlPath,
@@ -5013,6 +5013,47 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     assert.strictEqual(fullFallback.length, 2, 'tắt tùy chọn rút gọn sẽ đọc lại cả 6+4 số');
 
     dom130.window.close();
+  });
+
+  test('v131: cầu nối STT native Android + tích hợp điều khiển & nhập kết quả bằng giọng nói', async () => {
+    const sttBridgeJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'LabSttBridge.java'), 'utf8');
+    const mainActivityJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'MainActivity.java'), 'utf8');
+    const manifestXml = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+    const androidGradle = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'build.gradle'), 'utf8');
+
+    assert.ok(sttBridgeJava.includes('SpeechRecognizer') && sttBridgeJava.includes('__onNativeSttEvent') && sttBridgeJava.includes('RECORD_AUDIO'),
+      'LabSttBridge.java phải bọc SpeechRecognizer và phát sự kiện về __onNativeSttEvent');
+    assert.ok(mainActivityJava.includes('LabSttNative') && mainActivityJava.includes('requestAudioForStt') && mainActivityJava.includes('7003'),
+      'MainActivity.java phải gắn cầu nối LabSttNative và xin quyền RECORD_AUDIO');
+    assert.ok(manifestXml.includes('android.permission.RECORD_AUDIO') && manifestXml.includes('android.speech.RecognitionService'),
+      'AndroidManifest.xml phải khai báo RECORD_AUDIO và truy vấn RecognitionService');
+    assert.ok(androidGradle.includes('versionCode 14') && androidGradle.includes('1.0.0-trial14'),
+      'build.gradle phải lên versionCode 14 / 1.0.0-trial14');
+
+    const dom131 = new JSDOM(htmlText, {
+      url: 'file://' + htmlPath,
+      runScripts: 'dangerously',
+      resources: 'usable',
+      pretendToBeVisual: true,
+      beforeParse(w) {
+        shimStorage(w, {
+          'labentry.staff.v1': JSON.stringify([{ name: 'KTV 131', salt: 's131', pinHash: 'h131' }]),
+          'labentry.operator.v1': 'KTV 131',
+        });
+      },
+    });
+    const w = dom131.window;
+    const d = w.document;
+    w.alert = () => {};
+    w.confirm = () => true;
+    w.scrollTo = () => {};
+    for (let i = 0; i < 60 && !d.getElementById('select-type').options.length; i++) await sleep(50);
+
+    assert.strictEqual(typeof w.LabVoiceCore, 'object', 'LabVoiceCore phải được nạp trong app');
+    assert.strictEqual(typeof w.LabVoiceCtrl, 'object', 'LabVoiceCtrl phải được nạp trong app');
+    assert.ok(d.getElementById('chk-voice-cmd') && d.getElementById('chk-voice-autosave-neg') && d.getElementById('vr-voice-cmd'),
+      'UI cài đặt giọng nói phải đầy đủ');
+    dom131.window.close();
   });
 
   await chain;

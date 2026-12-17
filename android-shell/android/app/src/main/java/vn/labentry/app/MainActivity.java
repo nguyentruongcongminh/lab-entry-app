@@ -17,6 +17,7 @@ public class MainActivity extends BridgeActivity {
     private static volatile boolean foreground = false;
     private static String pendingAlarmTapJson = "";
     private LabTtsBridge ttsBridge;
+    private LabSttBridge sttBridge;
     private LabScannerBridge scannerBridge;
 
     public static boolean isForeground() {
@@ -34,6 +35,7 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         LabAlarmReceiver.ensureChannel(this);
         ttsBridge = new LabTtsBridge(this);
+        sttBridge = new LabSttBridge(this);
         scannerBridge = new LabScannerBridge(this);
         /* Gắn cầu nối báo thức native vào WebView: phía web (LabEntry v46) chỉ gọi
            window.LabAlarmNative khi tồn tại — trên trình duyệt thường không có gì thay đổi.
@@ -43,12 +45,15 @@ public class MainActivity extends BridgeActivity {
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
             ttsBridge.setWebView(webView);
+            sttBridge.setWebView(webView);
             webView.addJavascriptInterface(new LabAlarmBridge(this), "LabAlarmNative");
             /* Cầu nối ghi file (v52, F28): xuất sao lưu/CSV/nhắc Lịch ghi thẳng
                vào thư mục Tải xuống — WebView tự nó nuốt mất tải file blob */
             webView.addJavascriptInterface(new LabFileBridge(this), "LabFileNative");
             /* Cầu nối đọc thành tiếng native (v123/v124): WebView Android thiếu speechSynthesis ổn định */
             webView.addJavascriptInterface(ttsBridge, "LabTtsNative");
+            /* Cầu nối nhận dạng giọng nói native (v131): điều khiển & nhập kết quả bằng giọng nói */
+            webView.addJavascriptInterface(sttBridge, "LabSttNative");
             /* Cầu nối quét CameraX + ML Kit offline (v124): quét mã vạch & chữ trên mẫu chính xác */
             webView.addJavascriptInterface(scannerBridge, "LabScannerNative");
         }
@@ -80,6 +85,16 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
+    public void requestAudioForStt() {
+        runOnUiThread(() -> {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                if (sttBridge != null) sttBridge.onAudioPermissionResult(true);
+            } else {
+                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 7003);
+            }
+        });
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
@@ -87,6 +102,10 @@ public class MainActivity extends BridgeActivity {
             boolean granted = grantResults != null && grantResults.length > 0
                     && grantResults[0] == PackageManager.PERMISSION_GRANTED;
             scannerBridge.onCameraPermissionResult(granted);
+        } else if (requestCode == 7003 && sttBridge != null) {
+            boolean granted = grantResults != null && grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            sttBridge.onAudioPermissionResult(granted);
         }
     }
 
@@ -140,6 +159,9 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onPause() {
         foreground = false;
+        if (sttBridge != null) {
+            sttBridge.onHostPause();
+        }
         super.onPause();
     }
 
@@ -148,6 +170,10 @@ public class MainActivity extends BridgeActivity {
         if (scannerBridge != null) {
             scannerBridge.shutdown();
             scannerBridge = null;
+        }
+        if (sttBridge != null) {
+            sttBridge.shutdown();
+            sttBridge = null;
         }
         if (ttsBridge != null) {
             ttsBridge.shutdown();

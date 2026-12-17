@@ -175,6 +175,7 @@ function switchView(name) {
   if (name === 'trays') renderTrayList();
   if (name === 'tray') renderTrayDetail();
   window.scrollTo(0, 0);
+  if (typeof window !== 'undefined' && window.LabVoiceCtrl) window.LabVoiceCtrl.onViewChange(name);
 }
 
 /* ================= Danh sách dùng chung ================= */
@@ -565,7 +566,8 @@ async function manageWakeLock() {
     if (!('wakeLock' in navigator)) return;
     const now = Date.now();
     const anyRunning = store.getAll().some((r) => store.statusOf(r) === 'no-result' && r.timerEndsAt && new Date(r.timerEndsAt).getTime() > now)
-      || (typeof voiceReleaseState !== 'undefined' && voiceReleaseState.active);
+      || (typeof voiceReleaseState !== 'undefined' && voiceReleaseState.active)
+      || (typeof window !== 'undefined' && window.LabVoiceCtrl && window.LabVoiceCtrl.isActiveSession());
     if (anyRunning && document.visibilityState === 'visible' && !wakeLock) {
       wakeLock = await navigator.wakeLock.request('screen');
       wakeLock.addEventListener('release', () => { wakeLock = null; });
@@ -1995,13 +1997,21 @@ function saveTypeForm() {
 let voiceRec = null;
 
 function voiceSupported() {
-  return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  return !!(
+    (window.LabSttNative && typeof window.LabSttNative.isAvailable === 'function' && window.LabSttNative.isAvailable())
+    || window.SpeechRecognition
+    || window.webkitSpeechRecognition
+  );
 }
 
 function startVoiceInput(inputEl, btnEl) {
   if (!voiceSupported()) {
     toast('Trình duyệt này không hỗ trợ nhập giọng nói — hãy dùng Chrome');
     return false;
+  }
+  if (!(window.SpeechRecognition || window.webkitSpeechRecognition)
+    && window.LabVoiceCtrl && typeof window.LabVoiceCtrl.dictateInto === 'function') {
+    return window.LabVoiceCtrl.dictateInto(inputEl, btnEl);
   }
   if (voiceRec) { /* đang nghe -> bấm lần nữa để dừng */
     try { voiceRec.stop(); } catch (e) { /* bỏ qua */ }
@@ -3055,6 +3065,10 @@ function openScanner(source) {
   if (nativeBtn) nativeBtn.classList.toggle('hidden', !hasNative);
   updateScanCount();
   $('scanner-modal').classList.remove('hidden');
+  if (window.LabVoiceCtrl) {
+    window.LabVoiceCtrl.onAppVisibilityChange(true);
+    window.LabVoiceCtrl.syncFabVisibility();
+  }
   unlockAudio();
   setScanMsg(trayMode ? 'Đưa mã mẫu vào khung hình để cắm vào khay...' : (find ? 'Đưa mã vào khung hình để tìm mẫu...' : (single ? 'Nhận 1 mã để điền vào ô ID...' : 'Đang mở camera — quét liên tục, bấm "Dừng quét" khi xong...')));
   if (hasNative && openNativeScanner()) return;
@@ -4628,6 +4642,7 @@ function closeScanner() {
   $('scanner-modal').classList.add('hidden');
   stopScanCamera();
   scannerState = null;
+  if (window.LabVoiceCtrl) window.LabVoiceCtrl.syncFabVisibility();
   if (wasTray) {
     /* F33: đóng phiên quét cắm mẫu thì ở lại màn hình khay, không nhảy sang
        tab Quản lý như phiên tiếp nhận (F25) */
@@ -4845,6 +4860,7 @@ function updateLockOverlay() {
   if (!ov) return;
   const locked = !currentOperator;
   ov.classList.toggle('hidden', !locked);
+  if (window.LabVoiceCtrl) window.LabVoiceCtrl.onLockChange(locked);
   if (!locked) { closeLockCreateBox(); return; }
   const empty = staffList.length === 0;
   const sel = $('lock-operator-select');
@@ -5498,7 +5514,7 @@ let printSettings = null;
  *    chưa có thì mở form nhập); không thấy thì báo ngay tại màn hình quét.
  * (Mục 2 trong danh sách đề xuất ban đầu — hoãn báo động — Minh không chọn.) */
 const META_KEY = 'labentry.meta.v1';
-let appMeta = { lastBackupAt: null, autoLockMin: 10, speakDue: false, speakOverdue: false, speakShortId: true, trayAppend: false, trayCompact: false, backupNagUntil: '', deferDay: '', lastActAt: 0, scanDateMode: 'year', scanDateCheckDays: -1, scanAllowCode39: true };
+let appMeta = { lastBackupAt: null, autoLockMin: 10, speakDue: false, speakOverdue: false, speakShortId: true, trayAppend: false, trayCompact: false, backupNagUntil: '', deferDay: '', lastActAt: 0, scanDateMode: 'year', scanDateCheckDays: -1, scanAllowCode39: true, voiceCmdEnabled: true, voiceAutoSaveNeg: true, vrVoiceControl: true };
 
 function loadMeta() {
   try {
@@ -5522,6 +5538,9 @@ function loadMeta() {
         appMeta.scanDateCheckDays = -1;
       }
       if (typeof m.scanAllowCode39 === 'boolean') appMeta.scanAllowCode39 = m.scanAllowCode39;
+      if (typeof m.voiceCmdEnabled === 'boolean') appMeta.voiceCmdEnabled = m.voiceCmdEnabled;
+      if (typeof m.voiceAutoSaveNeg === 'boolean') appMeta.voiceAutoSaveNeg = m.voiceAutoSaveNeg;
+      if (typeof m.vrVoiceControl === 'boolean') appMeta.vrVoiceControl = m.vrVoiceControl;
       if (typeof m.backupNagUntil === 'string') appMeta.backupNagUntil = m.backupNagUntil;
       if (typeof m.deferDay === 'string') appMeta.deferDay = m.deferDay; /* F37: ngày linh vật đã báo cáo mẫu hẹn lại */
       if (typeof m.lastActAt === 'number' && m.lastActAt > 0) appMeta.lastActAt = m.lastActAt; /* v82: mốc thao tác thật gần nhất (cho tự khóa qua lần mở app) */
@@ -5603,6 +5622,7 @@ function checkAutoLock(now) {
   if (!currentOperator || !appMeta.autoLockMin) return;
   if (scannerState || anyBlockingModalOpen()) return; /* đang quét hoặc đang nhập thao tác trong hộp thoại thì không khóa giữa chừng */
   if (typeof voiceReleaseState !== 'undefined' && voiceReleaseState.active && !voiceReleaseState.paused) return;
+  if (typeof window !== 'undefined' && window.LabVoiceCtrl && window.LabVoiceCtrl.isActiveSession()) return;
   if (now - lastActivityAt < appMeta.autoLockMin * 60000) return;
   const name = currentOperator;
   closeNonBlockingModals();
@@ -5831,6 +5851,7 @@ let trackedSpeechState = null;
 function stopSpeaking() {
   if (speakQueueTimer) { clearTimeout(speakQueueTimer); speakQueueTimer = null; }
   speakQueueGen += 1;
+  const endedKind = activeSpeechKind;
   activeSpeechUtterance = null;
   activeSpeechKind = '';
   trackedSpeechState = null;
@@ -5840,6 +5861,7 @@ function stopSpeaking() {
   try {
     if ('speechSynthesis' in window && typeof window.speechSynthesis.cancel === 'function') window.speechSynthesis.cancel();
   } catch (e) {}
+  if (window.LabVoiceCtrl && endedKind) window.LabVoiceCtrl.onTtsEnd(endedKind);
 }
 
 function stopAlertSpeech() {
@@ -5940,16 +5962,22 @@ window.__onNativeTtsEvent = function (token, segIdx, evName) {
   if (evName === 'start') {
     if (st.onSegStart) st.onSegStart(segIdx);
   } else if (evName === 'done') {
+    const endedKind = activeSpeechKind;
     trackedSpeechState = null;
     activeSpeechKind = '';
+    if (window.LabVoiceCtrl) window.LabVoiceCtrl.onTtsEnd(endedKind);
     if (st.onDone) st.onDone();
   } else if (evName === 'error') {
+    const endedKind = activeSpeechKind;
     trackedSpeechState = null;
     activeSpeechKind = '';
+    if (window.LabVoiceCtrl) window.LabVoiceCtrl.onTtsEnd(endedKind);
     if (st.onError) st.onError();
   } else if (evName === 'stop') {
+    const endedKind = activeSpeechKind;
     trackedSpeechState = null;
     activeSpeechKind = '';
+    if (window.LabVoiceCtrl) window.LabVoiceCtrl.onTtsEnd(endedKind);
   }
 };
 
@@ -5968,6 +5996,7 @@ function speakSegments(segments, kind) {
   activeSpeechUtterance = null;
   trackedSpeechState = null;
   activeSpeechKind = kind || 'alert';
+  if (window.LabVoiceCtrl) window.LabVoiceCtrl.onTtsStart(activeSpeechKind);
   try {
     if (window.LabTtsNative) {
       if (typeof window.LabTtsNative.speakSegments === 'function') {
@@ -5980,12 +6009,23 @@ function speakSegments(segments, kind) {
     }
   } catch (e) { /* rơi xuống Web Speech API */ }
   try {
-    if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance !== 'function') return false;
+    if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance !== 'function') {
+      const endedKind = activeSpeechKind;
+      activeSpeechKind = '';
+      if (window.LabVoiceCtrl) window.LabVoiceCtrl.onTtsEnd(endedKind);
+      return false;
+    }
     window.speechSynthesis.cancel();
     const voices = typeof window.speechSynthesis.getVoices === 'function' ? (window.speechSynthesis.getVoices() || []) : [];
     const vi = voices.find((v) => v && v.lang && /^vi/i.test(v.lang));
     const playIdx = (idx) => {
-      if (gen !== speakQueueGen || idx >= list.length) { activeSpeechUtterance = null; return; }
+      if (gen !== speakQueueGen || idx >= list.length) {
+        const endedKind = activeSpeechKind;
+        activeSpeechUtterance = null;
+        activeSpeechKind = '';
+        if (window.LabVoiceCtrl) window.LabVoiceCtrl.onTtsEnd(endedKind);
+        return;
+      }
       const seg = list[idx];
       const u = new SpeechSynthesisUtterance(seg.text);
       u.lang = 'vi-VN';
@@ -5997,7 +6037,13 @@ function speakSegments(segments, kind) {
       const advance = () => {
         if (done || gen !== speakQueueGen) return;
         done = true;
-        if (idx + 1 >= list.length) { activeSpeechUtterance = null; activeSpeechKind = ''; return; }
+        if (idx + 1 >= list.length) {
+          const endedKind = activeSpeechKind;
+          activeSpeechUtterance = null;
+          activeSpeechKind = '';
+          if (window.LabVoiceCtrl) window.LabVoiceCtrl.onTtsEnd(endedKind);
+          return;
+        }
         const delay = Math.max(0, seg.pauseMs || 0);
         if (delay > 0) speakQueueTimer = setTimeout(() => { speakQueueTimer = null; playIdx(idx + 1); }, delay);
         else playIdx(idx + 1);
@@ -6009,6 +6055,9 @@ function speakSegments(segments, kind) {
     playIdx(0);
     return true;
   } catch (e) {
+    const endedKind = activeSpeechKind;
+    activeSpeechKind = '';
+    if (window.LabVoiceCtrl) window.LabVoiceCtrl.onTtsEnd(endedKind);
     return false;
   }
 }
@@ -6274,7 +6323,8 @@ function speakSegmentsTracked(segments, callbacks, opts) {
   const gen = speakQueueGen;
   activeSpeechUtterance = null;
   trackedSpeechState = null;
-  activeSpeechKind = 'release';
+  activeSpeechKind = (opts && opts.kind) ? String(opts.kind) : 'release';
+  if (window.LabVoiceCtrl) window.LabVoiceCtrl.onTtsStart(activeSpeechKind);
   const token = 'vr-' + (++trackedTokenSeq);
   trackedSpeechState = {
     token,
@@ -6293,8 +6343,10 @@ function speakSegmentsTracked(segments, callbacks, opts) {
   } catch (e) {}
   try {
     if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance !== 'function') {
+      const endedKind = activeSpeechKind;
       trackedSpeechState = null;
       activeSpeechKind = '';
+      if (window.LabVoiceCtrl) window.LabVoiceCtrl.onTtsEnd(endedKind);
       return false;
     }
     window.speechSynthesis.cancel();
@@ -6303,10 +6355,12 @@ function speakSegmentsTracked(segments, callbacks, opts) {
     const playIdx = (idx) => {
       if (gen !== speakQueueGen || !trackedSpeechState || trackedSpeechState.token !== token) return;
       if (idx >= list.length) {
+        const endedKind = activeSpeechKind;
         const doneCb = trackedSpeechState.onDone;
         trackedSpeechState = null;
         activeSpeechKind = '';
         activeSpeechUtterance = null;
+        if (window.LabVoiceCtrl) window.LabVoiceCtrl.onTtsEnd(endedKind);
         if (doneCb) doneCb();
         return;
       }
@@ -6339,8 +6393,10 @@ function speakSegmentsTracked(segments, callbacks, opts) {
     playIdx(0);
     return true;
   } catch (e) {
+    const endedKind = activeSpeechKind;
     trackedSpeechState = null;
     activeSpeechKind = '';
+    if (window.LabVoiceCtrl) window.LabVoiceCtrl.onTtsEnd(endedKind);
     return false;
   }
 }
@@ -6420,6 +6476,7 @@ function renderVoiceReleaseView() {
   if ($('vr-read-all')) $('vr-read-all').checked = !!voiceReleaseOpts.readAllFields;
   if ($('vr-repeat-id')) $('vr-repeat-id').checked = !!voiceReleaseOpts.repeatId;
   if ($('vr-loud-boost')) $('vr-loud-boost').checked = voiceReleaseOpts.loudBoost !== false;
+  if ($('vr-voice-cmd')) $('vr-voice-cmd').checked = appMeta.vrVoiceControl !== false;
 
   const rec = vrAdvanceValidIndex();
   const qLen = voiceReleaseState.queueUids.length;
@@ -6519,6 +6576,7 @@ function pauseVoiceRelease(msg) {
   highlightVrRow('');
   manageWakeLock();
   renderVoiceReleaseView();
+  if (window.LabVoiceCtrl) window.LabVoiceCtrl.onVoiceReleasePhase(voiceReleaseState.phase);
   if (msg) toast(msg);
 }
 
@@ -6531,6 +6589,7 @@ function stopVoiceRelease(silent) {
   highlightVrRow('');
   manageWakeLock();
   if (!silent) renderVoiceReleaseView();
+  if (window.LabVoiceCtrl) window.LabVoiceCtrl.onVoiceReleasePhase('stopped');
 }
 
 function startVrCountdown(uid) {
@@ -6540,6 +6599,7 @@ function startVrCountdown(uid) {
   voiceReleaseState.countdownTotalMs = total;
   voiceReleaseState.countdownRemainMs = total;
   renderVoiceReleaseView();
+  if (window.LabVoiceCtrl) window.LabVoiceCtrl.onVoiceReleasePhase('countdown');
   const startedAt = Date.now();
   voiceReleaseState.countdownTimer = setInterval(() => {
     if (!voiceReleaseState.active || voiceReleaseState.paused || voiceReleaseState.phase !== 'countdown') {
@@ -6574,6 +6634,7 @@ function speakCurrentVoiceSample(onlyId) {
   highlightVrRow('id');
   manageWakeLock();
   renderVoiceReleaseView();
+  if (window.LabVoiceCtrl) window.LabVoiceCtrl.onVoiceReleasePhase('speaking');
 
   const segs = onlyId
     ? buildVoiceReleaseIdSegments(rec, Object.assign({}, voiceReleaseOpts, { idPauseMs: 0 }))
@@ -6593,12 +6654,14 @@ function speakCurrentVoiceSample(onlyId) {
         voiceReleaseState.phase = 'waiting';
         renderVoiceReleaseView();
         if ($('vr-status')) $('vr-status').textContent = '🔁 Đã đọc lại ID — bấm "Đọc lại mẫu" hoặc "Phát hành & Tiếp"';
+        if (window.LabVoiceCtrl) window.LabVoiceCtrl.onVoiceReleasePhase('waiting');
         return;
       }
       if (voiceReleaseOpts.autoRelease) startVrCountdown(rec.uid);
       else {
         voiceReleaseState.phase = 'waiting';
         renderVoiceReleaseView();
+        if (window.LabVoiceCtrl) window.LabVoiceCtrl.onVoiceReleasePhase('waiting');
       }
     },
     onError: () => {
@@ -6810,6 +6873,15 @@ function bindVoiceRelease() {
       voiceReleaseOpts.loudBoost = $('vr-loud-boost').checked;
       saveVoiceReleaseOpts();
       renderVoiceReleaseView();
+    });
+  }
+  if ($('vr-voice-cmd')) {
+    $('vr-voice-cmd').addEventListener('change', () => {
+      appMeta.vrVoiceControl = $('vr-voice-cmd').checked;
+      saveMeta();
+      renderVoiceReleaseView();
+      if (window.LabVoiceCtrl) window.LabVoiceCtrl.onVoiceReleasePhase(voiceReleaseState.phase);
+      toast(appMeta.vrVoiceControl ? 'Đã bật nghe khẩu lệnh khi phát hành giọng đọc' : 'Đã tắt nghe khẩu lệnh trên màn hình này');
     });
   }
   if ($('btn-vr-play')) {
@@ -10782,6 +10854,26 @@ function init() {
         : 'Đã tắt rút gọn — giọng đọc sẽ đọc đủ cả dãy ID');
     });
   }
+  if ($('chk-voice-cmd')) {
+    $('chk-voice-cmd').checked = appMeta.voiceCmdEnabled !== false;
+    $('chk-voice-cmd').addEventListener('change', () => {
+      appMeta.voiceCmdEnabled = $('chk-voice-cmd').checked;
+      saveMeta();
+      if (window.LabVoiceCtrl) {
+        if (!appMeta.voiceCmdEnabled) window.LabVoiceCtrl.closeSheet();
+        window.LabVoiceCtrl.syncFabVisibility();
+      }
+      toast(appMeta.voiceCmdEnabled ? 'Đã bật điều khiển & nhập kết quả bằng giọng nói' : 'Đã tắt điều khiển giọng nói');
+    });
+  }
+  if ($('chk-voice-autosave-neg')) {
+    $('chk-voice-autosave-neg').checked = appMeta.voiceAutoSaveNeg !== false;
+    $('chk-voice-autosave-neg').addEventListener('change', () => {
+      appMeta.voiceAutoSaveNeg = $('chk-voice-autosave-neg').checked;
+      saveMeta();
+      toast(appMeta.voiceAutoSaveNeg ? 'Âm tính thuần sẽ tự lưu sau 3 giây đếm ngược' : 'Mọi kết quả giọng nói đều chờ nói Lưu');
+    });
+  }
   if ($('scan-date-check')) {
     $('scan-date-check').value = String(appMeta.scanDateMode || 'year');
     $('scan-date-check').addEventListener('change', () => {
@@ -11069,6 +11161,7 @@ function init() {
   initSync();
 
   switchView('today');
+  if (window.LabVoiceCtrl) window.LabVoiceCtrl.init();
 
   /* Mỗi giây cập nhật đồng hồ bấm giờ của các test nhanh */
   setInterval(timerTick, 1000);
@@ -11092,6 +11185,7 @@ function init() {
   document.addEventListener('visibilitychange', () => {
     syncNativeAlarms();
     if (!document.hidden) checkAutoLock(Date.now());
+    if (window.LabVoiceCtrl) window.LabVoiceCtrl.onAppVisibilityChange(!!document.hidden);
   }); /* v82 + v128: thu nhỏ -> đồng bộ nhắc giọng nói ngầm; quay lại app -> đồng bộ lại + xét tự khóa */
 }
 

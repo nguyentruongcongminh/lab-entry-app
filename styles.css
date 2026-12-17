@@ -1282,6 +1282,7 @@ body.kb-pad { padding-bottom: calc(100vh + 80px); }
 body.kb-open #mascot { display: none; }
 body.kb-open #bottom-nav { display: none; }
 body.kb-open .fab { display: none; }
+body.kb-open .voice-fab { display: none; }
 body.kb-open .batch-navbar { padding-top: 6px; padding-bottom: 8px; }
 
 /* ===== Chữ ký KTV (v67 F34) ===== */
@@ -1751,4 +1752,98 @@ body.dark .vr-row-active { background: #332611 !important; border-color: #ffa726
 body.dark .vr-countdown-text { color: #ffb74d; }
 .vr-date-pill { font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: #fff3e0; color: #b45309; border: 1px solid #f59e0b; }
 body.dark .vr-date-pill { background: #3b2608; color: #fbbf24; border-color: #b45309; }
+
+/* ---------- v131: Điều khiển & nhập kết quả bằng giọng nói ---------- */
+.vr-mic-badge {
+  font-size: 12.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px;
+  background: #e3f2fd; color: #1565c0; border: 1px solid #90caf9;
+}
+.vr-mic-badge.listening { background: #ffebee; color: #c62828; border-color: #ef9a9a; }
+body.dark .vr-mic-badge { background: #1e293b; color: #93c5fd; border-color: #3b82f6; }
+body.dark .vr-mic-badge.listening { background: #3f1818; color: #fca5a5; border-color: #ef4444; }
+
+.voice-fab {
+  position: fixed; right: 16px; bottom: 88px; z-index: 22;
+  width: 48px; height: 48px; border-radius: 50%;
+  background: #0d9488; color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 4px 12px rgba(0,0,0,.3); transition: transform .15s, bottom .15s, background .15s;
+}
+.voice-fab.above-add { bottom: 146px; }
+.voice-fab.low-pos { bottom: 24px; }
+.voice-fab.form-pos { bottom: 74px; }
+.voice-fab svg { width: 22px; height: 22px; }
+.voice-fab:active { transform: scale(.95); }
+.voice-fab.listening { background: #d32f2f; box-shadow: 0 0 0 6px rgba(211,47,47,.25), 0 4px 14px rgba(0,0,0,.32); }
+@media (min-width: 900px) {
+  .voice-fab { right: calc(50% - (var(--app-max) / 2) + 18px); }
+}
+
+.voice-sheet {
+  position: fixed; left: 10px; right: 10px; bottom: 12px; z-index: 45;
+  max-width: 560px; margin: 0 auto;
+  background: var(--card); color: var(--text);
+  border: 2px solid var(--line); border-radius: 16px;
+  padding: 12px 14px; box-shadow: 0 10px 28px rgba(0,0,0,.28);
+  display: flex; flex-direction: column; gap: 9px;
+  max-height: 78vh; overflow-y: auto;
+}
+.voice-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.voice-state-pill { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; color: var(--blue-dark); }
+.voice-rms-dot {
+  width: 11px; height: 11px; border-radius: 50%; background: #94a3b8;
+  display: inline-block; transition: transform .1s, background .15s;
+}
+.voice-rms-dot.listening { background: #e53935; box-shadow: 0 0 0 4px rgba(229,57,53,.2); }
+.voice-rms-dot.speaking { background: #0284c7; }
+.voice-close-btn { width: 34px; height: 34px; font-size: 16px; }
+.voice-transcript {
+  padding: 8px 10px; border-radius: 10px; background: var(--bg);
+  border: 1px solid var(--line); font-size: 14.5px; line-height: 1.4; min-height: 36px;
+}
+.voice-pick-box { display: flex; flex-direction: column; gap: 6px; }
+.voice-pick-title { font-size: 13px; font-weight: 700; color: var(--muted); }
+.voice-pick-list { display: flex; flex-direction: column; gap: 6px; }
+.voice-pick-btn {
+  text-align: left; padding: 9px 11px; border-radius: 10px;
+  border: 1.5px solid var(--line); background: var(--bg); color: var(--text);
+  font-size: 14px; font-weight: 600;
+}
+.voice-draft-box {
+  border: 1.5px solid var(--blue); border-radius: 12px; padding: 10px 12px;
+  background: var(--bg); display: flex; flex-direction: column; gap: 8px;
+}
+.voice-draft-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.voice-draft-id { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 18px; font-weight: 800; color: var(--blue-dark); }
+.voice-draft-type { font-size: 12.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); }
+.voice-draft-badge { font-size: 12.5px; font-weight: 700; padding: 4px 8px; border-radius: 8px; }
+.voice-draft-badge.auto-neg { background: #e8f5e9; color: #1b5e20; }
+.voice-draft-badge.manual-confirm { background: #fff3e0; color: #b45309; }
+.voice-draft-fields { display: flex; flex-direction: column; gap: 4px; }
+.voice-draft-row {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+  padding: 5px 8px; border-radius: 7px; background: var(--card); font-size: 14px;
+}
+.voice-draft-row.muted { opacity: 0.72; }
+.voice-draft-val { font-weight: 800; }
+.voice-draft-note { font-size: 13.5px; padding: 5px 8px; border-radius: 7px; border: 1px dashed var(--line); }
+.voice-cd-wrap { display: flex; flex-direction: column; gap: 4px; }
+.voice-cd-text { font-size: 13px; font-weight: 700; color: #1b5e20; }
+.voice-cd-track { height: 7px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.voice-cd-bar { height: 100%; width: 100%; background: #2e7d32; transition: width .1s linear; }
+.voice-draft-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.voice-draft-actions button { flex: 1 1 80px; }
+.voice-feedback {
+  padding: 7px 10px; border-radius: 8px; font-size: 13.5px; font-weight: 600;
+  background: #ffebee; color: #b71c1c; border: 1px solid #ef9a9a;
+}
+.voice-feedback.ok { background: #e8f5e9; color: #1b5e20; border-color: #a5d6a7; }
+.voice-hints { font-size: 12px; color: var(--muted); line-height: 1.4; }
+.voice-sheet-foot { display: flex; gap: 8px; }
+.voice-sheet-foot button { flex: 1; }
+body.dark .voice-draft-badge.auto-neg { background: #132c19; color: #86efac; }
+body.dark .voice-draft-badge.manual-confirm { background: #3b2608; color: #fbbf24; }
+body.dark .voice-cd-text { color: #86efac; }
+body.dark .voice-feedback { background: #3f1818; color: #fca5a5; border-color: #ef4444; }
+body.dark .voice-feedback.ok { background: #132c19; color: #86efac; border-color: #22c55e; }
 

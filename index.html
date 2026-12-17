@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="LabEntry">
-<link rel="stylesheet" href="styles.css?v=130">
-<link rel="stylesheet" href="print.css?v=130">
+<link rel="stylesheet" href="styles.css?v=131">
+<link rel="stylesheet" href="print.css?v=131">
 <style id="print-page-style"></style>
 </head>
 <body>
@@ -41,7 +41,7 @@
 <!-- Thanh ứng dụng (v96): logo + tên bản + avatar KTV trực -->
 <header id="app-bar">
   <img class="app-bar-logo" src="icon-192.png" alt="" width="26" height="26">
-  <span class="app-version">LabEntry v130</span>
+  <span class="app-version">LabEntry v131</span>
   <button type="button" id="op-avatar" class="op-avatar hidden" aria-label="KTV trực hiện tại"></button>
   <button type="button" id="btn-quick-lock" class="quick-lock-btn hidden" title="Khóa màn hình ngay" aria-label="Khóa màn hình ngay">🔒 Khóa</button>
 </header>
@@ -192,6 +192,8 @@
     <label class="appear-row"><span>Đọc mã mẫu khi tới giờ</span><input type="checkbox" id="chk-speak-due-2"></label>
     <label class="appear-row"><span>Đọc nhắc mẫu quá hạn chờ (&gt;60p)</span><input type="checkbox" id="chk-speak-overdue"></label>
     <label class="appear-row"><span>Rút gọn đọc 4 số cuối (mã trùng ngày hôm nay)</span><input type="checkbox" id="chk-speak-short-id" checked></label>
+    <label class="appear-row"><span>Điều khiển &amp; nhập kết quả bằng giọng nói</span><input type="checkbox" id="chk-voice-cmd" checked></label>
+    <label class="appear-row"><span>Tự lưu sau 3 giây với kết quả Âm tính thuần</span><input type="checkbox" id="chk-voice-autosave-neg" checked></label>
     <div class="mascot-set-btns">
       <button type="button" id="btn-speak-test" class="mascot-set-btn">🔊 Thử giọng đọc</button>
     </div>
@@ -728,11 +730,13 @@
         <label class="vr-opt-check"><input type="checkbox" id="vr-read-all"> <span>Đọc đầy đủ mọi trường (kể cả Âm tính)</span></label>
         <label class="vr-opt-check"><input type="checkbox" id="vr-repeat-id"> <span>Đọc lặp ID 2 lần</span></label>
         <label class="vr-opt-check"><input type="checkbox" id="vr-loud-boost" checked> <span>Tăng âm lượng loa tối đa (kênh báo thức)</span></label>
+        <label class="vr-opt-check"><input type="checkbox" id="vr-voice-cmd" checked> <span>Nghe khẩu lệnh rảnh tay (Tiếp / Đọc lại / Bỏ qua / Dừng)</span></label>
       </div>
     </details>
 
     <div class="vr-status-bar">
       <span id="vr-status" class="vr-status">Sẵn sàng</span>
+      <span id="vr-mic-badge" class="vr-mic-badge hidden"></span>
       <span id="vr-session-stats" class="vr-session-stats"></span>
     </div>
 
@@ -1470,17 +1474,69 @@
   <img id="mascot-img" alt="Linh vật Bé kính hiển vi" draggable="false">
 </div>
 
+<!-- ============ ĐIỀU KHIỂN & NHẬP KẾT QUẢ BẰNG GIỌNG NÓI (v131) ============ -->
+<button id="voice-fab" class="voice-fab hidden" type="button" title="Điều khiển giọng nói" aria-label="Điều khiển giọng nói">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+</button>
+
+<div id="voice-sheet" class="voice-sheet hidden" role="dialog" aria-label="Bảng điều khiển giọng nói">
+  <div class="voice-sheet-head">
+    <div class="voice-state-pill">
+      <span id="voice-rms-dot" class="voice-rms-dot"></span>
+      <span id="voice-state-label">Sẵn sàng nghe</span>
+    </div>
+    <button type="button" id="btn-voice-close" class="icon-btn voice-close-btn" title="Đóng" aria-label="Đóng bảng giọng nói">✕</button>
+  </div>
+  <div id="voice-transcript" class="voice-transcript">Bấm micro hoặc nói lệnh…</div>
+
+  <div id="voice-pick-box" class="voice-pick-box hidden">
+    <div id="voice-pick-title" class="voice-pick-title">Chọn mẫu cần xử lý (nói số hoặc chạm):</div>
+    <div id="voice-pick-list" class="voice-pick-list"></div>
+  </div>
+
+  <div id="voice-draft-box" class="voice-draft-box hidden">
+    <div class="voice-draft-head">
+      <span id="voice-draft-id" class="voice-draft-id"></span>
+      <span id="voice-draft-type" class="voice-draft-type"></span>
+      <span id="voice-draft-urgent" class="urgent-tag hidden">KHẨN</span>
+    </div>
+    <div id="voice-draft-badge" class="voice-draft-badge"></div>
+    <div id="voice-draft-fields" class="voice-draft-fields"></div>
+    <div id="voice-draft-note" class="voice-draft-note hidden"></div>
+    <div id="voice-cd-wrap" class="voice-cd-wrap hidden">
+      <div id="voice-cd-text" class="voice-cd-text"></div>
+      <div class="voice-cd-track"><div id="voice-cd-bar" class="voice-cd-bar"></div></div>
+    </div>
+    <div class="voice-draft-actions">
+      <button type="button" id="btn-voice-save" class="primary-btn small">Lưu</button>
+      <button type="button" id="btn-voice-retry" class="secondary-btn small">Sửa lại</button>
+      <button type="button" id="btn-voice-skip" class="secondary-btn small hidden">Bỏ qua</button>
+      <button type="button" id="btn-voice-cancel" class="secondary-btn small">Hủy</button>
+    </div>
+  </div>
+
+  <div id="voice-feedback" class="voice-feedback hidden"></div>
+  <div id="voice-hints" class="voice-hints"></div>
+
+  <div class="voice-sheet-foot">
+    <button type="button" id="btn-voice-listen" class="primary-btn small">🎤 Nghe lại</button>
+    <button type="button" id="btn-voice-stop-tts" class="secondary-btn small hidden">🔇 Ngừng đọc</button>
+  </div>
+</div>
+
 <div id="toast" class="toast hidden"></div>
 
 <!-- ============ VÙNG IN PDF ============ -->
 <div id="print-area"></div>
 
-<script src="config.js?v=130"></script>
-<script src="store.js?v=130"></script>
-<script src="sync-core.js?v=130"></script>
-<script src="tray-core.js?v=130"></script>
-<script src="sync.js?v=130"></script>
-<script src="mascot.js?v=130"></script>
-<script src="app.js?v=130"></script>
+<script src="config.js?v=131"></script>
+<script src="store.js?v=131"></script>
+<script src="sync-core.js?v=131"></script>
+<script src="tray-core.js?v=131"></script>
+<script src="sync.js?v=131"></script>
+<script src="mascot.js?v=131"></script>
+<script src="voice-core.js?v=131"></script>
+<script src="app.js?v=131"></script>
+<script src="voice-ctrl.js?v=131"></script>
 </body>
 </html>
