@@ -660,7 +660,7 @@ const todayCode = (tail, hyphen) => {
     assert.ok($('group-pending').classList.contains('hidden'));
   });
 
-  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v131 và precache đúng URL ?v=131 (v24)', () => {
+  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v132 và precache đúng URL ?v=132 (v24)', () => {
     const link = document.querySelector('link[rel="manifest"]');
     assert.ok(link, 'phải có thẻ link manifest');
     assert.strictEqual(link.getAttribute('href'), 'manifest.webmanifest');
@@ -680,10 +680,11 @@ const todayCode = (tail, hyphen) => {
     for (const ic of man.icons) assert.ok(fs.existsSync(path.join(root, ic.src)), 'thiếu file icon ' + ic.src);
     assert.ok(fs.existsSync(path.join(root, 'apple-touch-icon.png')), 'thiếu apple-touch-icon.png');
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-    assert.ok(sw.includes("const VERSION = 'v131'"), 'sw.js phải gắn VERSION v131');
-    for (const a of ['styles.css?v=131', 'print.css?v=131', 'config.js?v=131', 'store.js?v=131', 'sync-core.js?v=131', 'tray-core.js?v=131', 'sync.js?v=131', 'mascot.js?v=131', 'voice-core.js?v=131', 'app.js?v=131', 'voice-ctrl.js?v=131', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
+    assert.ok(sw.includes("const VERSION = 'v132'"), 'sw.js phải gắn VERSION v132');
+    for (const a of ['styles.css?v=132', 'print.css?v=132', 'config.js?v=132', 'store.js?v=132', 'sync-core.js?v=132', 'tray-core.js?v=132', 'sync.js?v=132', 'voice-core.js?v=132', 'app.js?v=132', 'voice-ctrl.js?v=132', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
       assert.ok(sw.includes(a), 'sw.js phải precache ' + a);
     }
+    assert.ok(!sw.includes('mascot.js'), 'sw.js không còn precache mascot.js');
     assert.ok(sw.includes('skipWaiting') && sw.includes('clients.claim'), 'sw.js phải kích hoạt bản mới ngay');
     /* v48: .mic-wrap phải có flex:1 + min-width:0 — thiếu thì nhãn trường kết quả bị
        ép còn bề rộng một từ trong form nhập (lỗi bố cục vỏ APK, jsdom không tự thấy) */
@@ -1968,7 +1969,7 @@ const todayCode = (tail, hyphen) => {
     w8.close();
   });
 
-  test('Bot: trạng thái theo ca (êm/chờ/vội/quá giờ/quá tải), cài đặt + ảnh riêng chỉ máy này (v55 F31, bong bóng 5 giây v56; tên gọi Bot từ v95)', async () => {
+  test('v132: bỏ hoàn toàn chế độ Bot — không còn DOM/script/cài đặt Bot, tự dọn labentry.mascot.v1', async () => {
     const dom9 = new JSDOM(htmlText, {
       url: 'file://' + htmlPath,
       runScripts: 'dangerously',
@@ -1978,118 +1979,24 @@ const todayCode = (tail, hyphen) => {
         shimStorage(w, {
           'labentry.staff.v1': JSON.stringify([{ name: 'KTV Vật', salt: 's', pinHash: 'h' }]),
           'labentry.operator.v1': 'KTV Vật',
+          'labentry.mascot.v1': JSON.stringify({ on: true, custom: 'data:image/png;base64,AAAA' }),
         });
       },
     });
     const w9 = dom9.window;
     const d9 = w9.document;
     await new Promise((res) => w9.addEventListener('load', res));
-    const box = d9.getElementById('mascot'), img = d9.getElementById('mascot-img'),
-      bubble = d9.getElementById('mascot-bubble'), badge = d9.getElementById('mascot-badge');
-    const state = () => w9.eval('computeMascotState(Date.now()).state');
-    const upd = () => w9.eval('updateMascot()');
 
-    /* Ca êm: không còn mẫu chưa kết quả */
-    upd();
-    assert.ok(!box.classList.contains('hidden'), 'linh vật hiện ở tab chính');
-    assert.strictEqual(box.dataset.state, 'calm');
-    assert.strictEqual(bubble.textContent.trim(), 'Hết mẫu rồi!', 'bong bóng ca êm: Hết mẫu rồi! (v72)');
-    assert.strictEqual(box.parentElement, d9.body, 'linh vật là con trực tiếp của body nên print.css tự loại khỏi bản in');
-    assert.ok(w9.eval("typeof LABENTRY_MASCOTS === 'object' && LABENTRY_MASCOTS.calm.indexOf('data:image/webp') === 0"), 'ảnh mặc định nhúng sẵn trong mascot.js');
-    assert.ok((img.getAttribute('src') || '').indexOf('data:image/webp') === 0, 'đang hiển thị ảnh mặc định');
-
-    /* Đang chờ: mẫu hẹn giờ còn 12 phút */
-    const uid = w9.eval("store.add({ testId: 'XN-VAT1', typeId: 'mau-an', results: {} }).record.uid");
-    w9.eval("store.update('" + uid + "', { timerEndsAt: new Date(Date.now() + 12 * 60000).toISOString() })");
-    upd();
-    assert.strictEqual(state(), 'waiting');
-    assert.ok(bubble.textContent.includes('XN-VAT1') && bubble.textContent.includes('còn 12 phút'), 'waiting: nêu ID + thời gian còn. Thực tế: ' + bubble.textContent);
-
-    /* Vội: còn ~3,5 phút -> bong bóng gồm ID + loại XN + còn 4 phút, huy hiệu ! */
-    w9.eval("store.update('" + uid + "', { timerEndsAt: new Date(Date.now() + 3.5 * 60000).toISOString() })");
-    upd();
-    assert.strictEqual(state(), 'hurried');
-    assert.ok(bubble.textContent.includes('XN-VAT1') && bubble.textContent.includes('Máu ẩn') && bubble.textContent.includes('còn 4 phút'), 'hurried: ID + loại + còn 4 phút. Thực tế: ' + bubble.textContent);
-    assert.strictEqual(badge.textContent, '!');
-
-    /* v65: khoảng lặng lặp câu nói nới lên 3 phút; đổi số phút đếm ngược
-       KHÔNG tính là tình huống mới nên không bật lại bong bóng */
-    assert.strictEqual(w9.eval('MASCOT_RESHOW_MS'), 180000, 'khoảng lặng lặp câu nói là 3 phút');
-    w9.eval('mascotBubbleUntil = Date.now() - 1; mascotNextShowAt = Date.now() + 120000; updateMascot();');
-    assert.ok(bubble.classList.contains('hidden'), 'bong bóng đang trong khoảng lặng');
-    w9.eval("store.update('" + uid + "', { timerEndsAt: new Date(Date.now() + 3 * 60000).toISOString() })");
-    upd();
-    assert.strictEqual(state(), 'hurried');
-    assert.ok(bubble.textContent.includes('còn 3 phút'), 'nội dung vẫn cập nhật số phút mới');
-    assert.ok(bubble.classList.contains('hidden'), 'chỉ đổi số phút thì bong bóng KHÔNG bật lại');
-
-    /* Quá giờ */
-    w9.eval("store.update('" + uid + "', { timerEndsAt: new Date(Date.now() - 60000).toISOString() })");
-    upd();
-    assert.strictEqual(state(), 'overdue');
-    assert.strictEqual(badge.textContent, '1');
-
-    /* Quá tải cần >=3 mẫu chờ >15 phút; quá giờ vẫn thắng quá tải */
-    w9.eval("store.add({ testId: 'XN-VAT2', typeId: 'sp', results: {} }, new Date(Date.now() - 20 * 60000))");
-    w9.eval("store.add({ testId: 'XN-VAT3', typeId: 'sp', results: {} }, new Date(Date.now() - 25 * 60000))");
-    w9.eval("store.add({ testId: 'XN-VAT4', typeId: 'sp', results: {} }, new Date(Date.now() - 30 * 60000))");
-    upd();
-    assert.strictEqual(state(), 'overdue', 'quá giờ thắng quá tải');
-    w9.eval("store.update('" + uid + "', { results: { ketQua: 'Âm tính' } })");
-    upd();
-    assert.strictEqual(state(), 'overload');
-    assert.ok(bubble.textContent.includes('XN-VAT2') && bubble.textContent.includes('quá 15 phút'), 'overload: liệt kê ID + quá 15 phút. Thực tế: ' + bubble.textContent);
-    assert.strictEqual(badge.textContent, '3');
-
-    /* F36 (v72): mẫu có kết quả quá 60 phút chưa phát hành -> trạng thái
-       unreleased, thắng quá tải; mẫu 59 phút thì chưa tính */
-    const uid5 = w9.eval("store.add({ testId: 'XN-VAT5', typeId: 'sp', results: { kySinhTrung: 'Âm tính' } }, new Date(Date.now() - 61 * 60000)).record.uid");
-    const uid6 = w9.eval("store.add({ testId: 'XN-VAT6', typeId: 'sp', results: { kySinhTrung: 'Âm tính' } }, new Date(Date.now() - 59 * 60000)).record.uid");
-    upd();
-    assert.strictEqual(state(), 'unreleased', 'quá 60 phút chưa phát hành thắng quá tải');
-    assert.strictEqual(badge.textContent, '1', 'chỉ đếm mẫu quá 60 phút (mẫu 59 phút chưa tính)');
-    assert.ok(bubble.textContent.includes('XN-VAT5') && bubble.textContent.includes('quá 60 phút chưa phát hành'), 'unreleased: nêu ID + quá 60 phút chưa phát hành. Thực tế: ' + bubble.textContent);
-    assert.ok(!bubble.textContent.includes('XN-VAT6'), 'mẫu 59 phút không bị nêu tên');
-    w9.eval("store.remove('" + uid5 + "'); store.remove('" + uid6 + "');");
-    upd();
-    assert.strictEqual(state(), 'overload', 'xóa mẫu chưa phát hành thì về quá tải');
-
-    /* Bấm vào linh vật ẩn/hiện bong bóng */
-    img.click();
-    assert.ok(bubble.classList.contains('hidden'), 'bấm linh vật thì ẩn bong bóng');
-    img.click();
-    assert.ok(!bubble.classList.contains('hidden'), 'bấm lần nữa thì hiện lại');
-
-    /* Bong bóng tự tắt sau 5 giây (chỉ tắt khung thoại, linh vật vẫn ở lại),
-       tình huống còn đó thì tới hẹn hiện lại (60 giây ở v56, nới lên 3 phút ở v65) */
-    w9.eval('mascotBubbleUntil = Date.now() - 1; updateMascot();');
-    assert.ok(bubble.classList.contains('hidden'), 'quá 5 giây thì bong bóng tự tắt');
-    assert.ok(!box.classList.contains('hidden'), 'linh vật vẫn hiện sau khi bong bóng tắt');
-    w9.eval('mascotNextShowAt = Date.now() - 1; updateMascot();');
-    assert.ok(!bubble.classList.contains('hidden'), 'đến hẹn hiện lại thì bong bóng hiện lại');
-
-    /* Cài đặt tắt -> ẩn hẳn và lưu ở khóa riêng */
-    const sel = d9.getElementById('mascot-enabled');
-    sel.value = 'off';
-    sel.dispatchEvent(new w9.Event('change'));
-    upd();
-    assert.ok(box.classList.contains('hidden'), 'tắt trong cài đặt thì linh vật ẩn');
-    assert.strictEqual(JSON.parse(w9.localStorage.getItem('labentry.mascot.v1')).on, false, 'cài đặt lưu ở labentry.mascot.v1');
-    sel.value = 'on';
-    sel.dispatchEvent(new w9.Event('change'));
-    upd();
-    assert.ok(!box.classList.contains('hidden'), 'bật lại thì hiện');
-
-    /* Ảnh riêng: dùng cho mọi trạng thái, chỉ lưu trên máy; nút mặc định khôi phục */
-    w9.eval("mascotSettings.custom = 'data:image/png;base64,AAAA'; saveMascotSettings(); mascotSig = ''; updateMascot();");
-    assert.strictEqual(img.getAttribute('src'), 'data:image/png;base64,AAAA', 'ảnh riêng được dùng');
-    assert.ok(JSON.parse(w9.localStorage.getItem('labentry.mascot.v1')).custom.indexOf('data:image/png') === 0, 'ảnh riêng lưu ở khóa riêng trên máy');
-    d9.getElementById('btn-mascot-reset').click();
-    assert.ok((img.getAttribute('src') || '').indexOf('data:image/webp') === 0, 'bấm Ảnh mặc định thì về ảnh gốc');
-
-    /* Cài đặt linh vật KHÔNG đi theo file sao lưu */
-    const backupJson = JSON.stringify(w9.eval('store.exportBackup()'));
-    assert.ok(!backupJson.includes('labentry.mascot') && !backupJson.includes('base64,AAAA'), 'file sao lưu không mang cài đặt/ảnh linh vật');
+    assert.strictEqual(d9.getElementById('mascot'), null, 'không còn phần tử #mascot');
+    assert.strictEqual(d9.getElementById('mascot-enabled'), null, 'không còn ô chọn bật/tắt Bot');
+    assert.strictEqual(d9.getElementById('btn-mascot-img'), null, 'không còn nút đổi ảnh Bot');
+    assert.strictEqual(d9.getElementById('btn-mascot-reset'), null, 'không còn nút ảnh mặc định Bot');
+    assert.strictEqual(w9.eval("typeof LABENTRY_MASCOTS === 'undefined'"), true, 'không còn biến LABENTRY_MASCOTS');
+    assert.strictEqual(w9.eval("typeof updateMascot === 'undefined'"), true, 'không còn hàm updateMascot');
+    assert.strictEqual(w9.eval("typeof computeMascotState === 'undefined'"), true, 'không còn hàm computeMascotState');
+    assert.strictEqual(w9.localStorage.getItem('labentry.mascot.v1'), null, 'tự dọn khóa cài đặt Bot cũ trong localStorage');
+    assert.ok(d9.getElementById('appearance-mode') && d9.getElementById('chk-voice-cmd') && d9.getElementById('scan-date-check'),
+      'các thẻ Hiển thị, Âm thanh & Quét mã ở tab Giao diện vẫn giữ nguyên');
     w9.close();
   });
 
@@ -2184,24 +2091,19 @@ const todayCode = (tail, hyphen) => {
     assert.ok(!banner.classList.contains('hidden'), 'Trung Thu lời chúc hiện bình thường');
     w10.eval("themeForDate = () => ''; applyTheme();");
 
-    /* Thẻ cài đặt linh vật đã gọn: tiêu đề + ô chọn cùng hàng, ghi chú ngắn */
-    assert.ok(d10.querySelector('.mascot-set-head select#mascot-enabled'), 'ô chọn linh vật nằm cùng hàng tiêu đề (thẻ gọn v58)');
-    assert.ok(!d10.querySelector('.mascot-settings').textContent.includes('không vào file sao lưu'), 'ghi chú dài cũ đã bỏ');
-
     /* Cài đặt chủ đề KHÔNG đi theo file sao lưu */
     const bk = JSON.stringify(w10.eval('store.exportBackup()'));
     assert.ok(!bk.includes('labentry.theme'), 'file sao lưu không mang cài đặt chủ đề');
 
-    /* v59: thẻ tùy chỉnh nằm ở tab riêng Giao diện, cạnh Quản lý (v95: bỏ thẻ chọn lễ; v97 thêm thẻ Hiển thị) */
+    /* v59: thẻ tùy chỉnh nằm ở tab riêng Giao diện, cạnh Quản lý (v95: bỏ thẻ chọn lễ; v97 thêm thẻ Hiển thị; v132 bỏ thẻ Bot) */
     const navBtns = [...d10.querySelectorAll('.nav-btn')];
     assert.deepStrictEqual(navBtns.map((b) => b.dataset.view), ['today', 'manage', 'trays', 'display', 'export'], 'thanh dưới có 5 tab (F33 thêm Lưu mẫu giữa Quản lý và Giao diện)');
     const viewDisplay = d10.getElementById('view-display');
-    assert.ok(viewDisplay.querySelector('#mascot-enabled') && !viewDisplay.querySelector('#theme-mode'), 'tab Giao diện có thẻ Bot, không còn ô chọn chủ đề');
+    assert.ok(!viewDisplay.querySelector('#mascot-enabled') && !viewDisplay.querySelector('#theme-mode') && viewDisplay.querySelector('#appearance-mode'), 'tab Giao diện không còn thẻ Bot hay ô chọn chủ đề, có thẻ Hiển thị');
     assert.ok(!d10.getElementById('view-manage').querySelector('#mascot-enabled'), 'tab Quản lý không còn thẻ linh vật');
     navBtns.find((b) => b.dataset.view === 'display').click();
     assert.ok(!viewDisplay.classList.contains('hidden') && d10.getElementById('view-manage').classList.contains('hidden'), 'bấm tab Giao diện thì mở đúng trang');
     assert.ok(d10.getElementById('fab-add').classList.contains('hidden'), 'nút + ẩn ở tab Giao diện');
-    assert.strictEqual(w10.eval('mascotVisibleHere()'), true, 'linh vật vẫn hiện ở tab Giao diện để xem trước khi tùy chỉnh');
     w10.close();
   });
 
@@ -2217,7 +2119,7 @@ const todayCode = (tail, hyphen) => {
 
     /* Thanh ứng dụng: logo + tên bản; hai trang con bỏ tiêu đề h2 cũ */
     assert.ok($96('app-bar'), 'có thanh ứng dụng ở đầu app');
-    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v131', 'thanh ứng dụng mang tên bản');
+    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v132', 'thanh ứng dụng mang tên bản');
     assert.ok(!d96.querySelector('#view-display .page-title') && !d96.querySelector('#view-export .page-title'), 'bỏ h2 tiêu đề trang ở Giao diện + Lọc');
 
     /* Avatar KTV trực: chữ cái đầu của tên riêng + màu nền theo tên */
@@ -2227,14 +2129,15 @@ const todayCode = (tail, hyphen) => {
     assert.ok(av.style.background, 'avatar có màu nền riêng');
 
     /* Icon SVG thay emoji ở các nút chính */
-    for (const id of ['btn-batch', 'btn-deferred', 'btn-more', 'btn-audit', 'btn-handover', 'btn-sync', 'btn-mascot-img', 'btn-mascot-reset']) {
+    for (const id of ['btn-batch', 'btn-deferred', 'btn-more', 'btn-audit', 'btn-handover', 'btn-sync']) {
       const b = $96(id);
       assert.ok(b && b.querySelector('svg.ic'), id + ' dùng icon SVG');
     }
     assert.ok(!$96('btn-batch').textContent.includes('🧮') && !$96('btn-deferred').textContent.includes('⏸'), 'không còn emoji ở cụm nút Quản lý');
     assert.ok(!$96('btn-audit').textContent.includes('📋') && !$96('btn-handover').textContent.includes('🤝') && !$96('btn-sync').textContent.includes('🔗'), 'không còn emoji ở hộp Chức năng khác');
-    const botTitle = d96.querySelector('#view-display .mascot-settings-title');
-    assert.ok(botTitle.textContent.includes('Bot') && botTitle.querySelector('svg.ic'), 'thẻ Bot có icon SVG + tên Bot');
+    const dispTitles = [...d96.querySelectorAll('#view-display .mascot-settings-title')];
+    assert.ok(dispTitles[0] && dispTitles[0].textContent.includes('Hiển thị') && dispTitles[0].querySelector('svg.ic'), 'thẻ Hiển thị có icon SVG');
+    assert.ok(!dispTitles.some((el) => /\bBot\b/i.test(el.textContent)), 'không còn thẻ Bot trong tab Giao diện');
 
     /* Vạch màu trạng thái trên thẻ mẫu ở danh sách hôm nay */
     w96.eval("store.add({ testId: 'V96-01', typeId: 'cao-tim-nam', results: {} });");
@@ -3028,24 +2931,18 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     w11.close();
   });
 
-  test('F37 (v73): mẫu hẹn lại — đánh dấu lý do, rời mọi hàng chờ, trang riêng + bàn giao riêng, linh vật chỉ báo 1 lần đầu ngày', async () => {
+  test('F37 (v73): mẫu hẹn lại — đánh dấu lý do, rời mọi hàng chờ, trang riêng + bàn giao riêng', async () => {
     const dom13 = new JSDOM(htmlText, { url: 'file://' + htmlPath, runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
       beforeParse(w) { shimStorage(w, { 'labentry.staff.v1': JSON.stringify([{ name: 'KTV Hẹn', salt: 's13', pinHash: 'h13' }]), 'labentry.operator.v1': 'KTV Hẹn' }); } });
     const w13 = dom13.window;
     const d13 = w13.document;
     await new Promise((res) => { if (d13.readyState === 'complete') res(); else w13.addEventListener('load', res); });
     await new Promise((r) => setTimeout(r, 300));
-    const state = () => w13.eval('computeMascotState(Date.now()).state');
-    const upd = () => w13.eval('updateMascot()');
-    const bubble = d13.getElementById('mascot-bubble'), badge = d13.getElementById('mascot-badge');
 
-    /* A: có kết quả 61 phút chưa phát hành. B: chưa kết quả, hẹn giờ đã quá.
-       Chưa hẹn lại thì linh vật nhắc việc như thường (quá giờ thắng). */
+    /* A: có kết quả 61 phút chưa phát hành. B: chưa kết quả, hẹn giờ đã quá. */
     const uidA = w13.eval("store.add({ testId: 'XN-HEN-A', typeId: 'sp', results: { kySinhTrung: 'Âm tính' } }, new Date(Date.now() - 61 * 60000)).record.uid");
     const uidB = w13.eval("store.add({ testId: 'XN-HEN-B', typeId: 'mau-an', results: {} }).record.uid");
     w13.eval("store.update('" + uidB + "', { timerEndsAt: new Date(Date.now() - 60000).toISOString() })");
-    upd();
-    assert.strictEqual(state(), 'overdue', 'trước khi hẹn lại: mẫu quá giờ hẹn bị nhắc');
     assert.strictEqual(w13.eval('dueTimerRecords().length'), 1, 'trước khi hẹn lại: B nằm trong danh sách báo động');
 
     /* Hẹn lại A qua hộp thoại mở từ trang Xem: lý do "mẫu không đạt" + ghi chú */
@@ -3094,27 +2991,6 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     assert.strictEqual(recB.timerEndsAt, null, 'hẹn lại thì tắt đồng hồ đếm ngược');
     assert.strictEqual(w13.eval('dueTimerRecords().length'), 0, 'mẫu hẹn lại không còn trong danh sách báo động');
 
-    /* Cả hai rời hàng chờ: linh vật chuyển sang báo cáo hẹn lại đầu ngày */
-    upd();
-    assert.strictEqual(state(), 'deferred', 'mẫu hẹn lại không tính quá giờ/chưa phát hành — linh vật chỉ còn báo cáo hẹn lại');
-    assert.strictEqual(badge.textContent, '2', 'huy hiệu = số mẫu hẹn lại');
-    assert.ok(bubble.textContent.includes('XN-HEN-A') && bubble.textContent.includes('mẫu không đạt'), 'báo cáo nêu ID + lý do. Thực tế: ' + bubble.textContent);
-    assert.ok(bubble.textContent.includes('XN-HEN-B') && bubble.textContent.includes('hụt mẫu'), 'báo cáo nêu mẫu hụt');
-    assert.ok(bubble.textContent.includes('nhận '), 'báo cáo nêu ngày tiếp nhận');
-    assert.ok(!bubble.classList.contains('hidden'), 'đầu ngày: bong bóng báo cáo hiện');
-    assert.strictEqual(w13.eval('appMeta.deferDay === todayKey()'), true, 'cờ đã-báo-hôm-nay được ghi');
-
-    /* v75 (Minh chốt): báo xong 1 lần thì linh vật QUAY VỀ tư thế bình
-       thường "hết mẫu" và KHÔNG còn huy hiệu đỏ đếm số mẫu trên đầu */
-    w13.eval('mascotDeferredHoldUntil = Date.now() - 1; updateMascot();');
-    assert.strictEqual(d13.getElementById('mascot').dataset.state, 'calm', 'báo cáo xong -> linh vật về tư thế bình thường');
-    assert.strictEqual(badge.textContent, '', 'không còn số đếm mẫu trên đầu linh vật');
-    assert.ok(badge.classList.contains('hidden'), 'huy hiệu ẩn hẳn sau báo cáo');
-    assert.ok(bubble.classList.contains('hidden'), 'không bật thêm bong bóng nối tiếp sau báo cáo');
-    assert.strictEqual(state(), 'deferred', 'dữ liệu hẹn lại vẫn còn — chỉ cách hiển thị đổi (compute vẫn trả deferred)');
-    w13.eval('updateMascot();');
-    assert.strictEqual(d13.getElementById('mascot').dataset.state, 'calm', 'các nhịp sau vẫn bình thường, không báo lại trong ngày');
-
     /* Hàng chờ sạch: panel Quản lý, danh sách Hôm nay, bàn giao ca chính */
     w13.eval('renderManage()');
     assert.ok(!d13.getElementById('list-pending').textContent.includes('XN-HEN-A'), 'A không còn ở panel Chờ phát hành');
@@ -3157,8 +3033,7 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     assert.ok(!d13.getElementById('deferred-list').textContent.includes('XN-HEN-A'), 'danh sách hẹn lại cập nhật tại chỗ sau khi bỏ hẹn');
     w13.eval('renderManage()');
     assert.ok(d13.getElementById('list-pending').textContent.includes('XN-HEN-A'), 'A quay lại panel Chờ phát hành');
-    upd();
-    assert.strictEqual(state(), 'unreleased', 'A lại bị nhắc chưa phát hành quá 60 phút như thường');
+    assert.strictEqual(w13.eval("store.statusOf(store.getByUid('" + uidA + "'))"), 'pending-release', 'A lại là mẫu Chờ phát hành như thường');
 
     /* Phát hành mẫu đang hẹn = tự bỏ hẹn */
     w13.eval("store.update('" + uidA + "', { deferReason: 'hut-mau', deferAt: new Date().toISOString() })");
@@ -5015,7 +4890,7 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     dom130.window.close();
   });
 
-  test('v131: cầu nối STT native Android + tích hợp điều khiển & nhập kết quả bằng giọng nói', async () => {
+  test('v131-v132: cầu nối STT native Android, tích hợp giọng nói giới hạn 1 trường & bỏ chế độ Bot', async () => {
     const sttBridgeJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'LabSttBridge.java'), 'utf8');
     const mainActivityJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'MainActivity.java'), 'utf8');
     const manifestXml = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
@@ -5027,8 +4902,8 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
       'MainActivity.java phải gắn cầu nối LabSttNative và xin quyền RECORD_AUDIO');
     assert.ok(manifestXml.includes('android.permission.RECORD_AUDIO') && manifestXml.includes('android.speech.RecognitionService'),
       'AndroidManifest.xml phải khai báo RECORD_AUDIO và truy vấn RecognitionService');
-    assert.ok(androidGradle.includes('versionCode 14') && androidGradle.includes('1.0.0-trial14'),
-      'build.gradle phải lên versionCode 14 / 1.0.0-trial14');
+    assert.ok(androidGradle.includes('versionCode 15') && androidGradle.includes('1.0.0-trial15'),
+      'build.gradle phải lên versionCode 15 / 1.0.0-trial15');
 
     const dom131 = new JSDOM(htmlText, {
       url: 'file://' + htmlPath,
@@ -5051,6 +4926,11 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
 
     assert.strictEqual(typeof w.LabVoiceCore, 'object', 'LabVoiceCore phải được nạp trong app');
     assert.strictEqual(typeof w.LabVoiceCtrl, 'object', 'LabVoiceCtrl phải được nạp trong app');
+    assert.strictEqual(w.LabVoiceCore.isMultiFieldTestType(w.getTestType('soi-tuoi-huyet-trang')), true);
+    assert.strictEqual(w.LabVoiceCore.isMultiFieldTestType(w.getTestType('sp')), true);
+    assert.strictEqual(w.LabVoiceCore.isMultiFieldTestType(w.getTestType('mau-an')), false);
+    assert.strictEqual(w.LabVoiceCore.isVoiceResultEntrySupported(w.getTestType('mau-an')), true);
+    assert.strictEqual(d.getElementById('mascot'), null, 'không còn phần tử Bot trong DOM');
     assert.ok(d.getElementById('chk-voice-cmd') && d.getElementById('chk-voice-autosave-neg') && d.getElementById('vr-voice-cmd'),
       'UI cài đặt giọng nói phải đầy đủ');
     dom131.window.close();

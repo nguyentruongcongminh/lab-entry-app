@@ -879,7 +879,6 @@ function timerTick() {
   if (now - lastWakeCheckAt >= 5000) { lastWakeCheckAt = now; manageWakeLock(); }
   checkAutoLock(now); /* tự khóa người trực khi không thao tác (F24) */
   if (now - lastNagCheckAt >= 30000) { lastNagCheckAt = now; renderBackupNag(); }
-  try { updateMascot(); } catch (e) { /* F31: lỗi linh vật không bao giờ được làm hỏng nhịp báo động */ }
 }
 
 function refreshCurrent() {
@@ -2180,9 +2179,10 @@ function renderFields() {
     return '<div class="form-row"><span class="form-label">' + label + '</span><div class="chips">' + chips + '</div></div>';
   }).join('');
 
+  const allowFieldVoice = Array.isArray(type.fields) && type.fields.length < 2;
   wrap.querySelectorAll('[data-field]').forEach((inp) => {
     inp.addEventListener('input', () => { formState.results[inp.dataset.field] = inp.value; noteResultEdited(); });
-    wrapWithMic(inp); /* ô nhập chữ có thêm nút micro khi trình duyệt hỗ trợ giọng nói */
+    if (allowFieldVoice) wrapWithMic(inp); /* chỉ gắn nút micro cho danh mục 1 trường kết quả */
   });
   wrap.querySelectorAll('[data-chip]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2627,9 +2627,10 @@ function renderBatchCard(type) {
     '<span class="bcard-meta">' + esc(type.name) + ' · nhận ' + batchTimeOf(rec.createdAt) + '</span></div>' +
     quickHtml + fieldsHtml;
   const card = $('batch-card');
+  const allowFieldVoice = Array.isArray(type.fields) && type.fields.length < 2;
   card.querySelectorAll('[data-bfield]').forEach((inp) => {
     inp.addEventListener('input', () => { batchState.work[uid][inp.dataset.bfield] = inp.value; refreshBatchCardMeta(); });
-    wrapWithMic(inp);
+    if (allowFieldVoice) wrapWithMic(inp);
   });
   card.querySelectorAll('[data-bchipf]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -5514,7 +5515,7 @@ let printSettings = null;
  *    chưa có thì mở form nhập); không thấy thì báo ngay tại màn hình quét.
  * (Mục 2 trong danh sách đề xuất ban đầu — hoãn báo động — Minh không chọn.) */
 const META_KEY = 'labentry.meta.v1';
-let appMeta = { lastBackupAt: null, autoLockMin: 10, speakDue: false, speakOverdue: false, speakShortId: true, trayAppend: false, trayCompact: false, backupNagUntil: '', deferDay: '', lastActAt: 0, scanDateMode: 'year', scanDateCheckDays: -1, scanAllowCode39: true, voiceCmdEnabled: true, voiceAutoSaveNeg: true, vrVoiceControl: true };
+let appMeta = { lastBackupAt: null, autoLockMin: 10, speakDue: false, speakOverdue: false, speakShortId: true, trayAppend: false, trayCompact: false, backupNagUntil: '', lastActAt: 0, scanDateMode: 'year', scanDateCheckDays: -1, scanAllowCode39: true, voiceCmdEnabled: true, voiceAutoSaveNeg: true, vrVoiceControl: true };
 
 function loadMeta() {
   try {
@@ -5542,7 +5543,6 @@ function loadMeta() {
       if (typeof m.voiceAutoSaveNeg === 'boolean') appMeta.voiceAutoSaveNeg = m.voiceAutoSaveNeg;
       if (typeof m.vrVoiceControl === 'boolean') appMeta.vrVoiceControl = m.vrVoiceControl;
       if (typeof m.backupNagUntil === 'string') appMeta.backupNagUntil = m.backupNagUntil;
-      if (typeof m.deferDay === 'string') appMeta.deferDay = m.deferDay; /* F37: ngày linh vật đã báo cáo mẫu hẹn lại */
       if (typeof m.lastActAt === 'number' && m.lastActAt > 0) appMeta.lastActAt = m.lastActAt; /* v82: mốc thao tác thật gần nhất (cho tự khóa qua lần mở app) */
     }
   } catch (e) { /* cấu hình hỏng -> dùng mặc định */ }
@@ -7054,7 +7054,6 @@ function saveDefer() {
   closeDeferModal();
   toast('Đã hẹn lại mẫu ' + rec.testId + ' — ' + DEFER_REASONS[reason]);
   refreshCurrent();
-  updateMascot();
 }
 function clearDefer(uid) {
   const rec = store.getByUid(uid);
@@ -7066,7 +7065,6 @@ function clearDefer(uid) {
   closeDeferModal();
   toast('Đã bỏ hẹn lại mẫu ' + rec.testId + ' — mẫu quay lại danh sách chờ');
   refreshCurrent();
-  updateMascot();
 }
 
 let deferredFilter = 'all'; /* 'today' | 'past' | 'all' */
@@ -7191,7 +7189,6 @@ function saveReject() {
   closeRejectModal();
   toast('Đã từ chối mẫu ' + rec.testId + ' — ' + REJECT_REASONS[reason]);
   refreshCurrent();
-  updateMascot();
 }
 function clearReject(uid) {
   const rec = store.getByUid(uid);
@@ -7203,7 +7200,6 @@ function clearReject(uid) {
   closeRejectModal();
   toast('Đã bỏ từ chối mẫu ' + rec.testId + ' — mẫu quay lại danh sách chờ');
   refreshCurrent();
-  updateMascot();
 }
 
 let rejectedFilter = 'all'; /* 'today' | 'past' | 'all' */
@@ -7348,7 +7344,6 @@ function runConvertSpToKsk() {
   });
   closeConvertModal();
   refreshCurrent();
-  updateMascot();
   if (failed.length) {
     alert('Đã chuyển ' + okCount + '/' + list.length + ' mẫu.\n\nKhông chuyển được ' + failed.length + ' mẫu:\n' + failed.slice(0, 10).join('\n'));
   } else {
@@ -8437,242 +8432,6 @@ function bindPrintCfg() {
 }
 
 /* ================= Khởi tạo ================= */
-/* ================= F31: Bot =================
-   Bé kính hiển vi nổi ở góc phải dưới 3 tab chính, nhắc theo tình hình ca.
-   Thuần trang trí: chỉ ĐỌC store.getAll(), không sửa dữ liệu; trạng thái
-   tính lại mỗi giây ở cuối timerTick() (bọc try/catch) và khi đổi cài đặt.
-   Cài đặt lưu ở khóa riêng labentry.mascot.v1, KHÔNG vào file sao lưu:
-   { on: bool, custom: dataURL|null } — ảnh riêng chỉ nằm trên máy này. */
-const MASCOT_KEY = 'labentry.mascot.v1';
-const MASCOT_IMG_FOR = { calm: 'calm', waiting: 'waiting', hurried: 'hurried', overdue: 'hurried', overload: 'worried', unreleased: 'worried', deferred: 'waiting' };
-let mascotSettings = loadMascotSettings();
-let mascotSig = '';
-/* Vòng đời bong bóng (Minh góp ý 2026-11-08): mỗi tình huống mới hiện khung
-   thoại 5 giây rồi tự tắt cho đỡ choáng màn hình; tình huống còn đó thì sau
-   60 giây hiện lại 5 giây. Bấm vào linh vật: đang hiện thì tắt ngay, đang
-   tắt thì hiện 5 giây. */
-const MASCOT_BUBBLE_MS = 5000;
-const MASCOT_RESHOW_MS = 180000;
-let mascotBubbleKey = '';
-let mascotBubbleUntil = 0;
-let mascotNextShowAt = 0;
-/* F37/v75: mốc giữ hiển thị báo cáo hẹn lại đầu ngày (đủ 5 giây bong bóng);
-   hết mốc này linh vật quay về tư thế bình thường, bỏ huy hiệu đếm mẫu */
-let mascotDeferredHoldUntil = 0;
-
-function loadMascotSettings() {
-  try {
-    const v = JSON.parse(localStorage.getItem(MASCOT_KEY) || 'null');
-    if (v && typeof v === 'object') return { on: v.on !== false, custom: typeof v.custom === 'string' && v.custom ? v.custom : null };
-  } catch (e) { /* cài đặt hỏng -> mặc định */ }
-  return { on: true, custom: null };
-}
-
-function saveMascotSettings() {
-  return safeStorageSet(MASCOT_KEY, JSON.stringify(mascotSettings));
-}
-
-function mascotRemainText(ms) {
-  const m = Math.max(1, Math.ceil(ms / 60000));
-  if (m < 60) return 'còn ' + m + ' phút';
-  const h = Math.floor(m / 60); const r = m % 60;
-  return 'còn ' + h + ' giờ' + (r ? ' ' + r + ' phút' : '');
-}
-
-/* Trạng thái suy ra từ các mẫu CHƯA CÓ KẾT QUẢ — thứ tự ưu tiên:
-   quá giờ > sắp tới giờ (≤5') > quá tải (≥3 mẫu chờ >15') > đang chờ > ca êm */
-function computeMascotState(now) {
-  /* F37: mẫu hẹn lại KHÔNG nằm trong bất kỳ nhóm nhắc việc nào */
-  const recs = store.getAll().filter((r) => !isDeferred(r) && !isRejected(r) && store.statusOf(r) === 'no-result');
-  const timed = recs.filter((r) => r.timerEndsAt)
-    .map((r) => ({ r, at: new Date(r.timerEndsAt).getTime() }))
-    .sort((a, b) => a.at - b.at);
-  const overdue = timed.filter((t) => t.at <= now);
-  if (overdue.length) {
-    return { state: 'overdue', key: 'overdue|' + overdue.map((t) => t.r.uid).join(','), badge: String(overdue.length), text: 'Có mẫu quá giờ chưa nhập kết quả: ' + overdue.map((t) => t.r.testId).join(', ') + ' 😟' };
-  }
-  const next = timed[0];
-  if (next && next.at - now <= 5 * 60000) {
-    const t = getTestType(next.r.typeId);
-    return { state: 'hurried', key: 'hurried|' + next.r.uid, badge: '!', text: '⏰ ' + next.r.testId + ' · ' + ((t && t.name) || next.r.typeId) + ' · ' + mascotRemainText(next.at - now) + ' tới giờ!' };
-  }
-  /* F36 (v72, theo yêu cầu của Minh): mẫu ĐÃ có kết quả nhưng quá 60 phút
-     kể từ lúc nhận mẫu vẫn chưa phát hành -> linh vật nhắc riêng, thắng
-     trạng thái quá tải (việc tồn ở khâu phát hành gấp hơn tồn ở khâu nhập). */
-  const unrel = store.getAll().filter((r) => !isDeferred(r) && !isRejected(r) && store.statusOf(r) === 'pending-release' && now - new Date(r.createdAt).getTime() > 60 * 60000)
-    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
-  if (unrel.length) {
-    const ids = unrel.map((r) => r.testId);
-    const shown = ids.slice(0, 6).join(', ') + (ids.length > 6 ? '… +' + (ids.length - 6) + ' mẫu nữa' : '');
-    return { state: 'unreleased', key: 'unreleased|' + unrel.map((r) => r.uid).join(','), badge: String(unrel.length), text: 'Có mẫu quá 60 phút chưa phát hành: ' + shown + ' 📋' };
-  }
-  const stale = recs.filter((r) => now - new Date(r.createdAt).getTime() > 15 * 60000)
-    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
-  if (stale.length >= 3) {
-    return { state: 'overload', key: 'overload|' + stale.map((r) => r.uid).join(','), badge: String(stale.length), text: stale.map((r) => r.testId).join(', ') + ' chờ quá 15 phút chưa nhập kết quả 🥵' };
-  }
-  if (next) {
-    return { state: 'waiting', key: 'waiting|' + next.r.uid, badge: '', text: 'Đang chờ ' + next.r.testId + ' tới giờ… ' + mascotRemainText(next.at - now) + ' ⏳' };
-  }
-  if (recs.length) {
-    return { state: 'waiting', key: 'waiting|n' + recs.length, badge: '', text: 'Còn ' + recs.length + ' mẫu chưa có kết quả — cố lên! 💪' };
-  }
-  /* F37 (v73, theo yêu cầu của Minh): khi ca đã êm, linh vật báo cáo mẫu
-     hẹn lại tồn đọng — kèm ID, lý do và ngày tiếp nhận. Hàm này luôn trả
-     trạng thái deferred khi còn mẫu hẹn; việc HIỂN THỊ (chỉ 5 giây đầu
-     ngày rồi quay về tư thế bình thường, bỏ huy hiệu — v75) do updateMascot
-     quyết bằng cờ appMeta.deferDay + mascotDeferredHoldUntil. */
-  const defs = deferredRecords();
-  if (defs.length) {
-    const items = defs.slice(0, 4).map((r) => r.testId + ' · ' + deferReasonLabel(r).toLowerCase() + ' · nhận ' + fmtList(r.createdAt).slice(0, 10));
-    const more = defs.length > 4 ? '… +' + (defs.length - 4) + ' mẫu nữa' : '';
-    return { state: 'deferred', key: 'deferred|' + todayKey() + '|' + defs.map((r) => r.uid).join(','), badge: String(defs.length), text: 'Có mẫu xét nghiệm hẹn lại: ' + items.join('; ') + more + ' ⏸' };
-  }
-  return { state: 'calm', key: 'calm', badge: '', text: 'Hết mẫu rồi!' };
-}
-
-function mascotVisibleHere() {
-  if (!mascotSettings.on) return false;
-  const mainShown = ['today', 'manage', 'export', 'display'].some((v) => !$('view-' + v).classList.contains('hidden'));
-  if (!mainShown) return false;
-  if (document.querySelector('.modal:not(.hidden)')) return false;
-  return true;
-}
-
-function updateMascot() {
-  const box = $('mascot');
-  if (!box) return;
-  if (!mascotVisibleHere()) { box.classList.add('hidden'); mascotSig = ''; return; }
-  const now = Date.now();
-  let s = computeMascotState(now);
-  /* F37/v75 (Minh chốt): báo cáo mẫu hẹn lại là việc ĐẦU NGÀY và DUY NHẤT
-     1 lần — báo xong (đủ 5 giây bong bóng) linh vật QUAY VỀ tư thế bình
-     thường "Hết mẫu rồi!" và KHÔNG còn huy hiệu đỏ đếm số mẫu trên đầu.
-     Mở app lại trong cùng ngày: hiện ngay tư thế bình thường. */
-  if (s.state === 'deferred') {
-    if (appMeta.deferDay !== todayKey()) {
-      appMeta.deferDay = todayKey(); saveMeta();
-      mascotDeferredHoldUntil = now + MASCOT_BUBBLE_MS;
-    }
-    if (now >= mascotDeferredHoldUntil) {
-      if (mascotBubbleKey.indexOf('deferred|') === 0) {
-        /* vừa chuyển từ báo cáo sang bình thường: không bật thêm bong bóng
-           "Hết mẫu rồi!" nối tiếp ngay sau báo cáo */
-        mascotBubbleKey = 'calm';
-        mascotBubbleUntil = now;
-        mascotNextShowAt = now + MASCOT_RESHOW_MS;
-      }
-      s = { state: 'calm', key: 'calm', badge: '', text: 'Hết mẫu rồi!' };
-    }
-  }
-  const stateKey = s.state + '|' + s.text;
-  /* v65 (Minh góp ý "đừng lặp lại cùng một câu thường xuyên, giãn ra"):
-     khóa bong bóng theo TÌNH HUỐNG (loại + mẫu liên quan), không theo
-     nguyên văn câu nói — số phút đếm ngược thay đổi mỗi phút không còn
-     tính là tình huống mới để bật lại bong bóng; đồng thời khoảng lặng
-     giữa hai lần hiện cùng một câu nới từ 60 giây lên 3 phút (hằng số
-     MASCOT_RESHOW_MS). Nội dung hiển thị vẫn cập nhật theo stateKey. */
-  const bubbleKey = s.key || stateKey;
-  if (bubbleKey !== mascotBubbleKey) {
-    mascotBubbleKey = bubbleKey;
-    mascotBubbleUntil = now + MASCOT_BUBBLE_MS;
-    mascotNextShowAt = mascotBubbleUntil + MASCOT_RESHOW_MS;
-  } else if (now >= mascotNextShowAt) {
-    mascotBubbleUntil = now + MASCOT_BUBBLE_MS;
-    mascotNextShowAt = mascotBubbleUntil + MASCOT_RESHOW_MS;
-  }
-  const bubbleShown = now < mascotBubbleUntil;
-  const sig = stateKey + '|' + (mascotSettings.custom ? 'custom' : 'def') + '|' + (bubbleShown ? 'b1' : 'b0');
-  box.classList.remove('hidden');
-  if (sig === mascotSig) return;
-  mascotSig = sig;
-  box.dataset.state = s.state;
-  const img = $('mascot-img');
-  const src = mascotSettings.custom
-    || (window.LABENTRY_MASCOTS && window.LABENTRY_MASCOTS[MASCOT_IMG_FOR[s.state]])
-    || (window.LABENTRY_MASCOTS && window.LABENTRY_MASCOTS.calm) || '';
-  if (src && img.getAttribute('src') !== src) img.src = src;
-  const badge = $('mascot-badge');
-  badge.textContent = s.badge;
-  badge.classList.toggle('hidden', !s.badge);
-  const bubble = $('mascot-bubble');
-  bubble.textContent = s.text;
-  bubble.classList.toggle('hidden', !bubbleShown);
-}
-
-/* Thu nhỏ ảnh người dùng chọn thành data URL (giữ nền trong suốt bằng PNG) */
-function mascotDownscale(file, cb) {
-  const url = URL.createObjectURL(file);
-  const im = new Image();
-  im.onload = () => {
-    try {
-      const scale = Math.min(1, 288 / Math.max(im.width, im.height));
-      const c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round(im.width * scale));
-      c.height = Math.max(1, Math.round(im.height * scale));
-      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url);
-      cb(c.toDataURL('image/png'));
-    } catch (e) { URL.revokeObjectURL(url); cb(null); }
-  };
-  im.onerror = () => { URL.revokeObjectURL(url); cb(null); };
-  im.src = url;
-}
-
-function initMascot() {
-  const img = $('mascot-img');
-  if (!img) return;
-  img.addEventListener('click', () => {
-    const now = Date.now();
-    if (now < mascotBubbleUntil) {
-      mascotBubbleUntil = now;
-      mascotNextShowAt = now + MASCOT_RESHOW_MS;
-    } else {
-      mascotBubbleUntil = now + MASCOT_BUBBLE_MS;
-      mascotNextShowAt = mascotBubbleUntil + MASCOT_RESHOW_MS;
-    }
-    mascotSig = '';
-    updateMascot();
-  });
-  const sel = $('mascot-enabled');
-  if (sel) {
-    sel.value = mascotSettings.on ? 'on' : 'off';
-    sel.addEventListener('change', () => {
-      mascotSettings.on = sel.value === 'on';
-      saveMascotSettings();
-      mascotSig = '';
-      updateMascot();
-    });
-  }
-  const file = $('mascot-file');
-  if ($('btn-mascot-img') && file) $('btn-mascot-img').addEventListener('click', () => file.click());
-  if (file) file.addEventListener('change', () => {
-    const f = file.files && file.files[0];
-    file.value = '';
-    if (!f) return;
-    mascotDownscale(f, (dataUrl) => {
-      if (!dataUrl) { toast('Không đọc được ảnh này'); return; }
-      const prev = mascotSettings.custom;
-      mascotSettings.custom = dataUrl;
-      if (!saveMascotSettings()) {
-        mascotSettings.custom = prev;
-        toast('Ảnh quá nặng, bộ nhớ máy không còn chỗ — chọn ảnh nhỏ hơn');
-        return;
-      }
-      mascotSig = '';
-      updateMascot();
-      toast('Đã đổi ảnh linh vật (chỉ trên máy này)');
-    });
-  });
-  if ($('btn-mascot-reset')) $('btn-mascot-reset').addEventListener('click', () => {
-    mascotSettings.custom = null;
-    saveMascotSettings();
-    mascotSig = '';
-    updateMascot();
-    toast('Đã về ảnh linh vật mặc định');
-  });
-  updateMascot();
-}
 
 /* ================= v96: Hiển thị (chế độ tối + hiệu ứng) =================
  * Cài đặt riêng máy (labentry.appearance.v1, không vào file sao lưu):
@@ -9725,7 +9484,6 @@ function quickReleaseKskRecord(uid, tray, cellIndex, opts) {
     noteActivity();
     if (navigator.vibrate) navigator.vibrate(45);
     renderTrayDetail();
-    updateMascot();
     syncNativeAlarms();
     toast('Đã phát hành nhanh ' + rec.testId + ' (' + shortTypeTag(rec.typeId, type.name) + ')');
   }
@@ -9762,7 +9520,6 @@ function quickReleaseAllTrayKsk() {
   beepOk();
   noteActivity();
   renderTrayDetail();
-  updateMascot();
   syncNativeAlarms();
   toast('Đã phát hành nhanh ' + okCount + '/' + targets.length + ' mẫu KSK');
 }
@@ -10083,7 +9840,6 @@ function renderTrayCellPanel() {
       beepOk();
       noteActivity();
       renderTrayDetail();
-      updateMascot();
       syncNativeAlarms();
       toast('Đã phát hành nhanh ' + count + ' ống KSK của mẫu ' + p.sampleId);
     });
@@ -10436,7 +10192,7 @@ function init() {
   bindPrintCfg();
   bindVoiceRelease();
   initWedgeListener(); /* nhận mã từ máy quét cầm tay khi màn hình quét đang mở */
-  initMascot(); /* Bot (F31) */
+  try { localStorage.removeItem('labentry.mascot.v1'); } catch (e) { /* bỏ qua */ }
   initTheme(); /* chủ đề lễ hội (F33) */
   initAppearance(); /* v96: chế độ tối + hiệu ứng */
   const opAv = $('op-avatar');

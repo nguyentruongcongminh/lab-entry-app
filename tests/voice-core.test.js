@@ -44,10 +44,24 @@ test('matchTestType: khớp loại mặc định và loại tự tạo động',
 
   const customTypes = TEST_TYPES.concat([{ id: 'soi-phan-kst', name: 'Soi phân tìm KST', fields: [{ key: 'ketQua', label: 'Kết quả', type: 'text' }] }]);
   assert.strictEqual(VC.matchTestType('nhập lô soi phân tìm kst', customTypes).id, 'soi-phan-kst');
+
+  /* Phân loại danh mục 1 trường vs >= 2 trường kết quả */
+  ['cao-tim-nam', 'soi-muc-tau-dnt', 'soi-tinh-the-dich', 'mau-an', 'ksk-nuoc-tieu', 'ksk-shmd', 'ksk-ctm'].forEach((id) => {
+    const t = getTestType(id);
+    assert.strictEqual(VC.isMultiFieldTestType(t), false, id + ' là loại 1 trường');
+    assert.strictEqual(VC.isVoiceResultEntrySupported(t), true, id + ' hỗ trợ nhập giọng nói');
+  });
+  assert.strictEqual(VC.isVoiceResultEntrySupported(customTypes[customTypes.length - 1]), true);
+  assert.strictEqual(VC.isMultiFieldTestType(getTestType('soi-tuoi-huyet-trang')), true);
+  assert.strictEqual(VC.isMultiFieldTestType(getTestType('sp')), true);
+  assert.strictEqual(VC.isVoiceResultEntrySupported(getTestType('sp')), false);
+  const customMulti = { id: 'custom-2f', name: 'Xét nghiệm 2 chỉ số', fields: [{ key: 'a', label: 'A', type: 'text' }, { key: 'b', label: 'B', type: 'text' }] };
+  assert.strictEqual(VC.isMultiFieldTestType(customMulti), true);
+  assert.strictEqual(VC.isVoiceResultEntrySupported(customMulti), false);
 });
 
-/* 3. Phân tích trường chips / text / tick / quick + sửa lỗi STT */
-test('parseFieldValue & parseResultPayload: đủ 3 loại trường, quick Âm tính và sửa lỗi STT', () => {
+/* 3. Phân tích trường chips / text / tick cho loại 1 trường & chặn loại >= 2 trường */
+test('parseFieldValue & parseResultPayload: loại 1 trường & KSK tick chạy đúng; từ chối danh mục >= 2 trường', () => {
   const mauAn = getTestType('mau-an');
   const pNeg = VC.parseResultPayload('Âm tính', mauAn);
   assert.strictEqual(pNeg.ok, true);
@@ -57,44 +71,37 @@ test('parseFieldValue & parseResultPayload: đủ 3 loại trường, quick Âm 
   assert.strictEqual(pPos.ok, true);
   assert.strictEqual(pPos.results.ketQua, '(+/-)');
 
-  const ht = getTestType('soi-tuoi-huyet-trang');
-  /* Không có quick âm tính và nhiều trường -> hỏi đọc từng chỉ số chứ không tạo nháp rỗng */
-  const pHtEmpty = VC.parseResultPayload('âm tính', ht);
-  assert.strictEqual(pHtEmpty.ok, false);
-  assert.strictEqual(pHtEmpty.needFieldPrompt, true);
+  const pRange = VC.parseResultPayload('năm đến mười trên quang trường ghi chú mẫu ít khẩn', mauAn);
+  assert.strictEqual(pRange.ok, true, pRange.message);
+  assert.strictEqual(pRange.results.ketQua, '5-10/QT');
+  assert.strictEqual(pRange.note, 'Mẫu ít');
+  assert.strictEqual(pRange.urgent, true);
 
-  /* Đọc 1 hơi không dấu phẩy kèm sửa lỗi STT cho trichomonas / clue cell / lactobacilli / bạch cầu */
-  const pHtMulti = VC.parseResultPayload('nấm hai cộng tạp trùng một cộng tri cô một cộng cờ lu seo một cộng lắc tô hai cộng bạch cầu năm đến mười trên quang trường ghi chú mẫu ít khẩn', ht);
-  assert.strictEqual(pHtMulti.ok, true, pHtMulti.message);
-  assert.strictEqual(pHtMulti.results.nam, '(++)');
-  assert.strictEqual(pHtMulti.results.tapTrung, '(+)');
-  assert.strictEqual(pHtMulti.results.trichomonas, '(+)');
-  assert.strictEqual(pHtMulti.results.clueCell, '(+)');
-  assert.strictEqual(pHtMulti.results.lactobacilli, '(++)');
-  assert.strictEqual(pHtMulti.results.bachCau, '5-10/QT');
-  assert.strictEqual(pHtMulti.note, 'Mẫu ít');
-  assert.strictEqual(pHtMulti.urgent, true);
-
-  /* Kiểm tra vượt cấp levels cho Clue cell và Lactobacilli */
-  const pClueBad = VC.parseResultPayload('clue cell hai cộng', ht);
-  assert.strictEqual(pClueBad.ok, false);
-  assert.ok(pClueBad.message.includes('(+)'));
-
-  const pLactoBad = VC.parseResultPayload('lactobacilli ba cộng', ht);
-  assert.strictEqual(pLactoBad.ok, false);
-
-  /* Chỉnh sửa trên bản nháp chưa lưu */
-  const patched = VC.parseResultPayload('đổi nấm thành ba cộng, xóa bạch cầu, bỏ khẩn', ht, pHtMulti);
+  const patched = VC.parseResultPayload('đổi kết quả thành dương tính, bỏ khẩn', mauAn, pRange);
   assert.strictEqual(patched.ok, true);
-  assert.strictEqual(patched.results.nam, '(+++)');
-  assert.strictEqual(patched.results.bachCau, '');
+  assert.strictEqual(patched.results.ketQua, 'Dương tính');
   assert.strictEqual(patched.urgent, false);
 
-  /* SP áp quick Âm tính */
+  const ht = getTestType('soi-tuoi-huyet-trang');
   const sp = getTestType('sp');
-  const pSpNeg = VC.parseResultPayload('âm tính', sp);
-  assert.strictEqual(pSpNeg.ok, true);
-  assert.deepStrictEqual(pSpNeg.results, { hongCau: '', bachCau: '', kySinhTrung: 'Âm tính', khac: '' });
+  const custom2f = { id: 'custom-2f', name: 'Loại 2 trường', fields: [{ key: 'a', label: 'A', type: 'text' }, { key: 'b', label: 'B', type: 'chips', levels: ['(+)'] }] };
+
+  /* Mọi loại >= 2 trường đều bị từ chối khi phân tích nhập KQ bằng giọng nói */
+  const bHt = VC.parseResultPayload('nấm hai cộng, bạch cầu năm đến mười trên quang trường', ht);
+  assert.strictEqual(bHt.ok, false);
+  assert.strictEqual(bHt.blockedMultiField, true);
+
+  const bSp = VC.parseResultPayload('âm tính', sp);
+  assert.strictEqual(bSp.ok, false);
+  assert.strictEqual(bSp.blockedMultiField, true);
+
+  const bCustom = VC.parseResultPayload('a dương tính', custom2f);
+  assert.strictEqual(bCustom.ok, false);
+  assert.strictEqual(bCustom.blockedMultiField, true);
+
+  /* parseFieldValue đơn lẻ vẫn hỗ trợ kiểm tra mức chips hợp lệ/không hợp lệ */
+  assert.strictEqual(VC.parseFieldValue('hai cộng', ht.fields[0]).value, '(++)');
+  assert.strictEqual(VC.parseFieldValue('hai cộng', ht.fields[6]).ok, false);
 
   /* KSK tick */
   const ksk = getTestType('ksk-nuoc-tieu');
@@ -105,23 +112,21 @@ test('parseFieldValue & parseResultPayload: đủ 3 loại trường, quick Âm 
 });
 
 /* 4. Quy tắc Âm tính thuần (tự lưu sau 3s vs bắt nói Lưu) */
-test('isPureNegativeDraft: true chỉ khi âm tính sạch, không ghi chú, không khẩn, không phải tick KSK', () => {
+test('isPureNegativeDraft: true chỉ khi loại 1 trường âm tính sạch, không ghi chú, không khẩn, không phải tick/nhiều trường', () => {
   const mauAn = getTestType('mau-an');
   const sp = getTestType('sp');
   const ht = getTestType('soi-tuoi-huyet-trang');
   const ksk = getTestType('ksk-nuoc-tieu');
+  const custom2f = { id: 'custom-2f', name: 'Loại 2 trường', fields: [{ key: 'a', label: 'A', type: 'text' }, { key: 'b', label: 'B', type: 'text' }] };
 
   assert.strictEqual(VC.isPureNegativeDraft({ results: { ketQua: 'Âm tính' }, note: '', urgent: false }, mauAn), true);
   assert.strictEqual(VC.isPureNegativeDraft({ results: { ketQua: 'Âm tính' }, note: 'có nhầy', urgent: false }, mauAn), false);
   assert.strictEqual(VC.isPureNegativeDraft({ results: { ketQua: 'Âm tính' }, note: '', urgent: true }, mauAn), false);
   assert.strictEqual(VC.isPureNegativeDraft({ results: { ketQua: 'Dương tính' }, note: '', urgent: false }, mauAn), false);
 
-  assert.strictEqual(VC.isPureNegativeDraft({ results: { hongCau: '', bachCau: '', kySinhTrung: 'Âm tính', khac: '' }, note: '', urgent: false }, sp), true);
-  assert.strictEqual(VC.isPureNegativeDraft({ results: { hongCau: '(+)', bachCau: '', kySinhTrung: 'Âm tính', khac: '' }, note: '', urgent: false }, sp), false);
-
-  assert.strictEqual(VC.isPureNegativeDraft({ results: { nam: '(+)' }, note: '', urgent: false }, ht), false);
-  assert.strictEqual(VC.isPureNegativeDraft({ results: { bachCau: 'Âm tính' }, note: '', urgent: false }, ht), true);
-  assert.strictEqual(VC.isPureNegativeDraft({ results: {}, note: '', urgent: false }, ht), false);
+  assert.strictEqual(VC.isPureNegativeDraft({ results: { hongCau: '', bachCau: '', kySinhTrung: 'Âm tính', khac: '' }, note: '', urgent: false }, sp), false);
+  assert.strictEqual(VC.isPureNegativeDraft({ results: { bachCau: 'Âm tính' }, note: '', urgent: false }, ht), false);
+  assert.strictEqual(VC.isPureNegativeDraft({ results: { a: 'Âm tính', b: 'Âm tính' }, note: '', urgent: false }, custom2f), false);
 
   assert.strictEqual(VC.isPureNegativeDraft({ results: { nt: 'Đã có KQ' }, note: '', urgent: false }, ksk), false);
 });
@@ -164,6 +169,21 @@ test('resolveSampleForVoice: 4 số cuối ưu tiên hôm nay, báo trùng loạ
 
   store.update(rPast.uid, { deferReason: 'hut-mau', deferAt: today.toISOString() });
   assert.strictEqual(VC.resolveSampleForVoice(ysPfx + '4734', 'mau-an', store.getAll(), store.statusOf, { mode: 'entry', nowDate: today }).status, 'blocked_deferred');
+
+  /* Mẫu thuộc danh mục >= 2 trường -> chặn khi mode entry, nhưng vẫn mở tìm được khi mode lookup */
+  store.add({ testId: tdPfx + '5555', typeId: 'sp' }, today);
+  assert.strictEqual(VC.resolveSampleForVoice('5555', '', store.getAll(), store.statusOf, { mode: 'entry', nowDate: today, getTestType }).status, 'blocked_multi_field');
+  assert.strictEqual(VC.resolveSampleForVoice('5555', '', store.getAll(), store.statusOf, { mode: 'lookup', nowDate: today, getTestType }).status, 'found');
+
+  /* Nhiều mẫu trùng mã đều là nhiều trường -> blocked_multi_field */
+  store.add({ testId: tdPfx + '5555', typeId: 'soi-tuoi-huyet-trang' }, today);
+  assert.strictEqual(VC.resolveSampleForVoice('5555', '', store.getAll(), store.statusOf, { mode: 'entry', nowDate: today, getTestType }).status, 'blocked_multi_field');
+
+  /* Trùng mã giữa 1 trường và nhiều trường -> vẫn ambiguous để tránh nhận nhầm mẫu */
+  store.add({ testId: tdPfx + '5555', typeId: 'mau-an' }, today);
+  const resMixed = VC.resolveSampleForVoice('5555', '', store.getAll(), store.statusOf, { mode: 'entry', nowDate: today, getTestType });
+  assert.strictEqual(resMixed.status, 'ambiguous');
+  assert.strictEqual(resMixed.records.length, 3);
 });
 
 /* 6. Hàng rào cấm cứng (Allowlist) */

@@ -552,10 +552,28 @@ const LabVoiceCore = (() => {
     return sliceTokens.slice(idx).map((t) => t.raw).join(' ').trim();
   }
 
+  function isMultiFieldTestType(testType) {
+    return !!(testType && Array.isArray(testType.fields) && testType.fields.length >= 2);
+  }
+
+  function isVoiceResultEntrySupported(testType) {
+    return !!(testType && Array.isArray(testType.fields) && testType.fields.length === 1);
+  }
+
   /* Phân tích chuỗi kết quả vào bản nháp (hoặc cập nhật bản nháp sẵn có).
      Trả về { ok, results, note, urgent, touchedFields, errors, needFieldPrompt?, message? }. */
   function parseResultPayload(text, testType, baseDraft) {
     if (!testType) return { ok: false, errors: ['Chưa xác định loại xét nghiệm'], message: 'Chưa xác định loại xét nghiệm.' };
+    if (isMultiFieldTestType(testType)) {
+      const msg = 'Loại ' + (testType.name || testType.id) + ' có ' + testType.fields.length
+        + ' trường kết quả, không áp dụng nhập kết quả bằng giọng nói. Vui lòng nhập tay.';
+      return {
+        ok: false,
+        blockedMultiField: true,
+        errors: ['Không áp dụng nhập kết quả bằng giọng nói cho danh mục có từ 2 trường kết quả trở lên'],
+        message: msg,
+      };
+    }
     const base = baseDraft || {};
     const nextResults = Object.assign({}, base.results || {});
     let nextNote = typeof base.note === 'string' ? base.note : '';
@@ -668,6 +686,17 @@ const LabVoiceCore = (() => {
         return;
       }
 
+      if (fields.length === 1 && hits[0].start > 0 && hits[0].entry.kind !== 'field') {
+        const preTokens = tokens.slice(0, hits[0].start);
+        while (preTokens.length > 0 && ['xoa', 'bo', 'doi', 'sua', 'chinh', 'them', 'va', 'roi'].includes(preTokens[preTokens.length - 1].norm)) {
+          preTokens.pop();
+        }
+        const prePhrase = trimLeadConnectors(preTokens);
+        if (prePhrase && !/^(?:xoa|bo|them|dat|sua|chinh|doi|tat|huy|danh dau|khong)$/.test(normalizeText(prePhrase))) {
+          applySliceAction('field', fields[0], prePhrase, false);
+        }
+      }
+
       for (let h = 0; h < hits.length; h++) {
         const cur = hits[h];
         const nextStart = h + 1 < hits.length ? hits[h + 1].start : tokens.length;
@@ -698,6 +727,7 @@ const LabVoiceCore = (() => {
   /* Kiểm tra "Âm tính thuần" để tự lưu sau đếm ngược 3 giây (khóa cứng các ca còn lại) */
   function isPureNegativeDraft(draft, testType) {
     if (!draft || !testType) return false;
+    if (!isVoiceResultEntrySupported(testType)) return false;
     if (draft.note && String(draft.note).trim() !== '') return false;
     if (draft.urgent === true) return false;
 
@@ -770,6 +800,7 @@ const LabVoiceCore = (() => {
   function resolveSampleForVoice(queryId, typeHintId, records, statusFn, opts) {
     const o = opts || {};
     const mode = o.mode || 'entry';
+    const getTypeFn = typeof o.getTestType === 'function' ? o.getTestType : null;
     const now = o.nowDate instanceof Date ? o.nowDate : new Date();
     const qComp = compactId(queryId);
     const isShort4 = /^\d{4}$/.test(qComp);
@@ -794,8 +825,21 @@ const LabVoiceCore = (() => {
 
     /* mode === 'entry' */
     const editable = activePool.filter((r) => !r.deferReason && !r.rejectReason && statusFn(r) === 'no-result');
-    if (editable.length === 1) return { status: 'found', record: editable[0], records: editable };
-    if (editable.length > 1) return { status: 'ambiguous', records: editable };
+    if (editable.length === 1) {
+      if (getTypeFn && isMultiFieldTestType(getTypeFn(editable[0].typeId))) {
+        return { status: 'blocked_multi_field', record: editable[0], records: editable };
+      }
+      return { status: 'found', record: editable[0], records: editable };
+    }
+    if (editable.length > 1) {
+      if (getTypeFn) {
+        const supported = editable.filter((r) => isVoiceResultEntrySupported(getTypeFn(r.typeId)));
+        if (!supported.length) {
+          return { status: 'blocked_multi_field', record: editable[0], records: editable };
+        }
+      }
+      return { status: 'ambiguous', records: editable };
+    }
 
     const hasResult = activePool.filter((r) => !r.deferReason && !r.rejectReason && statusFn(r) !== 'no-result');
     if (hasResult.length > 0) return { status: 'blocked_has_result', record: hasResult[0], records: hasResult };
@@ -1090,6 +1134,8 @@ const LabVoiceCore = (() => {
     extractSampleIdQuery,
     findTestTypeMatch,
     matchTestType,
+    isMultiFieldTestType,
+    isVoiceResultEntrySupported,
     detectForbiddenCommand,
     spokenNumbersForValue,
     parseFieldValue,

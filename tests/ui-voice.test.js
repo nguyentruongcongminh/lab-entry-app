@@ -270,27 +270,28 @@ async function createVoiceDom(htmlFile, withStt) {
     app.dom.window.close();
   });
 
-  test('nhập kết quả dương tính/nhiều chỉ số & KSK tick: KHÔNG tự lưu sau 3s, chỉ lưu khi nói Lưu', async () => {
+  test('nhập kết quả dương tính/định lượng (1 trường) & KSK tick: KHÔNG tự lưu sau 3s, chỉ lưu khi nói Lưu', async () => {
     const app = await createVoiceDom('index.html', true);
-    const rHt = app.ev("store.add({ testId: '" + tdPrefix + "5001', typeId: 'soi-tuoi-huyet-trang' }).record");
+    const rSingle = app.ev("store.add({ testId: '" + tdPrefix + "5001', typeId: 'mau-an' }).record");
     const rKsk = app.ev("store.add({ testId: '" + tdPrefix + "5002', typeId: 'ksk-nuoc-tieu' }).record");
 
-    /* Soi tươi nhiều chỉ số */
+    /* Loại 1 trường kết quả định lượng/dương tính */
     app.$('voice-fab').click();
     app.speakUtterance('nhập kết quả 5001');
     app.finishLastTts();
-    app.speakUtterance('nấm hai cộng, bạch cầu năm đến mười trên quang trường');
+    app.speakUtterance('dương tính');
     assert.ok(app.$('voice-draft-badge').textContent.includes('Cần xác nhận'));
     app.finishLastTts();
     await sleep(3200);
-    assert.strictEqual(app.ev("store.statusOf(store.getByUid('" + rHt.uid + "'))"), 'no-result', 'dương tính tuyệt đối KHÔNG tự lưu sau 3s');
+    assert.strictEqual(app.ev("store.statusOf(store.getByUid('" + rSingle.uid + "'))"), 'no-result', 'dương tính tuyệt đối KHÔNG tự lưu sau 3s');
 
-    app.speakUtterance('đổi nấm thành ba cộng');
+    app.speakUtterance('sửa lại');
+    app.finishLastTts();
+    app.speakUtterance('năm đến mười trên quang trường');
     app.finishLastTts();
     app.speakUtterance('lưu');
-    assert.strictEqual(app.ev("store.statusOf(store.getByUid('" + rHt.uid + "'))"), 'pending-release');
-    assert.strictEqual(app.ev("store.getByUid('" + rHt.uid + "').results.nam"), '(+++)');
-    assert.strictEqual(app.ev("store.getByUid('" + rHt.uid + "').results.bachCau"), '5-10/QT');
+    assert.strictEqual(app.ev("store.statusOf(store.getByUid('" + rSingle.uid + "'))"), 'pending-release');
+    assert.strictEqual(app.ev("store.getByUid('" + rSingle.uid + "').results.ketQua"), '5-10/QT');
 
     /* KSK tick cũng KHÔNG tự lưu */
     app.$('voice-fab').click();
@@ -301,6 +302,102 @@ async function createVoiceDom(htmlFile, withStt) {
     app.speakUtterance('lưu');
     assert.strictEqual(app.ev("store.statusOf(store.getByUid('" + rKsk.uid + "'))"), 'pending-release');
     assert.strictEqual(app.ev("store.getByUid('" + rKsk.uid + "').results.nt"), 'Đã có KQ');
+
+    app.dom.window.close();
+  });
+
+  test('danh mục >= 2 trường kết quả: chặn hoàn toàn điều khiển nhập KQ & nút mic; mở mẫu & Voice Release vẫn chạy', async () => {
+    const app = await createVoiceDom('index.html', true);
+    /* Thêm 1 loại tự tạo 2 trường vào danh mục hiện hành */
+    app.ev("const list = getTestTypes().slice(); list.push({ id: 'custom-2f', name: 'Xét nghiệm hai chỉ số', fields: [{ key: 'a', label: 'Chỉ số A', type: 'text' }, { key: 'b', label: 'Chỉ số B', type: 'text' }] }); setTestTypes(list); buildTypeOptions($('select-type'), false);");
+
+    const rHt = app.ev("store.add({ testId: '" + tdPrefix + "5101', typeId: 'soi-tuoi-huyet-trang' }).record");
+    const rSp1 = app.ev("store.add({ testId: '" + tdPrefix + "5102', typeId: 'sp' }).record");
+    const rSp2 = app.ev("store.add({ testId: '" + tdPrefix + "5103', typeId: 'sp' }).record");
+    const rCustom = app.ev("store.add({ testId: '" + tdPrefix + "5104', typeId: 'custom-2f' }).record");
+
+    /* 1. Nhập lẻ theo ID & nói gộp cho loại >= 2 trường đều bị chặn */
+    ['nhập kết quả 5101', 'nhập soi tươi 5101 nấm hai cộng', 'nhập sp 5102 âm tính', 'nhập kết quả 5104'].forEach((cmd) => {
+      app.$('voice-fab').click();
+      app.speakUtterance(cmd);
+      assert.ok(app.$('voice-draft-box').classList.contains('hidden'), 'không được mở thẻ nháp cho: ' + cmd);
+      const fb = app.$('voice-feedback').textContent;
+      assert.ok(fb.includes('không áp dụng') && fb.includes('trường kết quả'), 'phải giải thích lý do chặn: ' + fb);
+    });
+    assert.strictEqual(app.ev("store.statusOf(store.getByUid('" + rHt.uid + "'))"), 'no-result');
+    assert.strictEqual(app.ev("store.statusOf(store.getByUid('" + rSp1.uid + "'))"), 'no-result');
+    assert.strictEqual(app.ev("store.statusOf(store.getByUid('" + rCustom.uid + "'))"), 'no-result');
+
+    /* 2. Nhập lô theo loại >= 2 trường & tự chọn lô khi chỉ toàn loại >= 2 trường đều bị chặn */
+    ['nhập lô soi tươi huyết trắng', 'nhập lô sp', 'nhập lô'].forEach((cmd) => {
+      app.$('voice-fab').click();
+      app.speakUtterance(cmd);
+      assert.ok(app.$('voice-draft-box').classList.contains('hidden'), 'không được mở lô giọng nói cho: ' + cmd);
+      assert.ok(app.$('voice-feedback').textContent.includes('không áp dụng'), app.$('voice-feedback').textContent);
+    });
+
+    /* Khi có cả mẫu 1 trường (ít hơn) và SP (nhiều hơn), nói "nhập lô" tự bỏ qua SP và mở loại 1 trường */
+    const rMauAn = app.ev("store.add({ testId: '" + tdPrefix + "5105', typeId: 'mau-an' }).record");
+    app.$('voice-fab').click();
+    app.speakUtterance('nhập lô');
+    assert.ok(!app.$('voice-draft-box').classList.contains('hidden'), 'lô giọng nói phải chọn loại 1 trường hợp lệ');
+    assert.strictEqual(app.$('voice-draft-id').textContent, rMauAn.testId);
+    app.$('btn-voice-cancel').click();
+
+    /* 3. Trùng ID giữa SP và Máu ẩn: danh sách chọn gắn nhãn "nhiều trường — nhập tay"; chọn SP bị chặn, chọn Máu ẩn mở nháp */
+    app.ev("store.add({ testId: '" + tdPrefix + "5105', typeId: 'sp' })");
+    app.$('voice-fab').click();
+    app.speakUtterance('nhập kết quả 5105');
+    assert.ok(!app.$('voice-pick-box').classList.contains('hidden'));
+    const pickBtns = [...app.d.querySelectorAll('#voice-pick-list .voice-pick-btn')];
+    const spPick = pickBtns.find((b) => b.textContent.includes('SP'));
+    assert.ok(spPick && spPick.textContent.includes('nhiều trường — nhập tay'), spPick && spPick.textContent);
+    spPick.click();
+    assert.ok(app.$('voice-draft-box').classList.contains('hidden'));
+    assert.ok(app.$('voice-feedback').textContent.includes('không áp dụng'));
+
+    app.$('voice-fab').click();
+    app.speakUtterance('nhập kết quả 5105');
+    app.finishLastTts();
+    app.speakUtterance('máu ẩn');
+    assert.ok(!app.$('voice-draft-box').classList.contains('hidden'));
+    assert.strictEqual(app.$('voice-draft-type').textContent, 'Máu ẩn');
+    app.$('btn-voice-cancel').click();
+
+    /* 4. Form nhập lẻ & thẻ Nhập lô: loại 1 trường có .mic-btn; loại >= 2 trường có 0 .mic-btn trong trường KQ */
+    app.ev("openForm('" + rMauAn.uid + "')");
+    assert.ok(app.$('fields-container').querySelectorAll('.mic-btn').length >= 1, 'loại 1 trường phải có nút mic ở trường KQ');
+    app.ev("openForm('" + rHt.uid + "')");
+    assert.strictEqual(app.$('fields-container').querySelectorAll('.mic-btn').length, 0, 'Soi tươi 9 trường không có nút mic ở trường KQ');
+    app.ev("openForm('" + rSp2.uid + "')");
+    assert.strictEqual(app.$('fields-container').querySelectorAll('.mic-btn').length, 0, 'SP 4 trường không có nút mic ở trường KQ');
+    app.ev("openForm('" + rCustom.uid + "')");
+    assert.strictEqual(app.$('fields-container').querySelectorAll('.mic-btn').length, 0, 'Loại tự tạo 2 trường không có nút mic ở trường KQ');
+    app.$('btn-cancel').click();
+
+    /* Mô phỏng màn hình điện thoại cho Batch Card */
+    app.ev("Object.defineProperty(window, 'innerWidth', { configurable: true, value: 400 });");
+    app.ev("openBatch(); loadBatchType('mau-an'); renderBatch();");
+    assert.ok(app.$('batch-card').querySelectorAll('.mic-btn').length >= 1, 'Batch Card loại 1 trường có nút mic');
+    app.ev("loadBatchType('sp'); renderBatch();");
+    assert.strictEqual(app.$('batch-card').querySelectorAll('.mic-btn').length, 0, 'Batch Card loại SP không có nút mic');
+    app.ev("loadBatchType('soi-tuoi-huyet-trang'); renderBatch();");
+    assert.strictEqual(app.$('batch-card').querySelectorAll('.mic-btn').length, 0, 'Batch Card loại Soi tươi không có nút mic');
+    app.$('btn-batch-back').click();
+
+    /* 5. Lệnh ngoài nhập kết quả (mở mẫu / Voice Release) vẫn hoạt động bình thường trên loại >= 2 trường */
+    app.$('voice-fab').click();
+    app.speakUtterance('mở mẫu 5101');
+    assert.ok(!app.$('view-form').classList.contains('hidden'), 'nói mở mẫu vẫn mở được form của mẫu nhiều trường');
+    app.$('btn-cancel').click();
+
+    app.ev("store.update('" + rSp1.uid + "', { results: { hongCau: '(+)', kySinhTrung: 'Âm tính' } })");
+    app.ev('openVoiceRelease()');
+    app.$('btn-vr-play').click();
+    app.finishLastTts();
+    await sleep(350);
+    app.speakUtterance('tiếp');
+    assert.strictEqual(app.ev("store.statusOf(store.getByUid('" + rSp1.uid + "'))"), 'released', 'Phát hành giọng đọc vẫn phát hành mẫu nhiều trường bình thường');
 
     app.dom.window.close();
   });

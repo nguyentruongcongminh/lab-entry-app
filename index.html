@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="LabEntry">
-<link rel="stylesheet" href="styles.css?v=131">
-<link rel="stylesheet" href="print.css?v=131">
+<link rel="stylesheet" href="styles.css?v=132">
+<link rel="stylesheet" href="print.css?v=132">
 <style id="print-page-style"></style>
 </head>
 <body>
@@ -41,7 +41,7 @@
 <!-- Thanh ứng dụng (v96): logo + tên bản + avatar KTV trực -->
 <header id="app-bar">
   <img class="app-bar-logo" src="icon-192.png" alt="" width="26" height="26">
-  <span class="app-version">LabEntry v131</span>
+  <span class="app-version">LabEntry v132</span>
   <button type="button" id="op-avatar" class="op-avatar hidden" aria-label="KTV trực hiện tại"></button>
   <button type="button" id="btn-quick-lock" class="quick-lock-btn hidden" title="Khóa màn hình ngay" aria-label="Khóa màn hình ngay">🔒 Khóa</button>
 </header>
@@ -165,19 +165,6 @@
   <div class="display-wrap">
   <div class="mascot-settings">
     <div class="mascot-set-head">
-      <span class="mascot-settings-title"><svg class="ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="10" r="1.9"/><circle cx="9.3" cy="6.8" r="2"/><circle cx="14.7" cy="6.8" r="2"/><circle cx="18.5" cy="10" r="1.9"/><path d="M12 11.5c2.9 0 5.5 2.4 5.5 5 0 1.9-1.4 3-3.2 3-.9 0-1.4-.3-2.3-.3s-1.4.3-2.3.3c-1.8 0-3.2-1.1-3.2-3 0-2.6 2.6-5 5.5-5z"/></svg> Bot</span>
-      <select id="mascot-enabled"><option value="on">Bật</option><option value="off">Tắt</option></select>
-    </div>
-    <div class="mascot-set-btns">
-      <button type="button" id="btn-mascot-img" class="mascot-set-btn"> <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 3 3 3.5-3.5L20 17"/></svg> Đổi ảnh riêng</button>
-      <button type="button" id="btn-mascot-reset" class="mascot-set-btn"> <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5L4 9l4 4"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg> Mặc định</button>
-      <input type="file" id="mascot-file" accept="image/*" class="hidden">
-    </div>
-    <p class="mascot-set-note">Bé nhắc khi: sắp tới giờ (≤5 phút) · quá giờ · ≥3 mẫu chờ quá 15 phút. Khung thoại tự tắt sau 5 giây. Ảnh riêng chỉ lưu trên máy này.</p>
-  </div>
-
-  <div class="mascot-settings">
-    <div class="mascot-set-head">
       <span class="mascot-settings-title"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h9M19 8h1M4 16h3M13 16h7"/><circle cx="16" cy="8" r="2.2"/><circle cx="10" cy="16" r="2.2"/></svg> Hiển thị</span>
     </div>
     <label class="appear-row"><span>Chế độ màu</span><select id="appearance-mode"><option value="light">Sáng</option><option value="dark">Tối (ca đêm)</option><option value="auto">Theo máy</option></select></label>
@@ -197,7 +184,7 @@
     <div class="mascot-set-btns">
       <button type="button" id="btn-speak-test" class="mascot-set-btn">🔊 Thử giọng đọc</button>
     </div>
-    <p class="mascot-set-note">Tự dùng giọng đọc hệ thống Android khi chạy trong app, hoặc giọng trình duyệt trên web. Mặc định đọc 4 số cuối với mã 10 số/4 số trùng ngày hôm nay; khác ngày sẽ tự đọc kèm ngày xét nghiệm (kiểu ID khác đọc nguyên dãy). Khi màn hình đang khóa, chỉ đọc số lượng để bảo mật mã mẫu.</p>
+    <p class="mascot-set-note">Tự dùng giọng đọc hệ thống Android khi chạy trong app, hoặc giọng trình duyệt trên web. Mặc định đọc 4 số cuối với mã 10 số/4 số trùng ngày hôm nay; khác ngày sẽ tự đọc kèm ngày xét nghiệm (kiểu ID khác đọc nguyên dãy). Khi màn hình đang khóa, chỉ đọc số lượng để bảo mật mã mẫu. Nhập kết quả bằng giọng nói chỉ áp dụng cho danh mục 1 trường kết quả (loại từ 2 trường trở lên nhập tay).</p>
   </div>
 
   <div class="mascot-settings">
@@ -1467,13 +1454,6 @@
   </div>
 </div>
 
-<!-- ============ LINH VẬT ĐỒNG CA (F31) ============ -->
-<div id="mascot" class="mascot hidden" data-state="calm">
-  <div id="mascot-bubble" class="mascot-bubble hidden"></div>
-  <div id="mascot-badge" class="mascot-badge hidden"></div>
-  <img id="mascot-img" alt="Linh vật Bé kính hiển vi" draggable="false">
-</div>
-
 <!-- ============ ĐIỀU KHIỂN & NHẬP KẾT QUẢ BẰNG GIỌNG NÓI (v131) ============ -->
 <button id="voice-fab" class="voice-fab hidden" type="button" title="Điều khiển giọng nói" aria-label="Điều khiển giọng nói">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
@@ -1529,14 +1509,13 @@
 <!-- ============ VÙNG IN PDF ============ -->
 <div id="print-area"></div>
 
-<script src="config.js?v=131"></script>
-<script src="store.js?v=131"></script>
-<script src="sync-core.js?v=131"></script>
-<script src="tray-core.js?v=131"></script>
-<script src="sync.js?v=131"></script>
-<script src="mascot.js?v=131"></script>
-<script src="voice-core.js?v=131"></script>
-<script src="app.js?v=131"></script>
-<script src="voice-ctrl.js?v=131"></script>
+<script src="config.js?v=132"></script>
+<script src="store.js?v=132"></script>
+<script src="sync-core.js?v=132"></script>
+<script src="tray-core.js?v=132"></script>
+<script src="sync.js?v=132"></script>
+<script src="voice-core.js?v=132"></script>
+<script src="app.js?v=132"></script>
+<script src="voice-ctrl.js?v=132"></script>
 </body>
 </html>

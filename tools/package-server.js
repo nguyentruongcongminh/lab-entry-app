@@ -17,7 +17,7 @@ const outDir = path.resolve(root, arg('--out') || 'dist');
 const pkg = path.join(outDir, 'LabEntry-LAN');
 
 const WEB_FILES = [
-  'index.html', 'app.js', 'config.js', 'store.js', 'sync-core.js', 'tray-core.js', 'sync.js', 'mascot.js', 'styles.css', 'print.css',
+  'index.html', 'app.js', 'config.js', 'store.js', 'sync-core.js', 'tray-core.js', 'sync.js', 'voice-core.js', 'voice-ctrl.js', 'styles.css', 'print.css',
   'sw.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png',
 ];
 

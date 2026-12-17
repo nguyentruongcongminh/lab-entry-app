@@ -215,7 +215,10 @@ const LabVoiceCtrl = (() => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'voice-pick-btn';
-      btn.textContent = (idx + 1) + '. ' + r.testId + ' — ' + (t ? t.name : r.typeId);
+      const multiSuffix = disambiguateState.mode === 'entry' && t && LabVoiceCore.isMultiFieldTestType(t)
+        ? ' (nhiều trường — nhập tay)'
+        : '';
+      btn.textContent = (idx + 1) + '. ' + r.testId + ' — ' + (t ? t.name : r.typeId) + multiSuffix;
       btn.addEventListener('click', () => chooseDisambiguatedRecord(r));
       listEl.appendChild(btn);
     });
@@ -682,7 +685,29 @@ const LabVoiceCtrl = (() => {
     return '[Giọng nói] ' + (parts.join('; ') || 'Cập nhật kết quả');
   }
 
+  function multiFieldBlockedMessage(type, rec) {
+    const typeName = type ? type.name : (rec ? rec.typeId : '');
+    const count = type && Array.isArray(type.fields) ? type.fields.length : 0;
+    const countText = count >= 2 ? (count + ' trường kết quả') : 'nhiều trường kết quả';
+    if (rec && rec.testId) {
+      return 'Mẫu ' + rec.testId + ' (' + typeName + ') có ' + countText + ', không áp dụng nhập kết quả bằng giọng nói. Vui lòng nhập tay.';
+    }
+    return 'Loại ' + typeName + ' có ' + countText + ', không áp dụng nhập kết quả bằng giọng nói. Vui lòng nhập tay.';
+  }
+
   function openVoiceDraft(rec, inlineResultText) {
+    const recType = typeof getTestType === 'function' ? getTestType(rec.typeId) : null;
+    if (recType && LabVoiceCore.isMultiFieldTestType(recType)) {
+      clearCountdown();
+      disambiguateState = null;
+      draftState = null;
+      modeState = 'IDLE';
+      const msg = multiFieldBlockedMessage(recType, rec);
+      openSheet();
+      setFeedback(msg, false);
+      speakFeedback(msg);
+      return;
+    }
     clearCountdown();
     disambiguateState = null;
     draftTokenSeq += 1;
@@ -842,6 +867,14 @@ const LabVoiceCtrl = (() => {
     }
 
     const type = typeof getTestType === 'function' ? getTestType(draftState.typeId) : null;
+    if (type && LabVoiceCore.isMultiFieldTestType(type)) {
+      const msg = multiFieldBlockedMessage(type, latest);
+      setFeedback(msg, false);
+      draftState = null;
+      renderDraftBox();
+      speakFeedback(msg);
+      return false;
+    }
     if (!store.hasResult({ typeId: draftState.typeId, results: draftState.results })) {
       setFeedback('Chưa có kết quả để lưu.', false);
       return false;
@@ -892,6 +925,16 @@ const LabVoiceCtrl = (() => {
 
   function advanceBatchVoice() {
     if (!batchVoiceState.active) return;
+    const batchType = typeof getTestType === 'function' ? getTestType(batchVoiceState.typeId) : null;
+    if (batchType && LabVoiceCore.isMultiFieldTestType(batchType)) {
+      batchVoiceState = { active: false, typeId: '', skippedUids: [] };
+      const msg = multiFieldBlockedMessage(batchType, null);
+      setFeedback(msg, false);
+      renderDraftBox();
+      renderStatusUi();
+      speakFeedback(msg);
+      return;
+    }
     const pending = typeof batchPending === 'function' ? batchPending(batchVoiceState.typeId) : [];
     const next = pending.find((r) => !batchVoiceState.skippedUids.includes(r.uid));
     if (!next) {
@@ -923,7 +966,18 @@ const LabVoiceCtrl = (() => {
       speakFeedback('Chưa chọn kỹ thuật viên trực.');
       return;
     }
-    const res = LabVoiceCore.resolveSampleForVoice(sampleId, typeId, store.getAll(), store.statusOf, { mode: 'entry' });
+    const explicitType = typeId && typeof getTestType === 'function' ? getTestType(typeId) : null;
+    if (explicitType && LabVoiceCore.isMultiFieldTestType(explicitType)) {
+      const msg = multiFieldBlockedMessage(explicitType, null);
+      openSheet();
+      setFeedback(msg, false);
+      speakFeedback(msg);
+      return;
+    }
+    const res = LabVoiceCore.resolveSampleForVoice(sampleId, typeId, store.getAll(), store.statusOf, {
+      mode: 'entry',
+      getTestType: typeof getTestType === 'function' ? getTestType : null,
+    });
     if (res.status === 'found') {
       openVoiceDraft(res.record, inlineResultText);
       return;
@@ -951,6 +1005,13 @@ const LabVoiceCtrl = (() => {
       msg = 'Mẫu ' + res.record.testId + ' đã bị từ chối, vui lòng thao tác tay.';
     } else if (res.status === 'blocked_deferred') {
       msg = 'Mẫu ' + res.record.testId + ' đang hẹn lại, vui lòng thao tác tay.';
+    } else if (res.status === 'blocked_multi_field') {
+      if (res.records && res.records.length > 1) {
+        msg = 'Các mẫu trùng mã ' + sampleId + ' đều thuộc danh mục có từ 2 trường kết quả trở lên, không áp dụng nhập kết quả bằng giọng nói. Vui lòng nhập tay.';
+      } else {
+        const t = res.record && typeof getTestType === 'function' ? getTestType(res.record.typeId) : null;
+        msg = multiFieldBlockedMessage(t, res.record);
+      }
     }
     openSheet();
     setFeedback(msg, false);
@@ -962,17 +1023,40 @@ const LabVoiceCtrl = (() => {
       speakFeedback('Chưa chọn kỹ thuật viên trực.');
       return;
     }
+    const reqType = requestedTypeId && typeof getTestType === 'function' ? getTestType(requestedTypeId) : null;
+    if (reqType && LabVoiceCore.isMultiFieldTestType(reqType)) {
+      const msg = multiFieldBlockedMessage(reqType, null);
+      openSheet();
+      setFeedback(msg, false);
+      speakFeedback(msg);
+      return;
+    }
     let typeId = requestedTypeId;
     if (!typeId && typeof batchTypesWithPending === 'function') {
       const withPend = batchTypesWithPending();
-      if (withPend.length) {
-        typeId = withPend.slice().sort((a, b) => b.n - a.n)[0].type.id;
+      const eligible = withPend.filter((item) => LabVoiceCore.isVoiceResultEntrySupported(item.type));
+      if (eligible.length) {
+        typeId = eligible.slice().sort((a, b) => b.n - a.n)[0].type.id;
+      } else if (withPend.length) {
+        const msg = 'Các mẫu chưa có kết quả hiện thuộc danh mục nhiều trường kết quả, không áp dụng nhập kết quả bằng giọng nói. Vui lòng nhập tay.';
+        openSheet();
+        setFeedback(msg, false);
+        speakFeedback(msg);
+        return;
       }
     }
     if (!typeId) {
       openSheet();
       setFeedback('Không còn mẫu nào chưa có kết quả.', false);
       speakFeedback('Không còn mẫu nào chưa có kết quả.');
+      return;
+    }
+    const resolvedType = typeof getTestType === 'function' ? getTestType(typeId) : null;
+    if (resolvedType && LabVoiceCore.isMultiFieldTestType(resolvedType)) {
+      const msg = multiFieldBlockedMessage(resolvedType, null);
+      openSheet();
+      setFeedback(msg, false);
+      speakFeedback(msg);
       return;
     }
     const queue = typeof batchPending === 'function' ? batchPending(typeId) : [];
