@@ -326,20 +326,20 @@ public class LabSttBridge {
                         ? results.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
                         : null;
                 String best = (list != null && !list.isEmpty() && list.get(0) != null) ? list.get(0).trim() : "";
-                JSONArray alts = new JSONArray();
-                JSONArray confs = new JSONArray();
-                if (list != null) {
-                    int limit = Math.min(10, list.size());
-                    for (int i = 0; i < limit; i++) {
-                        String s = list.get(i);
-                        if (s != null && !s.trim().isEmpty()) {
-                            alts.put(s.trim());
-                            double c = (scores != null && i < scores.length && !Float.isNaN(scores[i]) && !Float.isInfinite(scores[i])) ? scores[i] : -1.0;
-                            confs.put(c);
+                try {
+                    JSONArray alts = new JSONArray();
+                    JSONArray confs = new JSONArray();
+                    if (list != null) {
+                        int limit = Math.min(10, list.size());
+                        for (int i = 0; i < limit; i++) {
+                            String s = list.get(i);
+                            if (s != null && !s.trim().isEmpty()) {
+                                alts.put(s.trim());
+                                double c = (scores != null && i < scores.length && !Float.isNaN(scores[i]) && !Float.isInfinite(scores[i])) ? scores[i] : -1.0;
+                                confs.put(c);
+                            }
                         }
                     }
-                }
-                try {
                     JSONObject ev = new JSONObject();
                     ev.put("type", "final");
                     ev.put("text", best);
