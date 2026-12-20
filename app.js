@@ -174,6 +174,7 @@ function switchView(name) {
   if (name === 'rejected') renderRejected();
   if (name === 'trays') renderTrayList();
   if (name === 'tray') renderTrayDetail();
+  document.body.classList.toggle('on-form-view', name === 'form' || name === 'typeform' || name === 'trayform' || name === 'batch');
   window.scrollTo(0, 0);
   if (typeof window !== 'undefined' && window.LabVoiceCtrl) window.LabVoiceCtrl.onViewChange(name);
 }
@@ -523,6 +524,8 @@ function updateAlarmBanner(due) {
   const shown = dueBannerRecords(due);
   if (!banner) return shown;
   if (!shown.length) { banner.classList.add('hidden'); banner.innerHTML = ''; return shown; }
+  if (typeof stopThemeMusic === 'function') stopThemeMusic(0.08);
+  if (typeof closeThemeCard === 'function') closeThemeCard();
   banner.innerHTML = '⏰ Tới giờ nhập kết quả: <b>' + esc(shown.slice(0, 3).map((r) => r.testId).join(', ')) + '</b>' +
     (shown.length > 3 ? ' và ' + (shown.length - 3) + ' mẫu nữa' : '') + ' — bấm để nhập ngay';
   banner.classList.remove('hidden');
@@ -2003,14 +2006,15 @@ function voiceSupported() {
   );
 }
 
-function startVoiceInput(inputEl, btnEl) {
+function startVoiceInput(inputEl, btnEl, field) {
   if (!voiceSupported()) {
     toast('Trình duyệt này không hỗ trợ nhập giọng nói — hãy dùng Chrome');
     return false;
   }
-  if (!(window.SpeechRecognition || window.webkitSpeechRecognition)
+  const hasNativeStt = !!(window.LabSttNative && typeof window.LabSttNative.isAvailable === 'function' && window.LabSttNative.isAvailable());
+  if ((hasNativeStt || !(window.SpeechRecognition || window.webkitSpeechRecognition))
     && window.LabVoiceCtrl && typeof window.LabVoiceCtrl.dictateInto === 'function') {
-    return window.LabVoiceCtrl.dictateInto(inputEl, btnEl);
+    return window.LabVoiceCtrl.dictateInto(inputEl, btnEl, field);
   }
   if (voiceRec) { /* đang nghe -> bấm lần nữa để dừng */
     try { voiceRec.stop(); } catch (e) { /* bỏ qua */ }
@@ -2022,13 +2026,18 @@ function startVoiceInput(inputEl, btnEl) {
   const rec = new Ctor();
   rec.lang = 'vi-VN';
   rec.interimResults = false;
-  rec.maxAlternatives = 1;
+  rec.maxAlternatives = 3;
   voiceRec = rec;
   if (btnEl) btnEl.classList.add('listening');
   rec.onresult = (e) => {
-    const said = e.results && e.results[0] && e.results[0][0] ? (e.results[0][0].transcript || '').trim() : '';
+    const res = e.results && e.results[0];
+    let said = res && res[0] ? (res[0].transcript || '').trim() : '';
+    if (said && field && window.LabVoiceCore && typeof window.LabVoiceCore.parseFieldValue === 'function') {
+      const parsed = window.LabVoiceCore.parseFieldValue(said, field);
+      if (parsed && parsed.ok) said = parsed.value;
+    }
     if (said && inputEl) {
-      inputEl.value = inputEl.value && inputEl.value.trim() ? inputEl.value.trim() + ' ' + said : said;
+      inputEl.value = field ? said : (inputEl.value && inputEl.value.trim() ? inputEl.value.trim() + ' ' + said : said);
       inputEl.dispatchEvent(new window.Event('input', { bubbles: true }));
     }
   };
@@ -2042,25 +2051,25 @@ function startVoiceInput(inputEl, btnEl) {
   return true;
 }
 
-function makeMicBtn(inputEl) {
+function makeMicBtn(inputEl, field) {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'mic-btn';
   b.title = 'Nhập bằng giọng nói';
   b.setAttribute('aria-label', 'Nhập bằng giọng nói');
   b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
-  b.addEventListener('click', () => startVoiceInput(inputEl, b));
+  b.addEventListener('click', () => startVoiceInput(inputEl, b, field));
   return b;
 }
 
 /* Bọc một ô input trong hàng flex kèm nút mic (chỉ khi trình duyệt hỗ trợ) */
-function wrapWithMic(inputEl) {
+function wrapWithMic(inputEl, field) {
   if (!inputEl || !inputEl.parentNode || !voiceSupported()) return;
   const w = document.createElement('div');
   w.className = 'mic-wrap';
   inputEl.parentNode.insertBefore(w, inputEl);
   w.appendChild(inputEl);
-  w.appendChild(makeMicBtn(inputEl));
+  w.appendChild(makeMicBtn(inputEl, field));
 }
 
 /* ================= Form nhập / sửa ================= */
@@ -2179,10 +2188,10 @@ function renderFields() {
     return '<div class="form-row"><span class="form-label">' + label + '</span><div class="chips">' + chips + '</div></div>';
   }).join('');
 
-  const allowFieldVoice = Array.isArray(type.fields) && type.fields.length < 2;
+  const fieldMap = new Map((type.fields || []).map((f) => [f.key, f]));
   wrap.querySelectorAll('[data-field]').forEach((inp) => {
     inp.addEventListener('input', () => { formState.results[inp.dataset.field] = inp.value; noteResultEdited(); });
-    if (allowFieldVoice) wrapWithMic(inp); /* chỉ gắn nút micro cho danh mục 1 trường kết quả */
+    wrapWithMic(inp, fieldMap.get(inp.dataset.field) || null); /* v133: hỗ trợ mic chuẩn hóa cho cả loại 1 trường và nhiều trường */
   });
   wrap.querySelectorAll('[data-chip]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2627,10 +2636,10 @@ function renderBatchCard(type) {
     '<span class="bcard-meta">' + esc(type.name) + ' · nhận ' + batchTimeOf(rec.createdAt) + '</span></div>' +
     quickHtml + fieldsHtml;
   const card = $('batch-card');
-  const allowFieldVoice = Array.isArray(type.fields) && type.fields.length < 2;
+  const batchFieldMap = new Map((type.fields || []).map((f) => [f.key, f]));
   card.querySelectorAll('[data-bfield]').forEach((inp) => {
     inp.addEventListener('input', () => { batchState.work[uid][inp.dataset.bfield] = inp.value; refreshBatchCardMeta(); });
-    if (allowFieldVoice) wrapWithMic(inp);
+    wrapWithMic(inp, batchFieldMap.get(inp.dataset.bfield) || null);
   });
   card.querySelectorAll('[data-bchipf]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -3066,6 +3075,8 @@ function openScanner(source) {
   if (nativeBtn) nativeBtn.classList.toggle('hidden', !hasNative);
   updateScanCount();
   $('scanner-modal').classList.remove('hidden');
+  document.body.classList.add('on-scanner-view');
+  if (typeof closeThemeCard === 'function') closeThemeCard();
   if (window.LabVoiceCtrl) {
     window.LabVoiceCtrl.onAppVisibilityChange(true);
     window.LabVoiceCtrl.syncFabVisibility();
@@ -4641,6 +4652,7 @@ function closeScanner() {
   hideScanFreeze();
   setScanProgress(null);
   $('scanner-modal').classList.add('hidden');
+  document.body.classList.remove('on-scanner-view');
   stopScanCamera();
   scannerState = null;
   if (window.LabVoiceCtrl) window.LabVoiceCtrl.syncFabVisibility();
@@ -4884,6 +4896,7 @@ function setOperator(name) {
   persistOperator();
   renderOperatorControls();
   syncNativeAlarms();
+  if (typeof applyTheme === 'function') applyTheme();
 }
 
 /* Điền một ô chọn KTV trong form nhập: danh sách + giá trị hiện tại + người trực */
@@ -5990,6 +6003,7 @@ function speakSegments(segments, kind) {
     })).filter((s) => s.text)
     : [];
   if (!list.length) return false;
+  if (typeof stopThemeMusic === 'function') stopThemeMusic(0.08);
   if (speakQueueTimer) { clearTimeout(speakQueueTimer); speakQueueTimer = null; }
   speakQueueGen += 1;
   const gen = speakQueueGen;
@@ -6318,6 +6332,7 @@ function speakSegmentsTracked(segments, callbacks, opts) {
     })).filter((s) => s.text)
     : [];
   if (!list.length) return false;
+  if (typeof stopThemeMusic === 'function') stopThemeMusic(0.08);
   if (speakQueueTimer) { clearTimeout(speakQueueTimer); speakQueueTimer = null; }
   speakQueueGen += 1;
   const gen = speakQueueGen;
@@ -8498,48 +8513,153 @@ function updateOpAvatar() {
   b.classList.remove('hidden');
 }
 
-/* ================= F33: Chủ đề lễ hội (ý tưởng 14) =================
- * Đổi màu giao diện + dải lời chúc theo mùa lễ — thuần trang trí, KHÔNG
- * đụng dữ liệu, hẹn giờ, báo động, in ấn, sao lưu. Tự động theo ngày:
- * Tết (âm lịch 23/12 → 5/1), Trung Thu (âm lịch 13–17/8), Giáng Sinh
- * (dương lịch 20–26/12). v95 (Minh, 2026-11-15): bỏ hẳn ô chọn tay ở
- * tab Giao diện — chủ đề LUÔN tự động theo ngày, không còn chế độ chọn
- * lễ hay tắt; máy nào từng lưu lựa chọn cũ ở labentry.theme.v1 cũng bị
- * bỏ qua, mặc định tự động cho mọi máy. */
+/* ================= F33: Chủ đề lễ hội (ý tưởng 14, nâng cấp v133: 13 lễ, 3 lớp hiệu ứng) =================
+ * Đổi màu giao diện + dải lời chúc tương tác + canvas/huy hiệu + thiệp mở ca + nhạc 2 bè.
+ * Thuần trang trí, KHÔNG đụng dữ liệu, hẹn giờ, báo động, in ấn, sao lưu.
+ * v95: chủ đề LUÔN tự động theo ngày, không còn chế độ chọn lễ hay tắt.
+ * v133: thêm Tết Dương lịch (1/1) và Quốc Khánh (2/9); 3 lớp hiệu ứng cho đủ 13 lễ. */
 const THEME_KEY = 'labentry.theme.v1';
-const THEME_KEYS = ['tet', 'thaythuoc', 'phunuqt', 'gioto', 'giaiphong', 'laodong', 'trungthu', 'phunuvn', 'nhagiao', 'qdnd', 'xmas'];
+const THEME_CARD_SEEN_KEY = 'labentry.themeCardSeen.v1';
+const THEME_MUSIC_MUTED_KEY = 'labentry.themeMusicMuted.v1';
+const THEME_KEYS = ['newyear', 'tet', 'thaythuoc', 'phunuqt', 'gioto', 'giaiphong', 'laodong', 'quockhanh', 'trungthu', 'phunuvn', 'nhagiao', 'qdnd', 'xmas'];
 const THEME_GREETINGS = {
+  newyear: '🎆 Chúc mừng Tết Dương Lịch 1/1 — năm mới nhiều năng lượng!',
   tet: '🧧 Chúc Mừng Năm Mới — chúc ca trực an khang, thịnh vượng!',
   thaythuoc: '🩺 Chúc mừng Ngày Thầy thuốc Việt Nam 27/2!',
   phunuqt: '🌸 Chúc mừng Quốc tế Phụ nữ 8/3 — chúc một nửa thế giới luôn rạng rỡ!',
   gioto: '🏯 Giỗ Tổ Hùng Vương — nhớ ơn các Vua Hùng đã có công dựng nước!',
   giaiphong: '🎉 Chào mừng Ngày Giải phóng miền Nam, thống nhất đất nước 30/4!',
   laodong: '🛠️ Chúc mừng Quốc tế Lao động 1/5!',
+  quockhanh: '🇻🇳 Chào mừng Quốc Khánh 2/9 — tự hào non sông Việt Nam!',
   trungthu: '🏮 Tết Trung Thu — chúc ca trực đoàn viên, vui vẻ!',
   phunuvn: '🌺 Chúc mừng Ngày Phụ nữ Việt Nam 20/10!',
   nhagiao: '💐 Chúc mừng Ngày Nhà giáo Việt Nam 20/11 — tri ân thầy cô!',
   qdnd: '⭐ Chúc mừng Ngày thành lập Quân đội Nhân dân Việt Nam 22/12!',
   xmas: '🎄 Giáng Sinh an lành — chúc ca trực ấm áp!',
 };
-/* Trang trí riêng cho từng event (v61, yêu cầu của Minh — event nào cũng
- * phải có): hai đầu dải chúc (l/r), biểu tượng ở góc dưới trái (bl) và
- * hiệu ứng rơi (fall: 'petal' hoa đào/hồng, 'snow' tuyết; null = không rơi). */
+const THEME_GREETINGS_POOL = {
+  newyear: [
+    '🎆 Chúc mừng Tết Dương Lịch 1/1 — ca sáng khởi đầu suôn sẻ!',
+    '🥂 Chúc mừng Tết Dương Lịch 1/1 — ca chiều vững vàng, chuẩn xác!',
+    '✨ Chúc mừng Tết Dương Lịch 1/1 — ca đêm bình an, rực rỡ niềm vui!',
+  ],
+  tet: [
+    '🧧 Chúc Mừng Năm Mới — chúc ca sáng vạn sự hanh thông!',
+    '🌸 Chúc Mừng Năm Mới — chúc ca chiều đủ đầy niềm vui!',
+    '🏮 Chúc Mừng Năm Mới — chúc ca đêm an khang, thịnh vượng!',
+  ],
+  thaythuoc: [
+    '🩺 Chúc mừng Ngày Thầy thuốc Việt Nam 27/2 — vững tay nghề, sáng y đức!',
+    '🏥 Chúc mừng Ngày Thầy thuốc Việt Nam 27/2 — chúc ca chiều nhẹ nhàng!',
+    '💚 Chúc mừng Ngày Thầy thuốc Việt Nam 27/2 — tri ân những ca trực đêm!',
+  ],
+  phunuqt: [
+    '🌸 Chúc mừng Quốc tế Phụ nữ 8/3 — luôn rạng rỡ và hạnh phúc!',
+    '🌹 Chúc mừng Quốc tế Phụ nữ 8/3 — chúc ca chiều tràn ngập yêu thương!',
+    '🌷 Chúc mừng Quốc tế Phụ nữ 8/3 — ca đêm nhẹ nhàng, bình an!',
+  ],
+  gioto: [
+    '🏯 Giỗ Tổ Hùng Vương — hướng về cội nguồn dân tộc!',
+    '🌾 Giỗ Tổ Hùng Vương — nhớ ơn các Vua Hùng dựng nước!',
+    '🕯️ Giỗ Tổ Hùng Vương — chúc ca đêm trang nghiêm, bình an!',
+  ],
+  giaiphong: [
+    '🎉 Chào mừng 30/4 Giải phóng miền Nam, thống nhất đất nước!',
+    '⭐ Chào mừng 30/4 — chúc ca chiều tự hào và thuận lợi!',
+    '🎆 Chào mừng 30/4 — chúc ca đêm bình an, phấn khởi!',
+  ],
+  laodong: [
+    '🛠️ Chúc mừng Quốc tế Lao động 1/5 — trân trọng mọi cống hiến!',
+    '🌾 Chúc mừng Quốc tế Lao động 1/5 — chúc ca chiều tràn năng lượng!',
+    '⚙️ Chúc mừng Quốc tế Lao động 1/5 — chúc ca đêm an lành!',
+  ],
+  quockhanh: [
+    '🇻🇳 Chào mừng Quốc Khánh 2/9 — tự hào đất nước Việt Nam!',
+    '🎆 Chào mừng Quốc Khánh 2/9 — chúc ca chiều vui tươi, thuận lợi!',
+    '⭐ Chào mừng Quốc Khánh 2/9 — chúc ca đêm rạng rỡ bình an!',
+  ],
+  trungthu: [
+    '🏮 Tết Trung Thu — chúc ca sáng ngập tràn niềm vui!',
+    '🌕 Tết Trung Thu — chúc ca chiều ấm áp như trăng rằm!',
+    '🐇 Tết Trung Thu — chúc ca đêm đoàn viên, ngọt ngào!',
+  ],
+  phunuvn: [
+    '🌺 Chúc mừng Ngày Phụ nữ Việt Nam 20/10 — luôn tỏa sáng!',
+    '🪷 Chúc mừng Ngày Phụ nữ Việt Nam 20/10 — chúc ca chiều dịu êm!',
+    '🦋 Chúc mừng Ngày Phụ nữ Việt Nam 20/10 — ca đêm bình an!',
+  ],
+  nhagiao: [
+    '💐 Chúc mừng Ngày Nhà giáo Việt Nam 20/11 — tri ân người gieo chữ!',
+    '📚 Chúc mừng Ngày Nhà giáo Việt Nam 20/11 — chúc ca chiều ý nghĩa!',
+    '✏️ Chúc mừng Ngày Nhà giáo Việt Nam 20/11 — chúc ca đêm an lành!',
+  ],
+  qdnd: [
+    '⭐ Chúc mừng Ngày thành lập QĐND Việt Nam 22/12!',
+    '🎖️ Chúc mừng Ngày 22/12 — vững vàng như người lính trên ca trực!',
+    '🕊️ Chúc mừng Ngày 22/12 — chúc ca đêm bình yên!',
+  ],
+  xmas: [
+    '🎄 Giáng Sinh an lành — chúc ca sáng ấm áp niềm vui!',
+    '🔔 Giáng Sinh an lành — chúc ca chiều rộn ràng tiếng chuông!',
+    '⛄ Giáng Sinh an lành — chúc ca đêm bình yên, dịu ấm!',
+  ],
+};
+function shiftSlotIndex(nowDate) {
+  const h = (nowDate instanceof Date ? nowDate : new Date()).getHours();
+  if (h >= 6 && h < 12) return 0;
+  if (h >= 12 && h < 18) return 1;
+  return 2;
+}
+function getThemeGreeting(t, nowDate, opName) {
+  if (!t) return '';
+  const pool = THEME_GREETINGS_POOL[t];
+  const base = Array.isArray(pool) && pool.length ? pool[shiftSlotIndex(nowDate) % pool.length] : (THEME_GREETINGS[t] || '');
+  const who = String(opName == null ? '' : opName).trim();
+  if (!who) return base;
+  return base + ' · KTV ' + who;
+}
+/* Trang trí riêng cho đủ 13 event (v133): đầu dải chúc (l/r), huy hiệu tương tác góc dưới trái (bl),
+   hiệu ứng rơi fallback (fall), chế độ Canvas đa tầng (canvasMode), bảng màu (palette) và dải trang trí (garland). */
 const THEME_DECOR = {
-  tet:       { l: '🌸', r: '🏮', bl: '🧧', fall: 'petal' },
-  thaythuoc: { l: '🏥', r: '💊', bl: '🩺', fall: null },
-  phunuqt:   { l: '🌸', r: '🌹', bl: '🌷', fall: 'petal' },
-  gioto:     { l: '🌾', r: '🕯️', bl: '🏯', fall: null },
-  giaiphong: { l: '⭐', r: '🎉', bl: '🇻🇳', fall: null },
-  laodong:   { l: '⚙️', r: '🌾', bl: '🔧', fall: null },
-  trungthu:  { l: '🏮', r: '🌕', bl: '🐇', fall: null },
-  phunuvn:   { l: '🪷', r: '🦋', bl: '🌺', fall: null },
-  nhagiao:   { l: '📚', r: '✏️', bl: '💐', fall: null },
-  qdnd:      { l: '🎖️', r: '🕊️', bl: '⭐', fall: null },
-  xmas:      { l: '🎄', r: '🔔', bl: '⛄', fall: 'snow' },
+  newyear:   { l: '🎆', r: '🥂', bl: '🎇', fall: 'sparkle', canvasMode: 'firework', palette: ['#fde047', '#60a5fa', '#f472b6', '#ffffff'], garland: 'garland-gold' },
+  tet:       { l: '🌸', r: '🏮', bl: '🧧', fall: 'petal',   canvasMode: 'tet',      palette: ['#ff80ab', '#ffd54f', '#ff5252', '#ffe082'], garland: 'garland-gold' },
+  thaythuoc: { l: '🏥', r: '💊', bl: '🩺', fall: 'med',     canvasMode: 'med',      palette: ['#34d399', '#a7f3d0', '#38bdf8', '#ffffff'], garland: 'garland-ecg' },
+  phunuqt:   { l: '🌸', r: '🌹', bl: '🌷', fall: 'petal',   canvasMode: 'rose',     palette: ['#f472b6', '#fb7185', '#fda4af', '#fce7f3'], garland: '' },
+  gioto:     { l: '🌾', r: '🕯️', bl: '🏯', fall: 'ember',   canvasMode: 'ember',    palette: ['#fbbf24', '#f59e0b', '#fde68a', '#d97706'], garland: 'garland-gold' },
+  giaiphong: { l: '⭐', r: '🎉', bl: '🇻🇳', fall: 'star',    canvasMode: 'confetti', palette: ['#ffeb3b', '#ff5252', '#ffffff', '#ffa726'], garland: 'garland-gold' },
+  laodong:   { l: '⚙️', r: '🌾', bl: '🔧', fall: 'sparkle', canvasMode: 'confetti', palette: ['#fb923c', '#fde047', '#38bdf8', '#ffffff'], garland: '' },
+  quockhanh: { l: '🇻🇳', r: '🎆', bl: '⭐', fall: 'star',    canvasMode: 'firework', palette: ['#ffeb3b', '#ff1744', '#ffd740', '#ffffff'], garland: 'garland-gold' },
+  trungthu:  { l: '🏮', r: '🌕', bl: '🐇', fall: 'lantern', canvasMode: 'lantern',  palette: ['#ffb74d', '#ffd54f', '#ff7043', '#fff59d'], garland: '' },
+  phunuvn:   { l: '🪷', r: '🦋', bl: '🌺', fall: 'lotus',   canvasMode: 'lotus',    palette: ['#e879f9', '#f472b6', '#c084fc', '#fae8ff'], garland: '' },
+  nhagiao:   { l: '📚', r: '✏️', bl: '💐', fall: 'leaf',    canvasMode: 'leaf',     palette: ['#c4b5fd', '#fcd34d', '#a78bfa', '#fde68a'], garland: '' },
+  qdnd:      { l: '🎖️', r: '🕊️', bl: '⭐', fall: 'star',    canvasMode: 'star',     palette: ['#fde047', '#a3e635', '#ffffff', '#bef264'], garland: 'garland-gold' },
+  xmas:      { l: '🎄', r: '🔔', bl: '⛄', fall: 'snow',    canvasMode: 'snow',     palette: ['#ffffff', '#e0f2fe', '#fde047', '#fca5a5'], garland: 'garland-lights' },
 };
 const DECOR_FALLS = {
-  petal: { ch: '🌸', n: 9, size: [13, 19], dur: [9, 15] },
-  snow: { ch: '❄', n: 12, size: [11, 17], dur: [7, 12] },
+  petal:   { ch: '🌸', n: 9,  size: [13, 19], dur: [9, 15], rise: false },
+  snow:    { ch: '❄',  n: 12, size: [11, 17], dur: [7, 12], rise: false },
+  sparkle: { ch: '✨', n: 9,  size: [11, 16], dur: [8, 13], rise: false },
+  star:    { ch: '⭐', n: 9,  size: [11, 16], dur: [9, 14], rise: false },
+  med:     { ch: '✚',  n: 8,  size: [11, 15], dur: [9, 14], rise: false },
+  ember:   { ch: '✦',  n: 9,  size: [10, 14], dur: [8, 13], rise: true },
+  lantern: { ch: '🏮', n: 8,  size: [15, 21], dur: [11, 17], rise: true },
+  lotus:   { ch: '🪷', n: 8,  size: [13, 18], dur: [10, 15], rise: false },
+  leaf:    { ch: '🍂', n: 9,  size: [12, 18], dur: [9, 14], rise: false },
+};
+const THEME_CARD_CONFIG = {
+  newyear:   { title: 'Chúc Mừng Tết Dương Lịch', art: '🎆🥂', actionLabel: '🎉 Khai xuân năm mới', fortunes: ['Ca trực mượt mà, không mẫu nào quá hạn!', 'Đọc mã ăn ngay, cả năm chuẩn xác 100%!', 'Mỗi ngày một niềm vui, mỗi ca thêm nhẹ nhàng!'] },
+  tet:       { title: 'Chúc Mừng Năm Mới', art: '🧧🌸', actionLabel: '🧧 Bốc lì xì ca trực', fortunes: ['Lì xì đầu năm: Ca trực êm ru, không sót mẫu!', 'Vạn sự như ý: Cả năm máy quét chạy cực mượt!', 'An khang thịnh vượng: Sức khỏe dồi dào, niềm vui ngập tràn!', 'Phát tài phát lộc: Không xung đột LAN, không báo động nhầm!'] },
+  thaythuoc: { title: 'Ngày Thầy Thuốc Việt Nam 27/2', art: '🩺💚', actionLabel: '💚 Nhận lời tri ân', fortunes: ['Chúc bạn luôn giữ tâm sáng và đôi tay chuẩn xác!', 'Mỗi kết quả đúng là một niềm tin gửi tới người bệnh!', 'Cảm ơn những ca trực bền bỉ thầm lặng!'] },
+  phunuqt:   { title: 'Quốc Tế Phụ Nữ 8/3', art: '🌸🌹', actionLabel: '🌹 Mở hoa chúc mừng', fortunes: ['Chúc bạn luôn rạng rỡ, tự tin và ngập tràn yêu thương!', 'Ca trực hôm nay thật nhẹ nhàng và nhiều tiếng cười!', 'Mãi tươi trẻ, bình an và thành công!'] },
+  gioto:     { title: 'Giỗ Tổ Hùng Vương 10/3 ÂL', art: '🏯🌾', actionLabel: '🌾 Nhận lời chúc bình an', fortunes: ['Dù ai đi ngược về xuôi — chúc ca trực bình an, trọn vẹn!', 'Uống nước nhớ nguồn, vững vàng gắn kết cùng đồng đội!', 'Một ngày làm việc thuận lợi và nhiều may mắn!'] },
+  giaiphong: { title: 'Ngày Giải Phóng 30/4', art: '⭐🎉', actionLabel: '🎉 Bắn pháo chúc mừng', fortunes: ['Chúc kỳ nghỉ lễ và ca trực thật hào hứng, suôn sẻ!', 'Đoàn kết, mạnh khỏe và tràn đầy khí thế!', 'Mỗi mẫu xong nhanh, cả ca thảnh thơi!'] },
+  laodong:   { title: 'Quốc Tế Lao Động 1/5', art: '🛠️⚙️', actionLabel: '✨ Nhận năng lượng mới', fortunes: ['Chúc sức khỏe bền bỉ và công việc luôn hanh thông!', 'Mọi nỗ lực trong phòng xét nghiệm đều thật đáng quý!', 'Ngày mới tràn đầy động lực và niềm vui!'] },
+  quockhanh: { title: 'Quốc Khánh Việt Nam 2/9', art: '🇻🇳🎆', actionLabel: '🎆 Bắn pháo hoa mừng lễ', fortunes: ['Tự hào Việt Nam — chúc ca trực an toàn, rạng rỡ!', 'Chúc bạn và gia đình một mùa lễ ấm áp, bình an!', 'Tinh thần phấn chấn, kết quả chính xác tuyệt đối!'] },
+  trungthu:  { title: 'Tết Trung Thu Đoàn Viên', art: '🏮🌕', actionLabel: '🏮 Thả đèn trời cầu chúc', fortunes: ['Đèn trời bay cao: Chúc ca trực bình an, êm ả!', 'Trăng rằm sáng tỏ: Mắt tinh tường, soi đâu trúng đó!', 'Đoàn viên ấm áp bên gia đình và đồng nghiệp!'] },
+  phunuvn:   { title: 'Ngày Phụ Nữ Việt Nam 20/10', art: '🪷🦋', actionLabel: '💐 Mở thiệp hoa sen', fortunes: ['Chúc một nửa thế giới luôn dịu dàng, tỏa sáng!', 'Ca trực hôm nay êm ả và thật nhiều niềm vui!', 'Chúc sức khỏe, hạnh phúc và vạn điều tốt lành!'] },
+  nhagiao:   { title: 'Ngày Nhà Giáo Việt Nam 20/11', art: '💐📚', actionLabel: '📖 Mở lời tri ân', fortunes: ['Tri ân những người thầy đã dẫn lối nghề xét nghiệm!', 'Học hỏi không ngừng, tay nghề ngày càng vững vàng!', 'Chúc ngày 20/11 thật ấm áp và ý nghĩa!'] },
+  qdnd:      { title: 'Ngày QĐND Việt Nam 22/12', art: '🎖️🕊️', actionLabel: '⭐ Nhận lời chúc kỷ luật', fortunes: ['Bản lĩnh vững vàng, chính xác trên từng ca trực!', 'Chúc sức khỏe dẻo dai và tinh thần thép!', 'Bình an, đoàn kết và hoàn thành xuất sắc mọi nhiệm vụ!'] },
+  xmas:      { title: 'Giáng Sinh An Lành', art: '🎄🎁', actionLabel: '🎁 Mở hộp quà Noel', fortunes: ['Quà Noel: Chúc ca trực ấm áp, không mẫu quá hạn!', 'Tiếng chuông leng keng: Niềm vui đến suốt cả ca!', 'An lành, mạnh khỏe và tràn ngập yêu thương mùa lễ!'] },
 };
 function loadThemeSettings() {
   /* v95: luôn tự động — không đọc lựa chọn cũ nữa */
@@ -8631,10 +8751,12 @@ function themeForDate(date) {
   const m = date.getMonth() + 1;
   /* Ngày lễ dương lịch (đúng ngày) — kiểm tra trước các khoảng nhiều ngày
      để 22/12 (Quân đội) không bị khoảng Giáng Sinh 20–26/12 nuốt mất */
+  if (m === 1 && d === 1) return 'newyear';
   if (m === 2 && d === 27) return 'thaythuoc';
   if (m === 3 && d === 8) return 'phunuqt';
   if (m === 4 && d === 30) return 'giaiphong';
   if (m === 5 && d === 1) return 'laodong';
+  if (m === 9 && d === 2) return 'quockhanh';
   if (m === 10 && d === 20) return 'phunuvn';
   if (m === 11 && d === 20) return 'nhagiao';
   if (m === 12 && d === 22) return 'qdnd';
@@ -8648,43 +8770,243 @@ function themeForDate(date) {
   return '';
 }
 let decorThemeShown = '__none__';
+let themeCanvasRaf = null;
+let themeCanvasParticles = [];
+let themeBurstParticles = [];
+let themeCanvasEl = null;
+let themeCanvasMode = '';
+let themeCardAutoTimer = null;
+
+function canRunThemeCanvas() {
+  if (document.hidden || document.body.classList.contains('no-anim') || document.body.classList.contains('kb-open')) return false;
+  if (typeof window.requestAnimationFrame !== 'function') return false;
+  try {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  } catch (e) {}
+  return true;
+}
+
+function stopThemeCanvas() {
+  if (themeCanvasRaf !== null && typeof window.cancelAnimationFrame === 'function') {
+    window.cancelAnimationFrame(themeCanvasRaf);
+  }
+  themeCanvasRaf = null;
+}
+
+function makeAmbientParticle(mode, w, h, randomY, palette) {
+  const colors = palette && palette.length ? palette : ['#ffd54f', '#ffffff'];
+  const color = colors[Math.floor(Math.random() * colors.length)];
+  const depth = Math.random() < 0.45 ? 0.65 : 1;
+  const rise = mode === 'lantern' || mode === 'ember';
+  return {
+    x: Math.random() * w,
+    y: randomY ? Math.random() * h : (rise ? h + 16 : -16),
+    vx: (Math.random() - 0.5) * 0.45 * depth,
+    vy: (rise ? -1 : 1) * (mode === 'snow' ? (0.45 + Math.random() * 0.9) : (0.55 + Math.random() * 0.85)) * depth,
+    r: (mode === 'lantern' ? 7 + Math.random() * 6 : mode === 'snow' ? 2 + Math.random() * 3.5 : 3 + Math.random() * 4) * depth,
+    phase: Math.random() * Math.PI * 2,
+    spin: (Math.random() - 0.5) * 0.04,
+    angle: Math.random() * Math.PI * 2,
+    alpha: (0.45 + Math.random() * 0.42) * depth,
+    color,
+    mode,
+  };
+}
+
+function spawnThemeBurst(t, originX, originY, count) {
+  const spec = THEME_DECOR[t];
+  if (!spec || !themeCanvasEl || !canRunThemeCanvas()) return;
+  const w = themeCanvasEl.width || window.innerWidth || 360;
+  const h = themeCanvasEl.height || window.innerHeight || 640;
+  const cx = typeof originX === 'number' ? originX : w * (0.28 + Math.random() * 0.44);
+  const cy = typeof originY === 'number' ? originY : h * (0.2 + Math.random() * 0.25);
+  const colors = spec.palette || ['#ffd54f', '#ff5252', '#ffffff'];
+  const total = Math.max(12, Math.min(40, count || 28));
+  for (let i = 0; i < total; i++) {
+    const ang = (Math.PI * 2 * i) / total + (Math.random() - 0.5) * 0.22;
+    const spd = 1.6 + Math.random() * 3.8;
+    themeBurstParticles.push({
+      x: cx,
+      y: cy,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd - (spec.canvasMode === 'confetti' ? 1.5 : 0.4),
+      life: 1,
+      decay: 0.014 + Math.random() * 0.012,
+      size: spec.canvasMode === 'confetti' ? 5 + Math.random() * 4 : 2.5 + Math.random() * 2.5,
+      color: colors[i % colors.length],
+      shape: spec.canvasMode === 'confetti' ? 'rect' : 'dot',
+    });
+  }
+  ensureThemeCanvasLoop();
+}
+
+function triggerThemeBurst(t, originX, originY) {
+  const key = t || themeForDate(new Date());
+  if (!key || !THEME_DECOR[key]) return;
+  spawnThemeBurst(key, originX, originY, 30);
+}
+
+function ensureThemeCanvasLoop() {
+  if (!themeCanvasEl || !canRunThemeCanvas()) return;
+  if (themeCanvasRaf !== null) return;
+  let ctx = null;
+  try { ctx = themeCanvasEl.getContext('2d'); } catch (e) { ctx = null; }
+  if (!ctx) return;
+  const tick = () => {
+    themeCanvasRaf = null;
+    if (!themeCanvasEl || !canRunThemeCanvas()) return;
+    const w = Math.max(1, window.innerWidth || 360);
+    const h = Math.max(1, window.innerHeight || 640);
+    if (themeCanvasEl.width !== w || themeCanvasEl.height !== h) {
+      themeCanvasEl.width = w;
+      themeCanvasEl.height = h;
+    }
+    ctx.clearRect(0, 0, w, h);
+    const spec = THEME_DECOR[themeCanvasMode] || {};
+    for (let i = 0; i < themeCanvasParticles.length; i++) {
+      const p = themeCanvasParticles[i];
+      p.phase += 0.025;
+      p.angle += p.spin;
+      p.x += p.vx + Math.sin(p.phase) * 0.45;
+      p.y += p.vy;
+      if (p.y > h + 22 || p.y < -26 || p.x < -30 || p.x > w + 30) {
+        themeCanvasParticles[i] = makeAmbientParticle(p.mode, w, h, false, spec.palette);
+        continue;
+      }
+      ctx.save();
+      ctx.globalAlpha = p.alpha;
+      ctx.fillStyle = p.color;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.angle);
+      if (p.mode === 'snow' || p.mode === 'med' || p.mode === 'ember' || p.mode === 'firework' || p.mode === 'star') {
+        ctx.beginPath();
+        ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.mode === 'lantern') {
+        ctx.fillRect(-p.r * 0.65, -p.r * 0.85, p.r * 1.3, p.r * 1.7);
+      } else {
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.r * 1.35, p.r * 0.72, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    for (let j = themeBurstParticles.length - 1; j >= 0; j--) {
+      const b = themeBurstParticles[j];
+      b.x += b.vx;
+      b.y += b.vy;
+      b.vy += 0.05;
+      b.life -= b.decay;
+      if (b.life <= 0) {
+        themeBurstParticles.splice(j, 1);
+        continue;
+      }
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, b.life);
+      ctx.fillStyle = b.color;
+      if (b.shape === 'rect') ctx.fillRect(b.x, b.y, b.size, b.size * 0.6);
+      else {
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    themeCanvasRaf = window.requestAnimationFrame(tick);
+  };
+  themeCanvasRaf = window.requestAnimationFrame(tick);
+}
+
+function syncThemeCanvasPause() {
+  if (!themeCanvasEl) return;
+  if (canRunThemeCanvas()) ensureThemeCanvasLoop();
+  else stopThemeCanvas();
+}
+
 function renderThemeDecor(t) {
   const layer = $('theme-decor');
   if (!layer) return;
   if (t === decorThemeShown) return;
+  stopThemeCanvas();
+  themeCanvasEl = null;
+  themeCanvasParticles = [];
+  themeBurstParticles = [];
+  themeCanvasMode = t || '';
   decorThemeShown = t;
+  layer.classList.remove('canvas-active');
   if (!t || !THEME_DECOR[t]) { layer.classList.add('hidden'); layer.innerHTML = ''; return; }
   const d = THEME_DECOR[t];
-  let html = '<span class="decor-bl">' + d.bl + '</span>';
-  if (d.fall && DECOR_FALLS[d.fall]) {
-    const f = DECOR_FALLS[d.fall];
-    for (let i = 0; i < f.n; i++) {
-      const left = Math.round(((i + 0.5) * 100) / f.n + ((i * 37) % 7) - 3);
-      const size = f.size[0] + ((i * 7) % (f.size[1] - f.size[0] + 1));
-      const dur = f.dur[0] + ((i * 13) % (f.dur[1] - f.dur[0] + 1));
-      const delay = -((i * 29) % 12);
-      html += '<span class="decor-fall" style="left:' + left + '%;font-size:' + size + 'px;animation-duration:' + dur + 's;animation-delay:' + delay + 's">' + f.ch + '</span>';
-    }
+  const f = (d.fall && DECOR_FALLS[d.fall]) ? DECOR_FALLS[d.fall] : DECOR_FALLS.sparkle;
+  let html = '';
+  if (d.garland) html += '<div class="theme-garland ' + d.garland + '"></div>';
+  html += '<canvas id="theme-canvas" class="theme-canvas"></canvas>';
+  for (let i = 0; i < f.n; i++) {
+    const left = Math.round(((i + 0.5) * 100) / f.n + ((i * 37) % 7) - 3);
+    const size = f.size[0] + ((i * 7) % (f.size[1] - f.size[0] + 1));
+    const dur = f.dur[0] + ((i * 13) % (f.dur[1] - f.dur[0] + 1));
+    const delay = -((i * 29) % 12);
+    html += '<span class="decor-fall' + (f.rise ? ' rise' : '') + '" style="left:' + left + '%;font-size:' + size + 'px;animation-duration:' + dur + 's;animation-delay:' + delay + 's">' + f.ch + '</span>';
   }
+  html += '<button type="button" id="theme-decor-badge" class="decor-bl" title="Mở thiệp chúc mừng lễ hội" aria-label="Mở thiệp chúc mừng lễ hội">' + d.bl + '</button>';
   layer.innerHTML = html;
   layer.classList.remove('hidden');
+
+  const badge = $('theme-decor-badge');
+  if (badge) {
+    badge.addEventListener('click', () => {
+      openThemeCard(t);
+      triggerThemeBurst(t);
+    });
+  }
+  const canvas = $('theme-canvas');
+  let ctx = null;
+  const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '');
+  if (!isJsdom && canvas && typeof canvas.getContext === 'function') {
+    try { ctx = canvas.getContext('2d'); } catch (e) { ctx = null; }
+  }
+  if (ctx) {
+    themeCanvasEl = canvas;
+    layer.classList.add('canvas-active');
+    const w = Math.max(1, window.innerWidth || 360);
+    const h = Math.max(1, window.innerHeight || 640);
+    canvas.width = w;
+    canvas.height = h;
+    const count = (d.canvasMode === 'snow' || d.canvasMode === 'tet') ? 32 : 24;
+    for (let i = 0; i < count; i++) {
+      themeCanvasParticles.push(makeAmbientParticle(d.canvasMode, w, h, true, d.palette));
+    }
+    if (d.canvasMode === 'firework' || d.canvasMode === 'tet' || d.canvasMode === 'confetti') {
+      spawnThemeBurst(t, w * 0.35, h * 0.24, 24);
+      spawnThemeBurst(t, w * 0.72, h * 0.28, 22);
+    }
+    ensureThemeCanvasLoop();
+  }
 }
-/* Nhạc đệm dịp lễ (v64): Tết, Giáng Sinh, Trung Thu có giai điệu riêng
- * (~10 giây) phát khi dải lời chúc hiện. Giai điệu soạn bằng WebAudio
- * (nốt nhạc -> sóng âm) nên không cần file nhạc, chạy offline được.
- * Trình duyệt chặn tiếng trước lần chạm đầu tiên vào app: khi đó nhạc
- * ở trạng thái chờ và phát ngay ở lần chạm kế tiếp nếu lời chúc còn
- * hiện. Bấm ✕ tắt lời chúc, hoặc chuyển sang chủ đề không có nhạc,
- * thì nhạc dừng. */
+
+/* Nhạc đệm dịp lễ (v64, nâng cấp v133): đủ 13 lễ, hòa âm 2 bè dịu tai (lọc lowpass),
+ * nút bật/tắt cục bộ (không vào sao lưu), tự ngắt ngay khi TTS/STT/báo động bật. */
 const THEME_MUSIC = {
-  /* Ngũ cung (C D E G A) tươi vui — giai điệu chúc Tết */
-  tet: { bpm: 120, notes: [[72, 1], [76, 1], [79, 1], [81, 1], [79, 1], [76, 1], [74, 1], [76, 2], [74, 1], [72, 1], [74, 1], [76, 1], [79, 2], [76, 1], [74, 1], [72, 2]] },
-  /* Jingle Bells (nhạc truyền thống Giáng Sinh) */
-  xmas: { bpm: 112, notes: [[64, 1], [64, 1], [64, 2], [64, 1], [64, 1], [64, 2], [64, 1], [67, 1], [60, 1.5], [62, 0.5], [64, 4]] },
-  /* Ngũ cung êm dịu — giai điệu Trung Thu */
-  trungthu: { bpm: 96, notes: [[72, 1], [76, 1], [79, 1], [76, 1], [74, 1], [72, 1], [69, 1], [72, 2], [74, 1], [76, 1], [74, 1], [69, 1], [67, 3]] },
+  newyear:   { bpm: 124, voice: 'celesta',  notes: [[72, 0.5], [76, 0.5], [79, 1], [84, 1], [83, 0.5], [79, 0.5], [76, 1], [79, 2]], harmony: [[60, 2], [67, 2], [64, 2], [60, 2]] },
+  tet:       { bpm: 120, voice: 'danTranh', notes: [[72, 1], [76, 1], [79, 1], [81, 1], [79, 1], [76, 1], [74, 1], [76, 2], [74, 1], [72, 1], [74, 1], [76, 1], [79, 2], [76, 1], [74, 1], [72, 2]], harmony: [[60, 4], [65, 4], [62, 4], [67, 4], [60, 4]] },
+  thaythuoc: { bpm: 108, voice: 'musicBox', notes: [[67, 1], [71, 1], [74, 1], [79, 1.5], [76, 0.5], [74, 1], [71, 1], [72, 2]], harmony: [[55, 4], [60, 3], [55, 2]] },
+  phunuqt:   { bpm: 112, voice: 'celesta',  notes: [[69, 1], [72, 1], [76, 1], [79, 1], [76, 1], [74, 1], [72, 2]], harmony: [[57, 4], [62, 2], [60, 2]] },
+  gioto:     { bpm: 92,  voice: 'danTranh', notes: [[67, 1.5], [69, 0.5], [72, 1], [74, 1], [72, 1], [69, 1], [67, 2]], harmony: [[55, 4], [57, 2], [55, 2]] },
+  giaiphong: { bpm: 126, voice: 'bell',     notes: [[67, 0.5], [67, 0.5], [72, 1], [76, 1], [79, 1], [76, 1], [74, 1], [79, 2]], harmony: [[60, 4], [64, 2], [67, 2]] },
+  laodong:   { bpm: 122, voice: 'celesta',  notes: [[69, 1], [72, 1], [74, 1], [76, 1], [74, 1], [72, 1], [69, 2]], harmony: [[57, 4], [62, 2], [57, 2]] },
+  quockhanh: { bpm: 118, voice: 'bell',     notes: [[72, 1], [72, 0.5], [74, 0.5], [76, 1], [79, 1.5], [76, 0.5], [74, 1], [72, 2]], harmony: [[60, 4], [65, 2], [60, 2]] },
+  trungthu:  { bpm: 96,  voice: 'danTranh', notes: [[72, 1], [76, 1], [79, 1], [76, 1], [74, 1], [72, 1], [69, 1], [72, 2], [74, 1], [76, 1], [74, 1], [69, 1], [67, 3]], harmony: [[60, 4], [57, 4], [62, 4], [55, 4]] },
+  phunuvn:   { bpm: 108, voice: 'musicBox', notes: [[72, 1], [74, 1], [76, 1], [79, 1], [76, 1], [74, 1], [72, 2]], harmony: [[60, 4], [64, 2], [60, 2]] },
+  nhagiao:   { bpm: 100, voice: 'musicBox', notes: [[69, 1], [72, 1], [74, 1], [76, 1], [74, 1], [72, 1], [71, 2]], harmony: [[57, 4], [62, 2], [59, 2]] },
+  qdnd:      { bpm: 116, voice: 'bell',     notes: [[67, 1], [72, 1], [76, 1], [79, 1], [76, 1], [72, 1], [74, 2]], harmony: [[55, 4], [60, 2], [55, 2]] },
+  xmas:      { bpm: 112, voice: 'celesta',  notes: [[64, 1], [64, 1], [64, 2], [64, 1], [64, 1], [64, 2], [64, 1], [67, 1], [60, 1.5], [62, 0.5], [64, 4]], harmony: [[60, 4], [60, 4], [60, 4], [60, 4]] },
 };
-const themeMusicState = { playing: false, theme: '', playedFor: '', pending: '' };
+function loadThemeMusicMuted() {
+  try { return localStorage.getItem(THEME_MUSIC_MUTED_KEY) === '1'; } catch (e) { return false; }
+}
+function saveThemeMusicMuted(muted) {
+  try { localStorage.setItem(THEME_MUSIC_MUTED_KEY, muted ? '1' : '0'); } catch (e) {}
+}
+const themeMusicState = { playing: false, theme: '', playedFor: '', pending: '', muted: loadThemeMusicMuted() };
 let themeCtx = null;
 let themeMaster = null;
 let themeStopTimer = null;
@@ -8692,6 +9014,18 @@ function themeMusicSeconds(t) {
   const spec = THEME_MUSIC[t];
   if (!spec) return 0;
   return (spec.notes.reduce((a, n) => a + n[1], 0) * 60) / spec.bpm;
+}
+function syncThemeMusicButtons() {
+  const muted = themeMusicState.muted;
+  const bBtn = $('theme-banner-music');
+  if (bBtn) {
+    bBtn.classList.toggle('is-muted', muted);
+    bBtn.textContent = muted ? '🔇' : '🎵';
+  }
+  const cBtn = $('theme-card-music');
+  if (cBtn) {
+    cBtn.textContent = muted ? '🔇 Đã tắt nhạc' : (themeMusicState.playing ? '⏹ Tắt nhạc' : '🎵 Nghe nhạc');
+  }
 }
 function stopThemeMusic(fadeSec) {
   if (themeStopTimer) { clearTimeout(themeStopTimer); themeStopTimer = null; }
@@ -8710,58 +9044,157 @@ function stopThemeMusic(fadeSec) {
       setTimeout(() => { try { m.disconnect(); } catch (e) { /* bỏ qua */ } }, (f + 0.1) * 1000);
     } catch (e) { /* bỏ qua */ }
   }
+  syncThemeMusicButtons();
 }
-function playThemeMusic(t) {
-  const spec = THEME_MUSIC[t];
-  if (!spec) return;
+function playThemeChime() {
+  if (themeMusicState.muted) return;
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return;
+  try {
+    if (!themeCtx || themeCtx.state === 'closed') themeCtx = new AC();
+    if (themeCtx.state === 'suspended') themeCtx.resume().catch(() => {});
+    const now = themeCtx.currentTime;
+    const g = themeCtx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.08, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+    const o = themeCtx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(880, now);
+    o.frequency.exponentialRampToValueAtTime(1318.5, now + 0.18);
+    o.connect(g);
+    g.connect(themeCtx.destination);
+    o.start(now);
+    o.stop(now + 0.46);
+  } catch (e) {}
+}
+function scheduleThemeVoice(ctx, dest, list, spb, oscType, peakGain) {
+  let at = ctx.currentTime + 0.06;
+  (list || []).forEach((pair) => {
+    const midi = pair[0];
+    const dur = pair[1] * spb;
+    if (midi > 0) {
+      const fr = 440 * Math.pow(2, (midi - 69) / 12);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(peakGain, at + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + Math.max(0.12, dur * 0.92));
+      const o1 = ctx.createOscillator();
+      o1.type = oscType;
+      o1.frequency.value = fr;
+      o1.connect(g);
+      const o2 = ctx.createOscillator();
+      o2.type = 'sine';
+      o2.frequency.value = fr * (oscType === 'triangle' ? 1 : 2);
+      const g2 = ctx.createGain();
+      g2.gain.value = 0.25;
+      o2.connect(g2);
+      g2.connect(g);
+      g.connect(dest);
+      o1.start(at);
+      o2.start(at);
+      o1.stop(at + dur);
+      o2.stop(at + dur);
+    }
+    at += dur;
+  });
+}
+function playThemeMusic(t, forcePlay) {
+  const spec = THEME_MUSIC[t];
+  if (!spec) return;
+  if (themeMusicState.muted && !forcePlay) return;
+  if (forcePlay && themeMusicState.muted) {
+    themeMusicState.muted = false;
+    saveThemeMusicMuted(false);
+  }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) { syncThemeMusicButtons(); return; }
   stopThemeMusic();
   try {
     if (!themeCtx || themeCtx.state === 'closed') themeCtx = new AC();
     if (themeCtx.state === 'suspended') {
       themeMusicState.pending = t;
       themeCtx.resume().catch(() => {});
-      if (themeCtx.state !== 'running') return; /* chờ lần chạm đầu tiên */
+      if (themeCtx.state !== 'running') { syncThemeMusicButtons(); return; }
     }
     themeMusicState.pending = '';
     themeMaster = themeCtx.createGain();
     themeMaster.gain.value = 0.14;
-    themeMaster.connect(themeCtx.destination);
+    let outNode = themeMaster;
+    if (typeof themeCtx.createBiquadFilter === 'function') {
+      const lp = themeCtx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 2600;
+      themeMaster.connect(lp);
+      lp.connect(themeCtx.destination);
+      outNode = themeMaster;
+    } else {
+      themeMaster.connect(themeCtx.destination);
+    }
     const spb = 60 / spec.bpm;
-    let at = themeCtx.currentTime + 0.06;
-    spec.notes.forEach((pair) => {
-      const midi = pair[0];
-      const dur = pair[1] * spb;
-      if (midi > 0) {
-        const fr = 440 * Math.pow(2, (midi - 69) / 12);
-        const g = themeCtx.createGain();
-        g.gain.setValueAtTime(0.0001, at);
-        g.gain.exponentialRampToValueAtTime(0.55, at + 0.03);
-        g.gain.exponentialRampToValueAtTime(0.0001, at + Math.max(0.12, dur * 0.92));
-        const o1 = themeCtx.createOscillator();
-        o1.type = 'triangle';
-        o1.frequency.value = fr;
-        o1.connect(g);
-        const o2 = themeCtx.createOscillator();
-        o2.type = 'sine';
-        o2.frequency.value = fr;
-        const g2 = themeCtx.createGain();
-        g2.gain.value = 0.35;
-        o2.connect(g2);
-        g2.connect(g);
-        g.connect(themeMaster);
-        o1.start(at);
-        o2.start(at);
-        o1.stop(at + dur);
-        o2.stop(at + dur);
-      }
-      at += dur;
-    });
+    const oscType = spec.voice === 'bell' ? 'sine' : (spec.voice === 'danTranh' ? 'triangle' : 'triangle');
+    scheduleThemeVoice(themeCtx, outNode, spec.notes, spb, oscType, 0.55);
+    if (Array.isArray(spec.harmony) && spec.harmony.length) {
+      scheduleThemeVoice(themeCtx, outNode, spec.harmony, spb, 'sine', 0.2);
+    }
     themeMusicState.playing = true;
     themeMusicState.theme = t;
-    themeStopTimer = setTimeout(() => stopThemeMusic(0.5), themeMusicSeconds(t) * 1000 + 60);
+    themeStopTimer = setTimeout(() => stopThemeMusic(0.5), themeMusicSeconds(t) * 1000 + 80);
   } catch (e) { /* thiết bị không phát được tiếng: bỏ qua, không làm hỏng app */ }
+  syncThemeMusicButtons();
+}
+
+function clearThemeCardTimer() {
+  if (themeCardAutoTimer) { clearTimeout(themeCardAutoTimer); themeCardAutoTimer = null; }
+}
+function closeThemeCard() {
+  clearThemeCardTimer();
+  const modal = $('theme-card-modal');
+  if (modal) modal.classList.add('hidden');
+}
+function openThemeCard(t, isAuto) {
+  const key = t || themeForDate(new Date());
+  const cfg = THEME_CARD_CONFIG[key];
+  const modal = $('theme-card-modal');
+  if (!cfg || !modal) return;
+  clearThemeCardTimer();
+  if ($('theme-card-art')) $('theme-card-art').textContent = cfg.art;
+  if ($('theme-card-title')) $('theme-card-title').textContent = cfg.title;
+  if ($('theme-card-msg')) $('theme-card-msg').textContent = getThemeGreeting(key, new Date(), typeof currentOperator !== 'undefined' ? currentOperator : '');
+  const fortune = $('theme-card-fortune');
+  if (fortune) { fortune.classList.add('hidden'); fortune.textContent = ''; }
+  if ($('theme-card-act')) $('theme-card-act').textContent = cfg.actionLabel;
+  modal.dataset.theme = key;
+  modal.classList.remove('hidden');
+  syncThemeMusicButtons();
+  if (isAuto) {
+    themeCardAutoTimer = setTimeout(closeThemeCard, 7000);
+  }
+}
+function markThemeCardSeen(t) {
+  try {
+    const key = LabStore.localDayKey(new Date()) + ':' + t;
+    localStorage.setItem(THEME_CARD_SEEN_KEY, key);
+  } catch (e) {}
+}
+function hasSeenThemeCardToday(t) {
+  try {
+    return localStorage.getItem(THEME_CARD_SEEN_KEY) === (LabStore.localDayKey(new Date()) + ':' + t);
+  } catch (e) { return false; }
+}
+function maybeAutoShowThemeCard(t) {
+  if (!t || !THEME_CARD_CONFIG[t]) return false;
+  if (typeof currentOperator === 'undefined' || !currentOperator) return false;
+  if (hasSeenThemeCardToday(t)) return false;
+  const alarm = $('alarm-banner');
+  if (alarm && !alarm.classList.contains('hidden')) return false;
+  const scanner = $('scanner-modal');
+  if (scanner && !scanner.classList.contains('hidden')) return false;
+  const voiceSheet = $('voice-sheet');
+  if (voiceSheet && !voiceSheet.classList.contains('hidden')) return false;
+  markThemeCardSeen(t);
+  openThemeCard(t, true);
+  return true;
 }
 
 /* Tắt lời chúc chỉ là TẠM THỜI (v63, đúng ý Minh chốt 2026-11-08): bấm ✕
@@ -8771,7 +9204,10 @@ let bannerDismissedTheme = '';
 let lastThemeApplied = null;
 function applyTheme() {
   const t = themeForDate(new Date());
-  if (lastThemeApplied !== null && t !== lastThemeApplied) bannerDismissedTheme = '';
+  if (lastThemeApplied !== null && t !== lastThemeApplied) {
+    bannerDismissedTheme = '';
+    closeThemeCard();
+  }
   lastThemeApplied = t;
   THEME_KEYS.forEach((k) => document.body.classList.toggle('theme-' + k, t === k));
   renderThemeDecor(t);
@@ -8780,36 +9216,97 @@ function applyTheme() {
   const show = !!t && bannerDismissedTheme !== t;
   banner.classList.toggle('hidden', !show);
   if (show) {
-    $('theme-banner-text').textContent = THEME_GREETINGS[t];
+    $('theme-banner-text').textContent = getThemeGreeting(t, new Date(), typeof currentOperator !== 'undefined' ? currentOperator : '');
     const d = THEME_DECOR[t] || { l: '', r: '' };
     $('theme-banner-decor-l').textContent = d.l;
     $('theme-banner-decor-r').textContent = d.r;
   }
-  /* Nhạc đệm (v64): phát một lần cho mỗi lần lời chúc hiện */
+  /* Nhạc đệm (v64, nâng cấp v133): phát một lần cho mỗi lần lời chúc hiện nếu chưa tắt tiếng */
   const musicKey = show && THEME_MUSIC[t] ? t : '';
   if (musicKey) {
     if (themeMusicState.playedFor !== musicKey) {
       themeMusicState.playedFor = musicKey;
-      playThemeMusic(musicKey);
+      if (!themeMusicState.muted) playThemeMusic(musicKey);
     }
   } else {
     themeMusicState.playedFor = '';
     themeMusicState.pending = '';
     if (themeMusicState.playing) stopThemeMusic();
   }
+  syncThemeMusicButtons();
 }
 function initTheme() {
   const close = $('theme-banner-close');
-  if (close) close.addEventListener('click', () => {
+  if (close) close.addEventListener('click', (e) => {
+    e.stopPropagation();
     bannerDismissedTheme = themeForDate(new Date());
     applyTheme();
+  });
+  const mainBtn = $('theme-banner-main');
+  if (mainBtn) mainBtn.addEventListener('click', () => {
+    const t = themeForDate(new Date());
+    if (t) openThemeCard(t, false);
+  });
+  const burstBtn = $('theme-banner-burst');
+  if (burstBtn) burstBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    triggerThemeBurst(themeForDate(new Date()));
+    playThemeChime();
+  });
+  const musicBtn = $('theme-banner-music');
+  if (musicBtn) musicBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const t = themeForDate(new Date());
+    if (themeMusicState.playing) {
+      themeMusicState.muted = true;
+      saveThemeMusicMuted(true);
+      stopThemeMusic(0.15);
+    } else if (t && THEME_MUSIC[t]) {
+      playThemeMusic(t, true);
+    }
+  });
+  const cardModal = $('theme-card-modal');
+  if (cardModal) cardModal.addEventListener('click', (e) => {
+    if (e.target === cardModal) closeThemeCard();
+  });
+  if ($('theme-card-close')) $('theme-card-close').addEventListener('click', closeThemeCard);
+  if ($('theme-card-act')) $('theme-card-act').addEventListener('click', () => {
+    clearThemeCardTimer();
+    const t = (cardModal && cardModal.dataset.theme) || themeForDate(new Date());
+    const cfg = THEME_CARD_CONFIG[t];
+    const fortune = $('theme-card-fortune');
+    if (cfg && fortune && Array.isArray(cfg.fortunes) && cfg.fortunes.length) {
+      fortune.textContent = cfg.fortunes[Math.floor(Math.random() * cfg.fortunes.length)];
+      fortune.classList.remove('hidden');
+    }
+    triggerThemeBurst(t);
+    playThemeChime();
+  });
+  if ($('theme-card-music')) $('theme-card-music').addEventListener('click', () => {
+    clearThemeCardTimer();
+    const t = (cardModal && cardModal.dataset.theme) || themeForDate(new Date());
+    if (themeMusicState.playing) {
+      themeMusicState.muted = true;
+      saveThemeMusicMuted(true);
+      stopThemeMusic(0.15);
+    } else if (t && THEME_MUSIC[t]) {
+      playThemeMusic(t, true);
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && cardModal && !cardModal.classList.contains('hidden')) closeThemeCard();
   });
   /* Nếu nhạc đang chờ vì trình duyệt chặn autoplay, phát ở lần chạm đầu tiên */
   ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => window.addEventListener(ev, () => {
     const p = themeMusicState.pending;
-    if (p && themeMusicState.playedFor === p && themeForDate(new Date()) === p) playThemeMusic(p);
+    if (p && !themeMusicState.muted && themeMusicState.playedFor === p && themeForDate(new Date()) === p) playThemeMusic(p);
   }, { passive: true }));
   applyTheme();
+  /* Không tự bật popup che màn hình nếu đang chạy test/mở báo động; chỉ tự hiện khi đủ điều kiện */
+  setTimeout(() => {
+    const t = themeForDate(new Date());
+    if (t && !bannerDismissedTheme) maybeAutoShowThemeCard(t);
+  }, 450);
 }
 
 /* ================= Đồng bộ LAN (v87) =================
@@ -10271,7 +10768,14 @@ function init() {
     if (shown.length) openForm(shown[0].uid);
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') { timerTick(); manageWakeLock(); }
+    if (document.visibilityState === 'visible') {
+      timerTick();
+      manageWakeLock();
+      if (typeof syncThemeCanvasPause === 'function') syncThemeCanvasPause();
+    } else {
+      if (typeof stopThemeMusic === 'function') stopThemeMusic(0.1);
+      if (typeof syncThemeCanvasPause === 'function') syncThemeCanvasPause();
+    }
   });
   $('btn-audit').addEventListener('click', () => switchView('audit'));
   /* F33: tab Lưu mẫu */

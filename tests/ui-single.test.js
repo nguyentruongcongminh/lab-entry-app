@@ -660,7 +660,7 @@ const todayCode = (tail, hyphen) => {
     assert.ok($('group-pending').classList.contains('hidden'));
   });
 
-  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v132 và precache đúng URL ?v=132 (v24)', () => {
+  test('PWA: trang khai manifest + theme-color; manifest hợp lệ, có icon 192/512/maskable; sw.js đúng phiên bản v133 và precache đúng URL ?v=133 (v24)', () => {
     const link = document.querySelector('link[rel="manifest"]');
     assert.ok(link, 'phải có thẻ link manifest');
     assert.strictEqual(link.getAttribute('href'), 'manifest.webmanifest');
@@ -680,8 +680,8 @@ const todayCode = (tail, hyphen) => {
     for (const ic of man.icons) assert.ok(fs.existsSync(path.join(root, ic.src)), 'thiếu file icon ' + ic.src);
     assert.ok(fs.existsSync(path.join(root, 'apple-touch-icon.png')), 'thiếu apple-touch-icon.png');
     const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-    assert.ok(sw.includes("const VERSION = 'v132'"), 'sw.js phải gắn VERSION v132');
-    for (const a of ['styles.css?v=132', 'print.css?v=132', 'config.js?v=132', 'store.js?v=132', 'sync-core.js?v=132', 'tray-core.js?v=132', 'sync.js?v=132', 'voice-core.js?v=132', 'app.js?v=132', 'voice-ctrl.js?v=132', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
+    assert.ok(sw.includes("const VERSION = 'v133'"), 'sw.js phải gắn VERSION v133');
+    for (const a of ['styles.css?v=133', 'print.css?v=133', 'config.js?v=133', 'store.js?v=133', 'sync-core.js?v=133', 'tray-core.js?v=133', 'sync.js?v=133', 'voice-core.js?v=133', 'app.js?v=133', 'voice-ctrl.js?v=133', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) {
       assert.ok(sw.includes(a), 'sw.js phải precache ' + a);
     }
     assert.ok(!sw.includes('mascot.js'), 'sw.js không còn precache mascot.js');
@@ -2022,6 +2022,9 @@ const todayCode = (tail, hyphen) => {
 
     /* v60: thêm 8 ngày lễ — dương lịch đúng ngày, Giỗ Tổ theo âm lịch,
        22/12 Quân đội thắng khoảng Giáng Sinh */
+    /* v133: thêm Tết Dương lịch 1/1 & Quốc Khánh 2/9 (tổng 13 lễ) */
+    assert.strictEqual(w10.eval('themeForDate(new Date(2026, 0, 1))'), 'newyear', '1/1 -> Tết Dương lịch');
+    assert.strictEqual(w10.eval('themeForDate(new Date(2026, 8, 2))'), 'quockhanh', '2/9 -> Quốc Khánh');
     assert.strictEqual(w10.eval('themeForDate(new Date(2027, 1, 27))'), 'thaythuoc', '27/2 -> Thầy thuốc VN');
     assert.strictEqual(w10.eval('themeForDate(new Date(2026, 2, 8))'), 'phunuqt', '8/3 -> Quốc tế Phụ nữ');
     assert.strictEqual(w10.eval('themeForDate(new Date(2026, 3, 26))'), 'gioto', '26/4/2026 = 10/3 âm -> Giỗ Tổ');
@@ -2076,9 +2079,11 @@ const todayCode = (tail, hyphen) => {
     assert.ok(Math.max(...lefts) >= 85, 'có hoa rơi ở phía phải');
     assert.ok(lefts.filter((x) => x < 34).length >= 2, 'một phần ba trái màn hình có ít nhất 2 hoa');
 
-    /* v64b: nhạc đệm chỉ cho Tết / Giáng Sinh / Trung Thu, dài 6–11 giây,
-       phát/dừng an toàn cả khi máy không có WebAudio (jsdom) */
-    assert.strictEqual(JSON.stringify(w10.eval('Object.keys(THEME_MUSIC).sort()')), JSON.stringify(['tet', 'trungthu', 'xmas']), 'đúng 3 chủ đề có nhạc');
+    /* v133: đủ 13 lễ có nhạc hòa âm 2 bè, an toàn khi không có WebAudio (jsdom) */
+    const musicKeys = w10.eval('Object.keys(THEME_MUSIC).sort()');
+    const allThemeKeys = w10.eval('THEME_KEYS.slice().sort()');
+    assert.strictEqual(JSON.stringify(musicKeys), JSON.stringify(allThemeKeys), 'đủ 13 chủ đề đều có nhạc');
+    assert.strictEqual(musicKeys.length, 13, 'tổng 13 chủ đề lễ hội');
     for (const k of ['tet', 'xmas', 'trungthu']) {
       const sec = w10.eval(`themeMusicSeconds('${k}')`);
       assert.ok(sec >= 6 && sec <= 11, `nhạc ${k} dài ~10 giây (thực tế ${sec.toFixed(1)}s)`);
@@ -2086,6 +2091,16 @@ const todayCode = (tail, hyphen) => {
     }
     w10.eval("playThemeMusic('tet'); stopThemeMusic();");
     assert.strictEqual(w10.eval('themeMusicState.playing'), false, 'không có WebAudio thì không phát, không lỗi');
+
+    /* v133: Thiệp mở ca tương tác + nút bắn hiệu ứng/nhạc trên dải chúc */
+    assert.ok(d10.getElementById('theme-banner-burst') && d10.getElementById('theme-banner-music'), 'banner có nút bắn hiệu ứng và bật/tắt nhạc');
+    w10.eval("themeForDate = () => 'tet'; applyTheme(); openThemeCard('tet', false);");
+    assert.ok(!d10.getElementById('theme-card-modal').classList.contains('hidden'), 'mở được thiệp lễ hội');
+    d10.getElementById('theme-card-act').click();
+    assert.ok(!d10.getElementById('theme-card-fortune').classList.contains('hidden') && d10.getElementById('theme-card-fortune').textContent.length > 5, 'bốc lì xì hiện lời chúc');
+    d10.getElementById('theme-card-close').click();
+    assert.ok(d10.getElementById('theme-card-modal').classList.contains('hidden'), 'đóng được thiệp lễ hội');
+    assert.ok(w10.eval("getThemeGreeting('tet', new Date(2026, 1, 17, 9, 0), 'Minh').includes('KTV Minh')"), 'lời chúc gọi tên KTV trực');
 
     w10.eval("themeForDate = () => 'trungthu'; applyTheme();");
     assert.ok(!banner.classList.contains('hidden'), 'Trung Thu lời chúc hiện bình thường');
@@ -2119,7 +2134,7 @@ const todayCode = (tail, hyphen) => {
 
     /* Thanh ứng dụng: logo + tên bản; hai trang con bỏ tiêu đề h2 cũ */
     assert.ok($96('app-bar'), 'có thanh ứng dụng ở đầu app');
-    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v132', 'thanh ứng dụng mang tên bản');
+    assert.strictEqual(d96.querySelector('#app-bar .app-version').textContent, 'LabEntry v133', 'thanh ứng dụng mang tên bản');
     assert.ok(!d96.querySelector('#view-display .page-title') && !d96.querySelector('#view-export .page-title'), 'bỏ h2 tiêu đề trang ở Giao diện + Lọc');
 
     /* Avatar KTV trực: chữ cái đầu của tên riêng + màu nền theo tên */
@@ -4890,20 +4905,23 @@ test('F34 (v67): chữ ký KTV — lưu trong hồ sơ KTV, đi theo sao lưu, g
     dom130.window.close();
   });
 
-  test('v131-v132: cầu nối STT native Android, tích hợp giọng nói giới hạn 1 trường & bỏ chế độ Bot', async () => {
+  test('v131-v133: cầu nối STT/TTS tối ưu native Android, mở lại nhập giọng nói nhiều trường & bỏ chế độ Bot', async () => {
     const sttBridgeJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'LabSttBridge.java'), 'utf8');
+    const ttsBridgeJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'LabTtsBridge.java'), 'utf8');
     const mainActivityJava = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'java', 'vn', 'labentry', 'app', 'MainActivity.java'), 'utf8');
     const manifestXml = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
     const androidGradle = fs.readFileSync(path.join(__dirname, '..', 'android-shell', 'android', 'app', 'build.gradle'), 'utf8');
 
-    assert.ok(sttBridgeJava.includes('SpeechRecognizer') && sttBridgeJava.includes('__onNativeSttEvent') && sttBridgeJava.includes('RECORD_AUDIO'),
-      'LabSttBridge.java phải bọc SpeechRecognizer và phát sự kiện về __onNativeSttEvent');
+    assert.ok(sttBridgeJava.includes('SpeechRecognizer') && sttBridgeJava.includes('__onNativeSttEvent') && sttBridgeJava.includes('RECORD_AUDIO') && sttBridgeJava.includes('CONFIDENCE_SCORES') && sttBridgeJava.includes('EXTRA_PREFER_OFFLINE') && sttBridgeJava.includes('isOnDeviceAvailable'),
+      'LabSttBridge.java phải hỗ trợ confidence, preferOffline, maxResults & on-device check');
+    assert.ok(ttsBridgeJava.includes('runDirectSequence') && ttsBridgeJava.includes('restoreAudioIfGenMatches'),
+      'LabTtsBridge.java phải có nhánh direct TTS độ trễ thấp và nhả AudioFocus trước khi báo done');
     assert.ok(mainActivityJava.includes('LabSttNative') && mainActivityJava.includes('requestAudioForStt') && mainActivityJava.includes('7003'),
       'MainActivity.java phải gắn cầu nối LabSttNative và xin quyền RECORD_AUDIO');
     assert.ok(manifestXml.includes('android.permission.RECORD_AUDIO') && manifestXml.includes('android.speech.RecognitionService'),
       'AndroidManifest.xml phải khai báo RECORD_AUDIO và truy vấn RecognitionService');
-    assert.ok(androidGradle.includes('versionCode 15') && androidGradle.includes('1.0.0-trial15'),
-      'build.gradle phải lên versionCode 15 / 1.0.0-trial15');
+    assert.ok(androidGradle.includes('versionCode 16') && androidGradle.includes('1.0.0-trial16'),
+      'build.gradle phải lên versionCode 16 / 1.0.0-trial16');
 
     const dom131 = new JSDOM(htmlText, {
       url: 'file://' + htmlPath,

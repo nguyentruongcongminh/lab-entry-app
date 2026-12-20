@@ -11,22 +11,22 @@
  *   nên người dùng mở app là gặp bản mới nhất, dữ liệu localStorage không
  *   bị đụng tới (cache này chỉ chứa file chương trình).
  */
-const VERSION = 'v132';
+const VERSION = 'v133';
 const CACHE = 'labentry-' + VERSION;
 
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=132',
-  './print.css?v=132',
-  './config.js?v=132',
-  './store.js?v=132',
-  './sync-core.js?v=132',
-  './tray-core.js?v=132',
-  './sync.js?v=132',
-  './voice-core.js?v=132',
-  './app.js?v=132',
-  './voice-ctrl.js?v=132',
+  './styles.css?v=133',
+  './print.css?v=133',
+  './config.js?v=133',
+  './store.js?v=133',
+  './sync-core.js?v=133',
+  './tray-core.js?v=133',
+  './sync.js?v=133',
+  './voice-core.js?v=133',
+  './app.js?v=133',
+  './voice-ctrl.js?v=133',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',

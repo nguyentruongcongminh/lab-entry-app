@@ -1113,24 +1113,123 @@ svg { width: 24px; height: 24px; display: block; }
 /* Tab Giao diện (v59): vùng đệm cho các thẻ tùy chỉnh */
 .display-wrap { padding: 2px 12px 0; }
 
-/* ===== F33: Chủ đề lễ hội (ý tưởng 14) =====
-   Chỉ đổi biến màu chủ đạo + dải lời chúc mỏng trên cùng; không đổi bố cục,
-   không đụng bản in (dải chúc là con trực tiếp của body, print.css tự ẩn). */
+/* ===== F33: Chủ đề lễ hội (ý tưởng 14, nâng cấp v133: 13 lễ, 3 lớp hiệu ứng) =====
+   Chỉ đổi biến màu chủ đạo + dải lời chúc tương tác + canvas/huy hiệu + thiệp mở ca;
+   không đổi bố cục, không đụng bản in (con trực tiếp của body, print.css tự ẩn). */
 .theme-banner {
-  display: flex; align-items: center; justify-content: center; gap: 8px;
-  padding: 6px 10px; font-size: 13.5px; font-weight: 700; text-align: center;
+  position: relative; overflow: hidden;
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 5px 8px 5px 10px; font-size: 13.5px; font-weight: 700; text-align: center;
 }
-.theme-banner button { color: inherit; opacity: .8; font-size: 13px; padding: 2px 7px; }
-.theme-banner-decor { font-size: 16px; line-height: 1; }
-/* Lớp trang trí lễ hội (v61): góc dưới trái + hiệu ứng rơi (hoa đào, tuyết).
-   Thuần trang trí: không nhận thao tác (pointer-events none), nằm dưới
-   linh vật và các hộp thoại; là con của body nên print.css tự ẩn khi in. */
+.theme-banner-bg {
+  position: absolute; inset: 0; pointer-events: none; opacity: .28;
+  background: linear-gradient(110deg, transparent 22%, rgba(255,255,255,.55) 48%, transparent 74%);
+  background-size: 220% 100%;
+  animation: banner-sheen 4.8s ease-in-out infinite;
+}
+@keyframes banner-sheen { 0% { background-position: 140% 0; } 100% { background-position: -80% 0; } }
+.theme-banner-main {
+  position: relative; z-index: 1; flex: 1 1 auto; min-width: 0;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  padding: 2px 4px; border: none; background: transparent; color: inherit;
+  font: inherit; text-align: center; cursor: pointer;
+}
+.theme-banner-main:active { transform: scale(.98); }
+.theme-banner-actions { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 3px; flex: none; }
+.theme-banner-act {
+  color: inherit; opacity: .9; font-size: 13px; line-height: 1;
+  width: 28px; height: 28px; padding: 0; border-radius: 50%;
+  border: 1px solid rgba(255,255,255,.28); background: rgba(0,0,0,.14);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.theme-banner-act.is-muted { opacity: .5; text-decoration: line-through; }
+.theme-banner-act:active { transform: scale(.92); }
+.theme-banner-decor { font-size: 16px; line-height: 1; flex: none; }
+/* Lớp trang trí lễ hội (v61, nâng cấp v133): canvas đa tầng + dải đèn/ECG + huy hiệu tương tác góc dưới trái. */
 .theme-decor { position: fixed; inset: 0; pointer-events: none; z-index: 15; overflow: hidden; }
+.theme-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.theme-decor.canvas-active .decor-fall { display: none; }
+.theme-garland {
+  position: fixed; left: 0; right: 0; top: 0; height: 6px; pointer-events: none; opacity: .85;
+  z-index: 1;
+}
+.theme-garland.garland-lights {
+  height: 10px;
+  background-image:
+    radial-gradient(circle at 12px 4px, #ffeb3b 0 2.6px, rgba(255,235,59,0) 5.5px),
+    radial-gradient(circle at 38px 5px, #ff5252 0 2.6px, rgba(255,82,82,0) 5.5px),
+    radial-gradient(circle at 64px 4px, #69f0ae 0 2.6px, rgba(105,240,174,0) 5.5px),
+    radial-gradient(circle at 90px 5px, #40c4ff 0 2.6px, rgba(64,196,255,0) 5.5px);
+  background-size: 104px 10px; background-repeat: repeat-x;
+  animation: garland-twinkle 2.2s ease-in-out infinite alternate;
+}
+@keyframes garland-twinkle { from { opacity: .65; filter: brightness(.92); } to { opacity: 1; filter: brightness(1.18); } }
+.theme-garland.garland-gold {
+  height: 3px;
+  background: linear-gradient(90deg, rgba(255,215,0,.2), #ffd54f, #ff8f00, #ffd54f, rgba(255,215,0,.2));
+}
+.theme-garland.garland-ecg {
+  height: 14px; opacity: .55;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='14' viewBox='0 0 120 14'%3E%3Cpath d='M0 8h28l4-5 5 10 5-12 4 7h74' fill='none' stroke='%230e8a6d' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") repeat-x;
+  animation: ecg-scroll 4s linear infinite;
+}
+@keyframes ecg-scroll { from { background-position: 0 0; } to { background-position: 120px 0; } }
 @keyframes decor-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
-.decor-bl { position: absolute; left: 12px; bottom: 86px; font-size: 34px; line-height: 1; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .25)); animation: decor-bob 3.2s ease-in-out infinite; }
+.decor-bl {
+  position: absolute; left: 12px; bottom: 86px; width: 46px; height: 46px;
+  border-radius: 50%; border: 1.5px solid rgba(255,255,255,.78);
+  background: rgba(255,255,255,.86); box-shadow: 0 4px 12px rgba(0,0,0,.22);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 26px; line-height: 1; padding: 0; pointer-events: auto; cursor: pointer;
+  animation: decor-bob 3.2s ease-in-out infinite;
+}
+.decor-bl:active { transform: scale(.92); }
 .decor-fall { position: absolute; top: -6vh; line-height: 1; animation-name: decor-fall; animation-timing-function: linear; animation-iteration-count: infinite; }
+.decor-fall.rise { top: auto; bottom: -6vh; animation-name: decor-rise; }
 @keyframes decor-fall { to { transform: translate3d(4vw, 114vh, 0) rotate(320deg); } }
-@media (prefers-reduced-motion: reduce) { .decor-fall { display: none; } .decor-bl { animation: none; } }
+@keyframes decor-rise { to { transform: translate3d(-4vw, -114vh, 0) rotate(-18deg); } }
+body.no-anim .decor-fall, body.no-anim .theme-canvas { display: none; }
+body.no-anim .decor-bl, body.no-anim .theme-banner-bg, body.no-anim .theme-garland { animation: none; }
+body.kb-open .decor-bl, body.on-form-view .decor-bl, body.on-scanner-view .decor-bl { display: none !important; }
+body.dark .decor-bl { background: rgba(28,31,36,.88); border-color: rgba(255,255,255,.22); }
+
+/* Thiệp mở ca lễ hội (con trực tiếp của body -> print.css tự ẩn) */
+.theme-card-modal {
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; align-items: center; justify-content: center; padding: 18px;
+  background: rgba(10,18,28,.54); backdrop-filter: blur(2px);
+}
+.theme-card-box {
+  position: relative; width: 100%; max-width: 360px;
+  background: var(--card); color: var(--text);
+  border: 2px solid var(--blue); border-radius: 18px;
+  padding: 20px 18px 16px; text-align: center;
+  box-shadow: 0 18px 42px rgba(0,0,0,.32);
+}
+body:not(.no-anim) .theme-card-modal:not(.hidden) .theme-card-box { animation: cardPop .26s ease-out; }
+@keyframes cardPop { from { opacity: 0; transform: scale(.92) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+.theme-card-close {
+  position: absolute; top: 8px; right: 8px; width: 32px; height: 32px;
+  border-radius: 50%; border: 1px solid var(--line); background: var(--bg); color: var(--text);
+  font-size: 14px; cursor: pointer;
+}
+.theme-card-art { font-size: 46px; line-height: 1.15; margin-bottom: 6px; min-height: 54px; display: flex; align-items: center; justify-content: center; }
+.theme-card-title { margin: 0 0 6px; font-size: 18px; font-weight: 800; color: var(--blue-dark); }
+.theme-card-msg { margin: 0 0 12px; font-size: 14px; line-height: 1.48; color: var(--text); }
+.theme-card-fortune {
+  margin: 0 0 12px; padding: 10px 12px; border-radius: 12px;
+  background: #fff8e1; border: 1.5px dashed #f59e0b; color: #7c3a00;
+  font-size: 14px; font-weight: 700; line-height: 1.45;
+}
+body.dark .theme-card-fortune { background: #332611; border-color: #ffa726; color: #ffe082; }
+body:not(.no-anim) .theme-card-fortune:not(.hidden) { animation: cardPop .22s ease-out; }
+.theme-card-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.theme-card-actions button { flex: 1 1 120px; }
+@media (prefers-reduced-motion: reduce) {
+  .decor-fall, .theme-canvas { display: none; }
+  .decor-bl, .theme-banner-bg, .theme-garland { animation: none; }
+  .theme-card-box, .theme-card-fortune { animation: none !important; }
+}
 /* ================= v96: giao diện chuyên nghiệp (ý 1, 3, 5, 6, 7) =================
  * Icon SVG nội tuyến thay emoji ở các nút/nhãn chính: một nét vẽ thống
  * nhất, mọi máy hiển thị giống nhau. */
@@ -1211,30 +1310,34 @@ body.dark .status-tag.no-result { background: #2c1e33; color: #ce93d8; }
 body.dark .status-tag.released { background: #1c2e1e; color: #81c784; }
 body.dark .empty-msg { color: var(--muted); }
 
+body.theme-newyear { --blue: #1d4ed8; --blue-dark: #1e3a8a; }
+body.theme-newyear .theme-banner { background: linear-gradient(90deg, #0f172a, #1d4ed8, #0f172a); color: #fde047; }
 body.theme-tet { --blue: #d32f2f; --blue-dark: #a52727; }
-body.theme-tet .theme-banner { background: linear-gradient(90deg, #a52727, #d32f2f); color: #ffe082; }
+body.theme-tet .theme-banner { background: linear-gradient(90deg, #8e1616, #d32f2f, #8e1616); color: #ffe082; }
 body.theme-trungthu { --blue: #31579e; --blue-dark: #1e3a6e; }
-body.theme-trungthu .theme-banner { background: linear-gradient(90deg, #14264d, #1e3a6e); color: #ffd54f; }
+body.theme-trungthu .theme-banner { background: linear-gradient(90deg, #0f1c3d, #1e3a6e, #31579e); color: #ffd54f; }
 body.theme-xmas { --blue: #2e7d32; --blue-dark: #1b5e20; }
-body.theme-xmas .theme-banner { background: linear-gradient(90deg, #1b5e20, #2e7d32); color: #ffffff; }
+body.theme-xmas .theme-banner { background: linear-gradient(90deg, #1b5e20, #2e7d32, #b71c1c); color: #ffffff; }
 body.theme-xmas .fab { background: #c62828; }
-/* v60: thêm 8 ngày lễ (Minh yêu cầu) */
+/* v60: thêm 8 ngày lễ (Minh yêu cầu); v133 thêm Tết Dương lịch (1/1) & Quốc Khánh (2/9) */
 body.theme-thaythuoc { --blue: #0e8a6d; --blue-dark: #0a6b54; }
-body.theme-thaythuoc .theme-banner { background: linear-gradient(90deg, #0a6b54, #0e8a6d); color: #ffffff; }
+body.theme-thaythuoc .theme-banner { background: linear-gradient(90deg, #0a6b54, #0e8a6d, #0a6b54); color: #ffffff; }
 body.theme-phunuqt { --blue: #d6336c; --blue-dark: #b02557; }
-body.theme-phunuqt .theme-banner { background: linear-gradient(90deg, #b02557, #d6336c); color: #ffffff; }
+body.theme-phunuqt .theme-banner { background: linear-gradient(90deg, #9c1f4b, #d6336c, #9c1f4b); color: #ffffff; }
 body.theme-gioto { --blue: #9a6a2f; --blue-dark: #7a5223; }
-body.theme-gioto .theme-banner { background: linear-gradient(90deg, #5f3f1a, #7a5223); color: #ffd54f; }
+body.theme-gioto .theme-banner { background: linear-gradient(90deg, #5f3f1a, #9a6a2f, #5f3f1a); color: #ffd54f; }
 body.theme-giaiphong { --blue: #e03131; --blue-dark: #b01e1e; }
-body.theme-giaiphong .theme-banner { background: linear-gradient(90deg, #b01e1e, #e03131); color: #ffe082; }
+body.theme-giaiphong .theme-banner { background: linear-gradient(90deg, #9c1414, #e03131, #9c1414); color: #ffe082; }
 body.theme-laodong { --blue: #e8590c; --blue-dark: #bf4a08; }
-body.theme-laodong .theme-banner { background: linear-gradient(90deg, #bf4a08, #e8590c); color: #ffffff; }
+body.theme-laodong .theme-banner { background: linear-gradient(90deg, #bf4a08, #e8590c, #bf4a08); color: #ffffff; }
+body.theme-quockhanh { --blue: #c62828; --blue-dark: #8e0000; }
+body.theme-quockhanh .theme-banner { background: linear-gradient(90deg, #8e0000, #da251d, #8e0000); color: #ffeb3b; }
 body.theme-phunuvn { --blue: #9c36b5; --blue-dark: #7d2a91; }
-body.theme-phunuvn .theme-banner { background: linear-gradient(90deg, #7d2a91, #9c36b5); color: #ffffff; }
+body.theme-phunuvn .theme-banner { background: linear-gradient(90deg, #6d2380, #9c36b5, #6d2380); color: #ffffff; }
 body.theme-nhagiao { --blue: #6d4aa0; --blue-dark: #573a82; }
-body.theme-nhagiao .theme-banner { background: linear-gradient(90deg, #573a82, #6d4aa0); color: #ffffff; }
+body.theme-nhagiao .theme-banner { background: linear-gradient(90deg, #4b3171, #6d4aa0, #4b3171); color: #ffffff; }
 body.theme-qdnd { --blue: #59783f; --blue-dark: #476331; }
-body.theme-qdnd .theme-banner { background: linear-gradient(90deg, #3c5229, #476331); color: #ffffff; }
+body.theme-qdnd .theme-banner { background: linear-gradient(90deg, #344723, #59783f, #344723); color: #ffe082; }
 
 /* ===== Bàn phím cảm ứng (v66): chống bàn phím che ô nhập =====
    Ô nhập có đệm cuộn để scrollIntoView không dính sát mép; khi bàn phím
@@ -1789,13 +1892,44 @@ body.dark .vr-mic-badge.listening { background: #3f1818; color: #fca5a5; border-
 .voice-draft-badge { font-size: 12.5px; font-weight: 700; padding: 4px 8px; border-radius: 8px; }
 .voice-draft-badge.auto-neg { background: #e8f5e9; color: #1b5e20; }
 .voice-draft-badge.manual-confirm { background: #fff3e0; color: #b45309; }
-.voice-draft-fields { display: flex; flex-direction: column; gap: 4px; }
+.voice-draft-fields { display: flex; flex-direction: column; gap: 5px; }
+.voice-mode-bar { display: flex; gap: 6px; flex-wrap: wrap; }
+.voice-mode-bar .mini-btn { flex: 1 1 90px; padding: 6px 8px; font-size: 12.5px; font-weight: 700; }
+.voice-mode-bar .mini-btn.active { background: var(--blue); color: #fff; border-color: var(--blue); }
 .voice-draft-row {
-  display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
-  padding: 5px 8px; border-radius: 7px; background: var(--card); font-size: 14px;
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 6px 9px; border-radius: 8px; background: var(--card); font-size: 14px;
+  border: 1.5px solid transparent; transition: border-color .15s, background .15s;
 }
-.voice-draft-row.muted { opacity: 0.72; }
+.voice-draft-row.muted { opacity: 0.78; }
+.voice-draft-row.vd-untouched { border-style: dashed; border-color: var(--line); opacity: 0.85; }
+.voice-draft-row.vd-filled { border-color: rgba(30,136,229,.45); }
+.voice-draft-row.vd-active { border-color: #ef6c00 !important; background: #fff8e1 !important; box-shadow: 0 0 0 2px rgba(239,108,0,.18); }
+.vd-lbl-wrap { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; cursor: pointer; }
+.vd-idx {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 20px; height: 20px; padding: 0 4px; border-radius: 999px;
+  font-size: 11px; font-weight: 800; background: var(--bg); color: var(--blue-dark); border: 1px solid var(--line);
+}
+.vd-ctrl { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.vd-chip {
+  border: 1.5px solid var(--line); background: var(--bg); color: var(--text);
+  border-radius: 7px; padding: 3px 7px; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.vd-chip.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.vd-input {
+  width: 112px; max-width: 44vw; padding: 4px 7px; border-radius: 7px;
+  border: 1.5px solid var(--line); background: var(--bg); color: var(--text); font-size: 13px;
+}
+.vd-tick {
+  border: 1.5px dashed #90a4ae; background: var(--bg); color: var(--muted);
+  border-radius: 7px; padding: 4px 9px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+}
+.vd-tick.on { border-style: solid; border-color: #2e7d32; background: #e8f5e9; color: #1b5e20; }
 .voice-draft-val { font-weight: 800; }
+body.dark .voice-draft-row.vd-active { background: #332611 !important; border-color: #ffa726 !important; }
+body.dark .vd-tick.on { background: #132c19; border-color: #22c55e; color: #86efac; }
+body.dark .voice-mode-bar .mini-btn.active { background: var(--blue); color: #101214; }
 .voice-draft-note { font-size: 13.5px; padding: 5px 8px; border-radius: 7px; border: 1px dashed var(--line); }
 .voice-cd-wrap { display: flex; flex-direction: column; gap: 4px; }
 .voice-cd-text { font-size: 13px; font-weight: 700; color: #1b5e20; }
@@ -1848,8 +1982,21 @@ body.dark .voice-feedback.ok { background: #132c19; color: #86efac; border-color
 </head>
 <body>
 <script>try{var a=JSON.parse(localStorage.getItem('labentry.appearance.v1')||'null');if(a){if(a.mode==='dark'||(a.mode==='auto'&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches))document.body.classList.add('dark');if(a.anim===false)document.body.classList.add('no-anim');}}catch(e){}</script>
-<div id="theme-banner" class="theme-banner hidden"><span id="theme-banner-decor-l" class="theme-banner-decor"></span><span id="theme-banner-text"></span><span id="theme-banner-decor-r" class="theme-banner-decor"></span><button type="button" id="theme-banner-close" aria-label="Ẩn lời chúc">✕</button></div>
+<div id="theme-banner" class="theme-banner hidden"><span class="theme-banner-bg" aria-hidden="true"></span><button type="button" id="theme-banner-main" class="theme-banner-main" title="Mở thiệp chúc mừng lễ hội"><span id="theme-banner-decor-l" class="theme-banner-decor"></span><span id="theme-banner-text"></span><span id="theme-banner-decor-r" class="theme-banner-decor"></span></button><span class="theme-banner-actions"><button type="button" id="theme-banner-burst" class="theme-banner-act" title="Bắn hiệu ứng chúc mừng" aria-label="Bắn hiệu ứng chúc mừng">✨</button><button type="button" id="theme-banner-music" class="theme-banner-act" title="Phát hoặc tắt nhạc lễ hội" aria-label="Phát hoặc tắt nhạc lễ hội">🎵</button><button type="button" id="theme-banner-close" class="theme-banner-act" aria-label="Ẩn lời chúc">✕</button></span></div>
 <div id="theme-decor" class="theme-decor hidden" aria-hidden="true"></div>
+<div id="theme-card-modal" class="theme-card-modal hidden" role="dialog" aria-modal="true" aria-labelledby="theme-card-title">
+  <div class="theme-card-box">
+    <button type="button" id="theme-card-close" class="theme-card-close" aria-label="Đóng thiệp">✕</button>
+    <div id="theme-card-art" class="theme-card-art" aria-hidden="true"></div>
+    <h3 id="theme-card-title" class="theme-card-title"></h3>
+    <p id="theme-card-msg" class="theme-card-msg"></p>
+    <div id="theme-card-fortune" class="theme-card-fortune hidden"></div>
+    <div class="theme-card-actions">
+      <button type="button" id="theme-card-act" class="primary-btn small"></button>
+      <button type="button" id="theme-card-music" class="secondary-btn small">🎵 Nghe nhạc</button>
+    </div>
+  </div>
+</div>
 
 <!-- Thanh báo động mẫu tới giờ (F23) — bấm vào mở form của mẫu tới giờ sớm nhất -->
 <div id="alarm-banner" class="alarm-banner hidden" role="alert"></div>
@@ -1872,7 +2019,7 @@ body.dark .voice-feedback.ok { background: #132c19; color: #86efac; border-color
 <!-- Thanh ứng dụng (v96): logo + tên bản + avatar KTV trực -->
 <header id="app-bar">
   <img class="app-bar-logo" src="icon-192.png" alt="" width="26" height="26">
-  <span class="app-version">LabEntry v132</span>
+  <span class="app-version">LabEntry v133</span>
   <button type="button" id="op-avatar" class="op-avatar hidden" aria-label="KTV trực hiện tại"></button>
   <button type="button" id="btn-quick-lock" class="quick-lock-btn hidden" title="Khóa màn hình ngay" aria-label="Khóa màn hình ngay">🔒 Khóa</button>
 </header>
@@ -2015,7 +2162,7 @@ body.dark .voice-feedback.ok { background: #132c19; color: #86efac; border-color
     <div class="mascot-set-btns">
       <button type="button" id="btn-speak-test" class="mascot-set-btn">🔊 Thử giọng đọc</button>
     </div>
-    <p class="mascot-set-note">Tự dùng giọng đọc hệ thống Android khi chạy trong app, hoặc giọng trình duyệt trên web. Mặc định đọc 4 số cuối với mã 10 số/4 số trùng ngày hôm nay; khác ngày sẽ tự đọc kèm ngày xét nghiệm (kiểu ID khác đọc nguyên dãy). Khi màn hình đang khóa, chỉ đọc số lượng để bảo mật mã mẫu. Nhập kết quả bằng giọng nói chỉ áp dụng cho danh mục 1 trường kết quả (loại từ 2 trường trở lên nhập tay).</p>
+    <p class="mascot-set-note">Tự dùng giọng đọc hệ thống Android khi chạy trong app, hoặc giọng trình duyệt trên web. Mặc định đọc 4 số cuối với mã 10 số/4 số trùng ngày hôm nay; khác ngày sẽ tự đọc kèm ngày xét nghiệm (kiểu ID khác đọc nguyên dãy). Khi màn hình đang khóa, chỉ đọc số lượng để bảo mật mã mẫu. Hỗ trợ nhập kết quả cả loại 1 trường và nhiều trường (đọc tự do nhiều lượt, hỏi từng trường, hoặc chạm sửa trực tiếp trên thẻ nháp). Tự lưu sau 3 giây áp dụng cho loại 1 trường âm tính thuần và loại nhiều trường có nút nhanh Âm tính khi nói rõ “Tất cả âm tính”.</p>
   </div>
 
   <div class="mascot-settings">
@@ -3312,6 +3459,11 @@ body.dark .voice-feedback.ok { background: #132c19; color: #86efac; border-color
       <span id="voice-draft-urgent" class="urgent-tag hidden">KHẨN</span>
     </div>
     <div id="voice-draft-badge" class="voice-draft-badge"></div>
+    <div id="voice-mode-bar" class="voice-mode-bar hidden">
+      <button type="button" id="btn-voice-mode-free" class="mini-btn active">Đọc tự do</button>
+      <button type="button" id="btn-voice-mode-guided" class="mini-btn">Hỏi từng trường</button>
+      <button type="button" id="btn-voice-review" class="mini-btn">Đọc tổng</button>
+    </div>
     <div id="voice-draft-fields" class="voice-draft-fields"></div>
     <div id="voice-draft-note" class="voice-draft-note hidden"></div>
     <div id="voice-cd-wrap" class="voice-cd-wrap hidden">
@@ -6027,8 +6179,29 @@ const LabVoiceCore = (() => {
   const ID_PREFIX_NORM = new Set(['mau', 'id', 'ma', 'so', 'benh', 'nhan']);
   const UNIT_AFTER_NORM = new Set(['cong', 'ngay', 'phut', 'giay', 'tieng', 'lan', 'den', 'toi', 'quang', 'vi', 'truong', 'mau', 'phan', 'tram']);
 
-  /* Chuyển chuỗi chữ số đọc rời (vd "bốn bảy ba tư", "4 7 3 4", "không tám một hai")
-     thành dãy số liền khi đủ >= 4 chữ số HOẶC đứng ngay sau từ khóa ID (mẫu/id/mã/số).
+  function readSpokenTwoDigitPair(tokens, idx) {
+    if (idx >= tokens.length) return null;
+    const t0 = tokens[idx];
+    if (t0.lower === 'mười' && (idx + 1 >= tokens.length || !UNIT_AFTER_NORM.has(tokens[idx + 1].norm))) {
+      if (idx + 1 < tokens.length && DIGIT_WORD_STRICT[tokens[idx + 1].lower] !== undefined) {
+        return { digits: '1' + DIGIT_WORD_STRICT[tokens[idx + 1].lower], next: idx + 2 };
+      }
+      return { digits: '10', next: idx + 1 };
+    }
+    if (idx + 1 < tokens.length && tokens[idx + 1].lower === 'mươi') {
+      const d0 = DIGIT_WORD_STRICT[t0.lower];
+      if (d0 !== undefined && Number(d0) >= 2) {
+        if (idx + 2 < tokens.length && DIGIT_WORD_STRICT[tokens[idx + 2].lower] !== undefined) {
+          return { digits: d0 + DIGIT_WORD_STRICT[tokens[idx + 2].lower], next: idx + 3 };
+        }
+        return { digits: d0 + '0', next: idx + 2 };
+      }
+    }
+    return null;
+  }
+
+  /* Chuyển chuỗi chữ số đọc rời hoặc ghép 2 chữ số (vd "bốn bảy ba tư", "bốn mươi bảy ba mươi tư",
+     "4 7 3 4", "không tám một hai") thành dãy số liền khi đủ >= 4 chữ số HOẶC đứng ngay sau từ khóa ID.
      Không bao giờ làm hỏng "một cộng", "hai cộng", "ba cộng", "7 ngày", "5 đến 10". */
   function spokenDigitsToNumberString(str) {
     const tokens = tokenizeDual(str);
@@ -6040,7 +6213,6 @@ const LabVoiceCore = (() => {
       const prevNorm = i > 0 ? tokens[i - 1].norm : '';
       const hasIdPrefix = ID_PREFIX_NORM.has(prevNorm);
 
-      /* Dãy nhiều token liên tiếp đều là chữ số */
       let j = i;
       let digitsBuf = '';
       let tokenCount = 0;
@@ -6054,13 +6226,20 @@ const LabVoiceCore = (() => {
           j += 1;
           continue;
         }
-        /* Chỉ khớp bản không dấu khi người nhập gõ hoàn toàn không dấu (tk.lower === tk.norm),
-           tránh ghép nhầm "ở" -> "o", "nấm" -> "nam", "từ" -> "tu", "sau" -> "sáu". */
+        const pair = readSpokenTwoDigitPair(tokens, j);
+        if (pair && (tokenCount > 0 || hasIdPrefix || readSpokenTwoDigitPair(tokens, pair.next) || (pair.next < tokens.length && (/^\d+$/.test(tokens[pair.next].raw) || DIGIT_WORD_STRICT[tokens[pair.next].lower] !== undefined)))) {
+          digitsBuf += pair.digits;
+          hasMultiDigitToken = true;
+          tokenCount += (pair.next - j);
+          j = pair.next;
+          continue;
+        }
         const strictD = DIGIT_WORD_STRICT[tk.lower];
+        const chinhAs9 = (tokenCount > 0 || hasIdPrefix) && tk.lower === 'chính' ? '9' : undefined;
         const unaccentedD = (tokenCount > 0 || hasIdPrefix) && tk.lower === tk.norm
           ? DIGIT_WORD_UNACCENTED[tk.lower]
           : undefined;
-        const d = strictD !== undefined ? strictD : unaccentedD;
+        const d = strictD !== undefined ? strictD : (chinhAs9 !== undefined ? chinhAs9 : unaccentedD);
         if (d !== undefined) {
           digitsBuf += d;
           tokenCount += 1;
@@ -6073,7 +6252,8 @@ const LabVoiceCore = (() => {
       if (tokenCount > 0) {
         const nextNorm = j < tokens.length ? tokens[j].norm : '';
         const blockedByUnit = tokenCount === 1 && !hasMultiDigitToken && UNIT_AFTER_NORM.has(nextNorm);
-        const shouldCollapse = !blockedByUnit && (
+        const blockedByRange = tokenCount >= 1 && (nextNorm === 'den' || nextNorm === 'toi') && !hasIdPrefix && digitsBuf.length < 4;
+        const shouldCollapse = !blockedByUnit && !blockedByRange && (
           digitsBuf.length >= 4 ||
           (hasIdPrefix && digitsBuf.length >= 2 && !UNIT_AFTER_NORM.has(nextNorm))
         );
@@ -6096,7 +6276,7 @@ const LabVoiceCore = (() => {
     const norm = stripDiacritics(collapsed);
 
     /* 1. Mã dạng chữ + số như B24-0008458 / B24 0008458 / B240008458 / XN-001 */
-    const docMatch = /\b([A-Za-z]\d{2})\s*[-\s]?\s*(\d{5,9})\b/.exec(norm);
+    const docMatch = /\b([A-Za-z]\d{2})\s*[-\s.]?\s*(\d{5,9})\b/.exec(norm);
     if (docMatch) {
       return (docMatch[1] + '-' + docMatch[2]).toUpperCase();
     }
@@ -6105,8 +6285,8 @@ const LabVoiceCore = (() => {
       return (alphaHyphen[1] + '-' + alphaHyphen[2]).toUpperCase();
     }
 
-    /* 2. Mã 10 số dạng YYMMDD-NNNN hoặc YYMMDDNNNN */
-    const dated10 = /\b(\d{6})\s*[-\s]\s*(\d{4})\b/.exec(norm);
+    /* 2. Mã 10 số dạng YYMMDD-NNNN / YYMMDD.NNNN / YYMMDDNNNN */
+    const dated10 = /\b(\d{6})\s*[-.\s]\s*(\d{4})\b/.exec(norm);
     if (dated10) {
       return dated10[1] + dated10[2];
     }
@@ -6117,7 +6297,13 @@ const LabVoiceCore = (() => {
       return numSeq[1];
     }
 
-    /* 4. Sau từ khóa mẫu/id/mã với chữ+số ngắn (vd "mẫu ab12") */
+    /* 4. Mã 4 số bị STT tách dấu chấm/gạch/phẩy như "47.34", "47-34", "47,34" (tổng đúng 4 chữ số) */
+    const split4 = /\b(\d{2})[-.,](\d{2})\b/.exec(norm);
+    if (split4) {
+      return split4[1] + split4[2];
+    }
+
+    /* 5. Sau từ khóa mẫu/id/mã với chữ+số ngắn (vd "mẫu ab12") */
     const afterKw = /\b(?:mau|id|ma)\s+([A-Za-z]{1,3}\d{2,6})\b/i.exec(norm);
     if (afterKw) {
       return afterKw[1].toUpperCase();
@@ -6339,15 +6525,22 @@ const LabVoiceCore = (() => {
     return out.join(' ');
   }
 
+  function normalizeMedicalSttTypos(str) {
+    return String(str == null ? '' : str)
+      .replace(/(^|[\s,;:.!?()])(?:âm|am|ấm|an)\s*(?:tín|tin|tiếng|tieng|tính|tinh)(?=$|[\s,;:.!?()])/gi, '$1âm tính')
+      .replace(/(^|[\s,;:.!?()])(?:dương|duong|giương)\s*(?:tín|tin|tiếng|tieng|tính|tinh|tỉnh)(?=$|[\s,;:.!?()])/gi, '$1dương tính')
+      .replace(/(^|[\s,;:.!?()])(1|2|3|một|hai|ba|mot)\s*công(?=$|[\s,;:.!?()])/gi, '$1$2 cộng');
+  }
+
   function parsePlusLevel(normPhrase) {
-    if (/\b(?:3|ba)\s*(?:cong|\+)\b|\(\s*\+\+\+\s*\)|\+\+\+/.test(normPhrase)) return '(+++)';
-    if (/\b(?:2|hai)\s*(?:cong|\+)\b|\(\s*\+\+\s*\)|\+\+/.test(normPhrase)) return '(++)';
-    if (/\b(?:1|mot)\s*(?:cong|\+)\b|\(\s*\+\s*\)/.test(normPhrase)) return '(+)';
+    if (/\b(?:3|ba)\s*cong\b|(?:^|[\s(,])(?:3|ba)\s*\+(?=$|[\s),.;])|\(\s*\+\+\+\s*\)|(?:^|\s)\+\+\+(?=\s|$)/.test(normPhrase)) return '(+++)';
+    if (/\b(?:2|hai)\s*cong\b|(?:^|[\s(,])(?:2|hai)\s*\+(?=$|[\s),.;])|\(\s*\+\+\s*\)|(?:^|\s)\+\+(?=\s|$)/.test(normPhrase)) return '(++)';
+    if (/\b(?:1|mot)\s*cong\b|(?:^|[\s(,])(?:1|mot)\s*\+(?=$|[\s),.;])|\(\s*\+\s*\)|(?:^|\s)\+(?=\s|$)/.test(normPhrase)) return '(+)';
     return '';
   }
 
   function parseFieldValue(rawPhrase, field) {
-    const raw = String(rawPhrase == null ? '' : rawPhrase).trim();
+    const raw = normalizeMedicalSttTypos(String(rawPhrase == null ? '' : rawPhrase).trim());
     const norm = normalizeText(raw);
     if (!norm) return { ok: false, error: 'Chưa nghe rõ giá trị cho ' + (field ? field.label : 'trường') };
 
@@ -6432,40 +6625,102 @@ const LabVoiceCore = (() => {
     return { ok: true, value: formatted };
   }
 
-  /* ---------------- Từ điển trường + sửa lỗi STT ---------------- */
+  /* ---------------- Từ điển trường + đánh số 1..N + sửa lỗi STT & khớp mờ ---------------- */
 
   const FIELD_STT_ALIASES = Object.freeze({
-    nam: ['nam', 'soi nam'],
-    tapTrung: ['tap trung', 'tap khuan'],
-    trichomonas: ['trichomonas', 'tri co mo nat', 'tri co', 'chi co', 'trung roi'],
-    bachCau: ['bach cau', 'bc'],
-    teBao: ['te bao', 'tb'],
+    nam: ['nam', 'soi nam', 'vi nam', 'nam men'],
+    tapTrung: ['tap trung', 'tap khuan', 'tap trung am dao', 'tap trung khuan'],
+    trichomonas: ['trichomonas', 'tri co mo nat', 'tri co', 'chi co', 'trung roi', 'tri co mo nas', 'trich'],
+    bachCau: ['bach cau', 'bc', 'bach cau da nhan'],
+    teBao: ['te bao', 'tb', 'te bao bieu mo'],
     hongCau: ['hong cau', 'hc'],
-    clueCell: ['clue cell', 'co lu seo', 'lu seo', 'cluseo', 'te bao clue'],
-    lactobacilli: ['lactobacilli', 'lac to ba xi li', 'lac to ba ci li', 'lac to', 'lacto'],
-    kySinhTrung: ['ky sinh trung', 'kst'],
-    khac: ['khac', 'chi so khac'],
+    clueCell: ['clue cell', 'co lu seo', 'lu seo', 'cluseo', 'te bao clue', 'clu seo', 'co lu cell'],
+    lactobacilli: ['lactobacilli', 'lac to ba xi li', 'lac to ba ci li', 'lac to', 'lacto', 'lac to bac', 'truc khuan do'],
+    kySinhTrung: ['ky sinh trung', 'kst', 'ki sinh trung'],
+    khac: ['khac', 'chi so khac', 'ghi chu khac'],
     ketQua: ['ket qua', 'kq'],
   });
+  const INDEX_WORD_LIST = ['mot', 'hai', 'ba', 'bon', 'nam', 'sau', 'bay', 'tam', 'chin', 'muoi'];
+  const FUZZY_SKIP_NORMS = new Set(['am', 'tinh', 'duong', 'cong', 'khong', 'co', 'va', 'la', 'muc', 'so', 'truong', 'chi', 'xoa', 'bo', 'sua', 'doi', 'them', 'ghi', 'chu', 'khan', 'huy', 'xong', 'qua', 'tiep', 'den', 'toi', 'tren', 'quang', 'vi', 'mau', 'binh', 'thuong']);
+
+  function phoneticFold(str) {
+    return normalizeText(str)
+      .replace(/\btr/g, 'ch')
+      .replace(/\bgi|\br/g, 'd')
+      .replace(/\bx/g, 's')
+      .replace(/k/g, 'c')
+      .replace(/y/g, 'i')
+      .replace(/\s+/g, '');
+  }
+
+  function editDistance(a, b) {
+    if (a === b) return 0;
+    const m = a.length;
+    const n = b.length;
+    if (!m) return n;
+    if (!n) return m;
+    const prev = new Array(n + 1);
+    const cur = new Array(n + 1);
+    for (let j = 0; j <= n; j++) prev[j] = j;
+    for (let i = 1; i <= m; i++) {
+      cur[0] = i;
+      for (let j = 1; j <= n; j++) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      }
+      for (let j = 0; j <= n; j++) prev[j] = cur[j];
+    }
+    return prev[n];
+  }
 
   function buildFieldDictionary(testType) {
     const fields = testType && Array.isArray(testType.fields) ? testType.fields : [];
     const entries = [];
-    fields.forEach((f) => {
+    const isMulti = fields.length >= 2;
+    /* Tạo chữ viết tắt tự động nếu duy nhất cho các loại tự tạo */
+    const abbrCount = new Map();
+    const fieldAbbr = fields.map((f) => {
+      const words = normalizeText(f.label || '').split(' ').filter(Boolean);
+      if (words.length < 2) return '';
+      const ab = words.map((w) => w[0]).join('');
+      abbrCount.set(ab, (abbrCount.get(ab) || 0) + 1);
+      return ab;
+    });
+
+    fields.forEach((f, idx) => {
       const aliases = new Set();
       if (f.label) aliases.add(normalizeText(f.label));
       aliases.add(normalizeText(String(f.key).replace(/([A-Z])/g, ' $1')));
       const extra = FIELD_STT_ALIASES[f.key];
       if (Array.isArray(extra)) extra.forEach((a) => aliases.add(a));
+      if (fieldAbbr[idx] && abbrCount.get(fieldAbbr[idx]) === 1 && fieldAbbr[idx].length >= 2) {
+        aliases.add(fieldAbbr[idx]);
+      }
+      if (isMulti) {
+        const n = idx + 1;
+        ['muc', 'so', 'truong', 'chi so'].forEach((pfx) => {
+          aliases.add(pfx + ' ' + n);
+          if (n <= INDEX_WORD_LIST.length) aliases.add(pfx + ' ' + INDEX_WORD_LIST[n - 1]);
+        });
+      }
       aliases.forEach((alias) => {
-        if (alias) entries.push({ kind: 'field', field: f, phrase: alias, words: alias.split(' ') });
+        if (alias) {
+          entries.push({
+            kind: 'field',
+            field: f,
+            phrase: alias,
+            words: alias.split(' '),
+            folded: phoneticFold(alias),
+            allowFuzzy: !/^(?:muc|so|truong|chi so)\s/.test(alias) && alias.replace(/\s+/g, '').length >= 5,
+          });
+        }
       });
     });
 
     /* Các marker đặc biệt của bản nháp */
-    ['ghi chu', 'luu y'].forEach((p) => entries.push({ kind: 'note', phrase: p, words: p.split(' ') }));
-    ['mau khan', 'danh dau khan', 'khan cap', 'khan', 'stat'].forEach((p) => entries.push({ kind: 'urgent_on', phrase: p, words: p.split(' ') }));
-    ['bo khan', 'khong khan', 'tat khan'].forEach((p) => entries.push({ kind: 'urgent_off', phrase: p, words: p.split(' ') }));
+    ['ghi chu', 'luu y'].forEach((p) => entries.push({ kind: 'note', phrase: p, words: p.split(' '), allowFuzzy: false }));
+    ['mau khan', 'danh dau khan', 'khan cap', 'khan', 'stat'].forEach((p) => entries.push({ kind: 'urgent_on', phrase: p, words: p.split(' '), allowFuzzy: false }));
+    ['bo khan', 'khong khan', 'tat khan'].forEach((p) => entries.push({ kind: 'urgent_off', phrase: p, words: p.split(' '), allowFuzzy: false }));
 
     /* Sắp xếp dài nhất trước để ưu tiên cụm nhiều từ */
     entries.sort((a, b) => (b.words.length - a.words.length) || (b.phrase.length - a.phrase.length));
@@ -6476,10 +6731,10 @@ const LabVoiceCore = (() => {
     const hits = [];
     const used = new Array(tokens.length).fill(false);
 
-    /* Quét qua từng vị trí token, tìm khớp dài nhất trước */
     for (let i = 0; i < tokens.length; i++) {
       if (used[i]) continue;
       let matched = null;
+      /* 1. Khớp chính xác dài nhất trước */
       for (let e = 0; e < entries.length; e++) {
         const entry = entries[e];
         const wLen = entry.words.length;
@@ -6492,12 +6747,40 @@ const LabVoiceCore = (() => {
           }
         }
         if (ok) {
-          /* Phân biệt "nấm" (field nấm) vs "năm" (số 5): nếu token là "năm" có dấu mũ thì không match field nam */
+          /* Phân biệt "nấm" (field nấm) vs "năm" (số 5) */
           if (entry.kind === 'field' && entry.field.key === 'nam' && tokens[i].lower === 'năm') {
             continue;
           }
-          matched = { entry, start: i, end: i + wLen };
+          matched = { entry, start: i, end: i + wLen, fuzzy: false };
           break;
+        }
+      }
+      /* 2. Khớp mờ ngữ âm giới hạn trong đúng danh mục hiện tại */
+      if (!matched && !FUZZY_SKIP_NORMS.has(tokens[i].norm) && !/^\d/.test(tokens[i].raw)) {
+        let bestDist = 99;
+        for (let e = 0; e < entries.length; e++) {
+          const entry = entries[e];
+          if (!entry.allowFuzzy || entry.kind !== 'field') continue;
+          const wLen = entry.words.length;
+          if (i + wLen > tokens.length) continue;
+          let skip = false;
+          const spanWords = [];
+          for (let k = 0; k < wLen; k++) {
+            if (used[i + k] || /^\d/.test(tokens[i + k].raw) || (k > 0 && FUZZY_SKIP_NORMS.has(tokens[i + k].norm))) {
+              skip = true;
+              break;
+            }
+            spanWords.push(tokens[i + k].norm);
+          }
+          const spanNorm = spanWords.join(' ');
+          if (skip || spanWords.join('').length < 4) continue;
+          const foldSpan = phoneticFold(spanNorm);
+          const dist = editDistance(foldSpan, entry.folded);
+          const maxDist = entry.folded.length >= 7 ? 2 : 1;
+          if (dist <= maxDist && dist < bestDist) {
+            bestDist = dist;
+            matched = { entry, start: i, end: i + wLen, fuzzy: true };
+          }
         }
       }
       if (matched) {
@@ -6509,7 +6792,7 @@ const LabVoiceCore = (() => {
     return hits;
   }
 
-  const FILLER_START_WORDS = new Set(['la', 'co', 'muc', 'thanh', 'bang', 'sang', 'len', 'xuong']);
+  const FILLER_START_WORDS = new Set(['la', 'co', 'muc', 'thanh', 'bang', 'sang', 'len', 'xuong', 'chuyen']);
 
   function trimLeadConnectors(sliceTokens) {
     let idx = 0;
@@ -6523,30 +6806,27 @@ const LabVoiceCore = (() => {
     return !!(testType && Array.isArray(testType.fields) && testType.fields.length >= 2);
   }
 
+  /* v133: hỗ trợ nhập kết quả bằng giọng nói cho cả danh mục 1 trường lẫn nhiều trường */
   function isVoiceResultEntrySupported(testType) {
-    return !!(testType && Array.isArray(testType.fields) && testType.fields.length === 1);
+    return !!(testType && Array.isArray(testType.fields) && testType.fields.length >= 1);
   }
 
-  /* Phân tích chuỗi kết quả vào bản nháp (hoặc cập nhật bản nháp sẵn có).
-     Trả về { ok, results, note, urgent, touchedFields, errors, needFieldPrompt?, message? }. */
+  function findNegativeQuick(testType) {
+    if (!testType || !Array.isArray(testType.quick)) return null;
+    return testType.quick.find((q) => q && q.values && normalizeText(q.label) === 'am tinh') || null;
+  }
+
+  /* Phân tích chuỗi kết quả vào bản nháp (hỗ trợ cả 1 trường & nhiều trường, Partial Commit,
+     nút nhanh `quick`, và câu ngoại lệ "Tất cả âm tính trừ ..."). */
   function parseResultPayload(text, testType, baseDraft) {
     if (!testType) return { ok: false, errors: ['Chưa xác định loại xét nghiệm'], message: 'Chưa xác định loại xét nghiệm.' };
-    if (isMultiFieldTestType(testType)) {
-      const msg = 'Loại ' + (testType.name || testType.id) + ' có ' + testType.fields.length
-        + ' trường kết quả, không áp dụng nhập kết quả bằng giọng nói. Vui lòng nhập tay.';
-      return {
-        ok: false,
-        blockedMultiField: true,
-        errors: ['Không áp dụng nhập kết quả bằng giọng nói cho danh mục có từ 2 trường kết quả trở lên'],
-        message: msg,
-      };
-    }
     const base = baseDraft || {};
     const nextResults = Object.assign({}, base.results || {});
     let nextNote = typeof base.note === 'string' ? base.note : '';
     let nextUrgent = base.urgent === true;
+    let explicitAllNegative = false;
 
-    const raw = String(text == null ? '' : text).trim();
+    const raw = normalizeMedicalSttTypos(String(text == null ? '' : text).trim());
     const norm = normalizeText(raw);
     if (!norm) {
       return { ok: false, errors: ['Chưa nghe thấy kết quả'], message: 'Chưa nghe thấy kết quả.' };
@@ -6557,29 +6837,52 @@ const LabVoiceCore = (() => {
     const errors = [];
     const touchedFields = [];
 
-    /* 1. Lệnh xóa ghi chú / sửa cờ khẩn / xóa 1 trường rõ ràng */
+    /* 1. Lệnh xóa ghi chú / sửa cờ khẩn */
     if (/^(?:xoa|bo)\s+ghi\s+chu$/.test(norm)) {
-      return { ok: true, results: nextResults, note: '', urgent: nextUrgent, touchedFields: ['note'] };
+      return { ok: true, results: nextResults, note: '', urgent: nextUrgent, touchedFields: ['note'], explicitAllNegative: false };
     }
     if (/^(?:them|dat|sua)\s+ghi\s+chu\b/.test(norm)) {
       const idx = raw.search(/ghi\s*chú/i);
       const val = idx >= 0 ? raw.slice(idx).replace(/^ghi\s*chú[:\s]*/i, '').trim() : '';
-      return { ok: true, results: nextResults, note: val, urgent: nextUrgent, touchedFields: ['note'] };
+      return { ok: true, results: nextResults, note: val, urgent: nextUrgent, touchedFields: ['note'], explicitAllNegative: false };
     }
     if (/^(?:danh dau\s+)?(?:mau\s+)?khan(?:\s+cap)?$|^stat$/.test(norm)) {
-      return { ok: true, results: nextResults, note: nextNote, urgent: true, touchedFields: ['urgent'] };
+      return { ok: true, results: nextResults, note: nextNote, urgent: true, touchedFields: ['urgent'], explicitAllNegative: false };
     }
     if (/^(?:bo|tat|khong)\s+khan$/.test(norm)) {
-      return { ok: true, results: nextResults, note: nextNote, urgent: false, touchedFields: ['urgent'] };
+      return { ok: true, results: nextResults, note: nextNote, urgent: false, touchedFields: ['urgent'], explicitAllNegative: false };
     }
 
-    /* 2. Câu tổng quát "Âm tính" / "Tất cả âm tính" */
-    if (/^(?:tat ca\s+(?:deu\s+)?)?am\s+tinh$/.test(norm) || norm === 'am') {
-      const negQuick = (testType.quick || []).find((q) => normalizeText(q.label) === 'am tinh');
-      if (negQuick && negQuick.values) {
+    /* 2. Câu ngoại lệ: "tất cả âm tính trừ ..." / "âm tính hết chỉ có ..." */
+    let workRaw = raw;
+    const excMatch = /^(?:tat ca(?:\s+deu)?\s+am tinh|am tinh het|cac chi so khac am tinh)\s*(?:,|;|\btru\b|\bchi co\b|\bnhung\b)\s*(.+)$/.exec(norm);
+    const negQuick = findNegativeQuick(testType);
+    if (excMatch && excMatch[1]) {
+      if (negQuick) {
         fields.forEach((f) => { nextResults[f.key] = ''; });
         Object.keys(negQuick.values).forEach((k) => { nextResults[k] = negQuick.values[k]; });
-        return { ok: true, results: nextResults, note: nextNote, urgent: nextUrgent, touchedFields: fields.map((f) => f.key) };
+      } else {
+        fields.forEach((f) => {
+          if (f.type === 'chips') nextResults[f.key] = '';
+        });
+      }
+      /* Tách phần sau từ khóa ngoại lệ trong chuỗi gốc để giữ dấu tiếng Việt */
+      const rawExc = raw.replace(/^.*?(?:\btrừ\b|\bchỉ\s+có\b|\bnhưng\b|[,;])\s*/i, '').trim();
+      if (rawExc) workRaw = rawExc;
+    } else if (/^(?:tat ca\s+(?:deu\s+)?)?am\s+tinh(?:\s+het)?$/.test(norm) || norm === 'am') {
+      /* 3. Câu tổng quát "Âm tính" / "Tất cả âm tính" */
+      if (negQuick) {
+        fields.forEach((f) => { nextResults[f.key] = ''; });
+        Object.keys(negQuick.values).forEach((k) => { nextResults[k] = negQuick.values[k]; });
+        explicitAllNegative = true;
+        return {
+          ok: true,
+          results: nextResults,
+          note: nextNote,
+          urgent: nextUrgent,
+          touchedFields: fields.map((f) => f.key),
+          explicitAllNegative,
+        };
       }
       if (fields.length === 1 && fields[0].type === 'tick') {
         return {
@@ -6590,19 +6893,19 @@ const LabVoiceCore = (() => {
       }
       if (fields.length === 1 && fields[0].type === 'text') {
         nextResults[fields[0].key] = 'Âm tính';
-        return { ok: true, results: nextResults, note: nextNote, urgent: nextUrgent, touchedFields: [fields[0].key] };
+        return { ok: true, results: nextResults, note: nextNote, urgent: nextUrgent, touchedFields: [fields[0].key], explicitAllNegative: true };
       }
       return {
         ok: false,
         needFieldPrompt: true,
         errors: ['Loại xét nghiệm nhiều chỉ số không có mẫu nhanh Âm tính'],
-        message: 'Loại này có nhiều chỉ số — hãy đọc rõ tên chỉ số và kết quả (ví dụ: Nấm hai cộng, Bạch cầu 5 đến 10).',
+        message: 'Loại này chưa có mẫu nhanh Âm tính — hãy đọc rõ tên/số chỉ số và kết quả, hoặc chuyển sang Hỏi từng trường.',
       };
     }
 
-    /* 3. Xử lý từng đoạn phân tách bởi dấu phẩy / chấm phẩy trước, và trong từng đoạn tách tiếp bằng marker */
-    const clauses = raw.split(/[;]+|\s*,\s*(?!\d)/).map((s) => s.trim()).filter(Boolean);
-    let anyRecognized = false;
+    /* 4. Tách đoạn theo dấu phẩy/chấm phẩy và marker */
+    const clauses = workRaw.split(/[;]+|\s*,\s*(?!\d)/).map((s) => s.trim()).filter(Boolean);
+    let anyRecognized = !!excMatch;
 
     const applySliceAction = (kind, field, phrase, isDeleteVerb) => {
       if (kind === 'urgent_on') { nextUrgent = true; anyRecognized = true; touchedFields.push('urgent'); return; }
@@ -6637,7 +6940,6 @@ const LabVoiceCore = (() => {
       const hits = findTokensMarkers(tokens, entries);
 
       if (!hits.length) {
-        /* Không nêu tên trường: chỉ áp được nếu loại xét nghiệm có đúng 1 trường */
         if (fields.length === 1) {
           const parsed = parseFieldValue(clause, fields[0]);
           if (parsed.ok) {
@@ -6670,7 +6972,6 @@ const LabVoiceCore = (() => {
         const beforeVerb = cur.start > 0 ? tokens[cur.start - 1].norm : '';
         const isDeleteVerb = beforeVerb === 'xoa' || beforeVerb === 'bo';
         const valTokens = tokens.slice(cur.end, nextStart);
-        /* Nếu cuối phần trước là từ nối/động từ cho marker tiếp theo ("và", "rồi", "đổi", "xóa"...) thì bỏ hết */
         if (h + 1 < hits.length) {
           while (valTokens.length > 0 && ['xoa', 'bo', 'doi', 'sua', 'chinh', 'them', 'va', 'roi'].includes(valTokens[valTokens.length - 1].norm)) {
             valTokens.pop();
@@ -6681,17 +6982,32 @@ const LabVoiceCore = (() => {
       }
     });
 
-    if (errors.length) {
-      return { ok: false, errors, message: errors[0], results: nextResults, note: nextNote, urgent: nextUrgent };
-    }
     if (!anyRecognized) {
-      return { ok: false, errors: ['Không nhận diện được chỉ số nào'], message: 'Chưa nhận diện được chỉ số kết quả nào.' };
+      return { ok: false, errors: errors.length ? errors : ['Không nhận diện được chỉ số nào'], message: errors[0] || 'Chưa nhận diện được chỉ số kết quả nào.' };
+    }
+    if (errors.length) {
+      /* Partial Commit: giữ nguyên các chỉ số đã nhận đúng, báo cảnh báo rõ phần lỗi */
+      return {
+        ok: true,
+        partial: true,
+        warnings: errors,
+        message: errors[0],
+        results: nextResults,
+        note: nextNote,
+        urgent: nextUrgent,
+        touchedFields,
+        explicitAllNegative: false,
+      };
     }
 
-    return { ok: true, results: nextResults, note: nextNote, urgent: nextUrgent, touchedFields };
+    return { ok: true, results: nextResults, note: nextNote, urgent: nextUrgent, touchedFields, explicitAllNegative };
   }
 
-  /* Kiểm tra "Âm tính thuần" để tự lưu sau đếm ngược 3 giây (khóa cứng các ca còn lại) */
+  /* Quy tắc A4 (v133):
+     - Loại 1 trường: âm tính thuần sạch (không ghi chú, không khẩn, không tick).
+     - Loại >= 2 trường: CHỈ tự lưu 3s khi người dùng nói rõ "Tất cả âm tính"
+       (explicitAllNegative === true) VÀ loại có nút nhanh 'Âm tính' (vd SP)
+       VÀ toàn bộ giá trị khớp đúng mẫu âm tính đó, không ghi chú, không khẩn. */
   function isPureNegativeDraft(draft, testType) {
     if (!draft || !testType) return false;
     if (!isVoiceResultEntrySupported(testType)) return false;
@@ -6703,6 +7019,19 @@ const LabVoiceCore = (() => {
     if (fields.some((f) => f.type === 'tick')) return false;
 
     const res = draft.results || {};
+    if (isMultiFieldTestType(testType)) {
+      if (draft.explicitAllNegative !== true) return false;
+      const negQuick = findNegativeQuick(testType);
+      if (!negQuick) return false;
+      for (let i = 0; i < fields.length; i++) {
+        const f = fields[i];
+        const cur = String(res[f.key] == null ? '' : res[f.key]).trim();
+        const expected = String(negQuick.values[f.key] == null ? '' : negQuick.values[f.key]).trim();
+        if (cur !== expected) return false;
+      }
+      return true;
+    }
+
     let hasPositiveText = false;
     for (let i = 0; i < fields.length; i++) {
       const f = fields[i];
@@ -6721,10 +7050,84 @@ const LabVoiceCore = (() => {
     return hasPositiveText;
   }
 
+  function stripCommandPoliteness(normStr) {
+    return String(normStr || '')
+      .replace(/^(?:hay|vui long|lam on|giup|cho|ok|oke)\s+/g, '')
+      .replace(/\s+(?:di|nhe|nha|a|gium|giup|luon|mau nay|nay)$/g, '')
+      .trim();
+  }
+
+  /* Phân tích câu nói trong chế độ Hỏi từng trường (Guided Step-by-Step) */
+  function parseGuidedFieldUtterance(rawText, field, testType, baseDraft) {
+    const raw = normalizeMedicalSttTypos(String(rawText == null ? '' : rawText).trim());
+    const norm = stripCommandPoliteness(normalizeText(raw));
+    if (!norm) return { kind: 'empty', message: 'Chưa nghe rõ giá trị.' };
+
+    if (/^(?:xong|het roi|kiem tra|chot|con lai am tinh|cac chi so khac am tinh|doc tong)$/.test(norm)) {
+      return { kind: 'guided_finish', raw };
+    }
+    if (/^(?:quay lai|truong truoc|lui lai|truoc do)$/.test(norm)) {
+      return { kind: 'guided_prev', raw };
+    }
+    if (/^(?:qua|tiep|bo qua|de trong|khong co ghi nhan)$/.test(norm)) {
+      return { kind: 'guided_skip', raw };
+    }
+    if (/^(?:doc tu do|tu do|chuyen tu do)$/.test(norm)) {
+      return { kind: 'guided_mode_free', raw };
+    }
+    if (/^(?:huy|huy bo|dong|thoat)$/.test(norm)) {
+      return { kind: 'draft_cancel', raw };
+    }
+    if (/^(?:luu|xac nhan|dong y|luu lai|luu ket qua)$/.test(norm)) {
+      return { kind: 'draft_save', raw };
+    }
+
+    /* Cho phép gọi đích danh/số 1 trường khác khi đang hỏi (vd "sửa nấm 1 cộng") */
+    const entries = buildFieldDictionary(testType);
+    const tokens = tokenizeDual(raw);
+    const hits = findTokensMarkers(tokens, entries);
+    if (hits.length > 0 && (hits[0].entry.kind !== 'field' || (field && hits[0].entry.field.key !== field.key) || /^(?:sua|doi|chinh|xoa|bo)\b/.test(norm))) {
+      const parsed = parseResultPayload(raw, testType, baseDraft);
+      if (parsed.ok) return { kind: 'patch_other', parsed };
+    }
+
+    /* Ngược lại áp trực tiếp vào trường đang hỏi */
+    if (!field) return { kind: 'error', message: 'Không xác định được trường đang hỏi.' };
+    if (field.type === 'text' && /^(?:am|am tinh|khong co|khong|binh thuong)$/.test(norm)) {
+      const val = /^(?:khong co|khong)$/.test(norm) ? '' : (/^binh thuong$/.test(norm) ? 'Bình thường' : 'Âm tính');
+      return { kind: 'set_current', fieldKey: field.key, value: val };
+    }
+    const pv = parseFieldValue(raw, field);
+    if (!pv.ok) return { kind: 'error', message: pv.error };
+    return { kind: 'set_current', fieldKey: field.key, value: pv.value };
+  }
+
+  /* Fast Partial Barge-in: chỉ kích hoạt các lệnh DỪNG AN TOÀN trên partial,
+     tuyệt đối không phát hành / lưu / xóa trên kết quả tạm. */
+  function detectUrgentPartialCommand(partialText, ctx) {
+    const norm = normalizeText(partialText);
+    if (!norm) return null;
+    const c = ctx || {};
+    if (c.countdownActive) {
+      if (/\b(?:dung|huy|bo|khoan|doi|khong)\b/.test(norm)) {
+        return { intent: 'countdown_abort', raw: partialText, fromPartial: true };
+      }
+      if (/\bsua\b/.test(norm)) {
+        return { intent: 'countdown_edit', raw: partialText, fromPartial: true };
+      }
+    }
+    if (c.voiceReleaseActive) {
+      if (/\b(?:tam dung|ngung doc|dung doc|im lang)\b/.test(norm)) {
+        return { intent: 'vr_pause', raw: partialText, fromPartial: true };
+      }
+    }
+    return null;
+  }
+
   /* ---------------- Phân giải ID mẫu ---------------- */
 
   function compactId(id) {
-    return String(id == null ? '' : id).trim().toUpperCase().replace(/[-\s]/g, '');
+    return String(id == null ? '' : id).trim().toUpperCase().replace(/[-\s.]/g, '');
   }
 
   function localDayKey(d) {
@@ -6790,21 +7193,12 @@ const LabVoiceCore = (() => {
       return { status: 'ambiguous', records: activePool };
     }
 
-    /* mode === 'entry' */
+    /* mode === 'entry' (v133: mở lại hỗ trợ cả loại nhiều trường) */
     const editable = activePool.filter((r) => !r.deferReason && !r.rejectReason && statusFn(r) === 'no-result');
     if (editable.length === 1) {
-      if (getTypeFn && isMultiFieldTestType(getTypeFn(editable[0].typeId))) {
-        return { status: 'blocked_multi_field', record: editable[0], records: editable };
-      }
       return { status: 'found', record: editable[0], records: editable };
     }
     if (editable.length > 1) {
-      if (getTypeFn) {
-        const supported = editable.filter((r) => isVoiceResultEntrySupported(getTypeFn(r.typeId)));
-        if (!supported.length) {
-          return { status: 'blocked_multi_field', record: editable[0], records: editable };
-        }
-      }
       return { status: 'ambiguous', records: editable };
     }
 
@@ -6833,10 +7227,11 @@ const LabVoiceCore = (() => {
 
   function parseVoiceCommand(rawText, ctx) {
     const raw = String(rawText == null ? '' : rawText).trim();
-    const norm = normalizeText(raw);
+    const normRaw = normalizeText(raw);
+    const norm = stripCommandPoliteness(normRaw);
     const c = ctx || {};
     const testTypes = Array.isArray(c.testTypes) ? c.testTypes : [];
-    if (!norm) return { intent: 'empty', raw };
+    if (!normRaw) return { intent: 'empty', raw };
 
     /* 1. Ngữ cảnh đang chọn mẫu trùng (DISAMBIGUATE) */
     if (Number(c.disambiguateCount) > 0) {
@@ -6859,11 +7254,11 @@ const LabVoiceCore = (() => {
 
     /* 2. Ngữ cảnh đang đếm ngược 3s tự lưu âm tính thuần (COUNTDOWN_SAVE) */
     if (c.countdownActive) {
-      if (/\b(?:dung|huy|bo|sua|khoan|doi|khong)\b/.test(norm)) {
-        if (/\bsua\b/.test(norm)) return { intent: 'countdown_edit', raw };
+      if (/\b(?:dung|huy|bo|sua|khoan|doi|khong)\b/.test(normRaw)) {
+        if (/\bsua\b/.test(normRaw)) return { intent: 'countdown_edit', raw };
         return { intent: 'countdown_abort', raw };
       }
-      if (/\b(?:luu|xac nhan|dong y|tiep|ok)\b/.test(norm)) {
+      if (/\b(?:luu|xac nhan|dong y|tiep|ok)\b/.test(normRaw)) {
         return { intent: 'countdown_commit_now', raw };
       }
       return { intent: 'countdown_abort', raw };
@@ -6871,7 +7266,7 @@ const LabVoiceCore = (() => {
 
     /* 3. Ngữ cảnh đang xem thẻ nháp kết quả (DRAFT_REVIEW) */
     if (c.draftActive) {
-      if (/^(?:luu|xac nhan|dong y|chot|ok|luu lai|luu ket qua)$/.test(norm)) {
+      if (/^(?:luu|xac nhan|dong y|chot|luu lai|luu ket qua|ok)$/.test(norm)) {
         return { intent: 'draft_save', raw };
       }
       if (/^(?:huy|huy bo|bo qua mau nay|dong|thoat)$/.test(norm)) {
@@ -6886,8 +7281,23 @@ const LabVoiceCore = (() => {
       if (/^(?:sua|sua lai|nhap lai|xoa het|lam lai)$/.test(norm)) {
         return { intent: 'draft_reset', raw };
       }
-      if (/^(?:doc lai|nhac lai|doc)$/.test(norm)) {
+      if (/^(?:doc lai|nhac lai|doc|doc tong)$/.test(norm)) {
         return { intent: 'draft_readback', raw };
+      }
+      if (/^(?:hoi tung truong|tung truong|che do hoi|dan duong|chuyen sang hoi tung truong)$/.test(norm)) {
+        return { intent: 'draft_mode_guided', raw };
+      }
+      if (/^(?:doc tu do|tu do|che do tu do|chuyen sang doc tu do)$/.test(norm)) {
+        return { intent: 'draft_mode_free', raw };
+      }
+      if (/^(?:xong|kiem tra|het roi|con lai am tinh|cac chi so khac am tinh)$/.test(norm)) {
+        return { intent: 'draft_finish_review', raw };
+      }
+      if (c.draftGuided && /^(?:quay lai|truong truoc|lui lai)$/.test(norm)) {
+        return { intent: 'draft_field_prev', raw };
+      }
+      if (c.draftGuided && /^(?:qua|tiep|bo qua)$/.test(norm)) {
+        return { intent: 'draft_field_skip', raw };
       }
       /* Mọi lệnh cấm vẫn chặn kể cả đang mở nháp (trừ sửa nháp) */
       const forbiddenInDraft = detectForbiddenCommand(raw, c);
@@ -7094,9 +7504,60 @@ const LabVoiceCore = (() => {
     return { intent: 'unknown', raw };
   }
 
+  /* Chấm điểm N-best alternatives theo ngữ cảnh thực (ID tồn tại trong store, số trường parse được, confidence) */
+  function selectBestCandidate(alternatives, confidences, ctx, helpers) {
+    const alts = Array.isArray(alternatives)
+      ? alternatives.map((s) => String(s == null ? '' : s).trim()).filter(Boolean)
+      : [];
+    if (!alts.length) return { text: '', cmd: { intent: 'empty', raw: '' } };
+    const confs = Array.isArray(confidences) ? confidences : [];
+    const h = helpers || {};
+    let best = null;
+
+    alts.forEach((candText, i) => {
+      const cmd = parseVoiceCommand(candText, ctx);
+      let score = 0;
+      const conf = Number(confs[i]);
+      if (isFinite(conf) && conf >= 0 && conf <= 1) score += conf * 18;
+      score += Math.max(0, 6 - i); /* ưu tiên nhẹ thứ hạng STT gốc */
+
+      if (cmd.intent === 'empty' || cmd.intent === 'unknown' || cmd.intent === 'disambiguate_unknown') {
+        score -= 50;
+      } else if (cmd.intent === 'forbidden') {
+        score += 35;
+      } else if (cmd.intent === 'draft_patch' && h.draftType) {
+        if (ctx && ctx.draftGuided && h.guidedField) {
+          const g = parseGuidedFieldUtterance(candText, h.guidedField, h.draftType, h.baseDraft);
+          if (g.kind === 'error' || g.kind === 'empty') score -= 40;
+          else if (g.kind === 'patch_other') score += 45 + ((g.parsed.touchedFields || []).length * 12) - ((g.parsed.warnings || []).length * 6);
+          else score += 50;
+        } else {
+          const p = parseResultPayload(candText, h.draftType, h.baseDraft);
+          if (!p.ok) score -= 40;
+          else score += 45 + ((p.touchedFields || []).length * 14) - ((p.warnings || []).length * 8);
+        }
+      } else if ((cmd.intent === 'start_voice_entry' || cmd.intent === 'open_sample' || cmd.intent === 'search_sample') && typeof h.resolveSample === 'function') {
+        const res = h.resolveSample(cmd.sampleId, cmd.typeId || '', cmd.intent === 'start_voice_entry' ? 'entry' : 'lookup');
+        if (res && (res.status === 'found' || res.status === 'ambiguous')) score += 60;
+        else if (res && res.status && res.status.startsWith('blocked_')) score += 20;
+        else score -= 10;
+        if (cmd.typeId) score += 10;
+      } else {
+        score += 40;
+      }
+
+      if (!best || score > best.score) {
+        best = { text: candText, cmd, score };
+      }
+    });
+
+    return { text: best.text, cmd: best.cmd };
+  }
+
   return {
     stripDiacritics,
     normalizeText,
+    normalizeMedicalSttTypos,
     spokenDigitsToNumberString,
     extractSampleIdQuery,
     findTestTypeMatch,
@@ -7107,6 +7568,9 @@ const LabVoiceCore = (() => {
     spokenNumbersForValue,
     parseFieldValue,
     parseResultPayload,
+    parseGuidedFieldUtterance,
+    detectUrgentPartialCommand,
+    selectBestCandidate,
     isPureNegativeDraft,
     resolveSampleForVoice,
     parseVoiceCommand,
@@ -7298,6 +7762,7 @@ function switchView(name) {
   if (name === 'rejected') renderRejected();
   if (name === 'trays') renderTrayList();
   if (name === 'tray') renderTrayDetail();
+  document.body.classList.toggle('on-form-view', name === 'form' || name === 'typeform' || name === 'trayform' || name === 'batch');
   window.scrollTo(0, 0);
   if (typeof window !== 'undefined' && window.LabVoiceCtrl) window.LabVoiceCtrl.onViewChange(name);
 }
@@ -7647,6 +8112,8 @@ function updateAlarmBanner(due) {
   const shown = dueBannerRecords(due);
   if (!banner) return shown;
   if (!shown.length) { banner.classList.add('hidden'); banner.innerHTML = ''; return shown; }
+  if (typeof stopThemeMusic === 'function') stopThemeMusic(0.08);
+  if (typeof closeThemeCard === 'function') closeThemeCard();
   banner.innerHTML = '⏰ Tới giờ nhập kết quả: <b>' + esc(shown.slice(0, 3).map((r) => r.testId).join(', ')) + '</b>' +
     (shown.length > 3 ? ' và ' + (shown.length - 3) + ' mẫu nữa' : '') + ' — bấm để nhập ngay';
   banner.classList.remove('hidden');
@@ -9127,14 +9594,15 @@ function voiceSupported() {
   );
 }
 
-function startVoiceInput(inputEl, btnEl) {
+function startVoiceInput(inputEl, btnEl, field) {
   if (!voiceSupported()) {
     toast('Trình duyệt này không hỗ trợ nhập giọng nói — hãy dùng Chrome');
     return false;
   }
-  if (!(window.SpeechRecognition || window.webkitSpeechRecognition)
+  const hasNativeStt = !!(window.LabSttNative && typeof window.LabSttNative.isAvailable === 'function' && window.LabSttNative.isAvailable());
+  if ((hasNativeStt || !(window.SpeechRecognition || window.webkitSpeechRecognition))
     && window.LabVoiceCtrl && typeof window.LabVoiceCtrl.dictateInto === 'function') {
-    return window.LabVoiceCtrl.dictateInto(inputEl, btnEl);
+    return window.LabVoiceCtrl.dictateInto(inputEl, btnEl, field);
   }
   if (voiceRec) { /* đang nghe -> bấm lần nữa để dừng */
     try { voiceRec.stop(); } catch (e) { /* bỏ qua */ }
@@ -9146,13 +9614,18 @@ function startVoiceInput(inputEl, btnEl) {
   const rec = new Ctor();
   rec.lang = 'vi-VN';
   rec.interimResults = false;
-  rec.maxAlternatives = 1;
+  rec.maxAlternatives = 3;
   voiceRec = rec;
   if (btnEl) btnEl.classList.add('listening');
   rec.onresult = (e) => {
-    const said = e.results && e.results[0] && e.results[0][0] ? (e.results[0][0].transcript || '').trim() : '';
+    const res = e.results && e.results[0];
+    let said = res && res[0] ? (res[0].transcript || '').trim() : '';
+    if (said && field && window.LabVoiceCore && typeof window.LabVoiceCore.parseFieldValue === 'function') {
+      const parsed = window.LabVoiceCore.parseFieldValue(said, field);
+      if (parsed && parsed.ok) said = parsed.value;
+    }
     if (said && inputEl) {
-      inputEl.value = inputEl.value && inputEl.value.trim() ? inputEl.value.trim() + ' ' + said : said;
+      inputEl.value = field ? said : (inputEl.value && inputEl.value.trim() ? inputEl.value.trim() + ' ' + said : said);
       inputEl.dispatchEvent(new window.Event('input', { bubbles: true }));
     }
   };
@@ -9166,25 +9639,25 @@ function startVoiceInput(inputEl, btnEl) {
   return true;
 }
 
-function makeMicBtn(inputEl) {
+function makeMicBtn(inputEl, field) {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'mic-btn';
   b.title = 'Nhập bằng giọng nói';
   b.setAttribute('aria-label', 'Nhập bằng giọng nói');
   b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
-  b.addEventListener('click', () => startVoiceInput(inputEl, b));
+  b.addEventListener('click', () => startVoiceInput(inputEl, b, field));
   return b;
 }
 
 /* Bọc một ô input trong hàng flex kèm nút mic (chỉ khi trình duyệt hỗ trợ) */
-function wrapWithMic(inputEl) {
+function wrapWithMic(inputEl, field) {
   if (!inputEl || !inputEl.parentNode || !voiceSupported()) return;
   const w = document.createElement('div');
   w.className = 'mic-wrap';
   inputEl.parentNode.insertBefore(w, inputEl);
   w.appendChild(inputEl);
-  w.appendChild(makeMicBtn(inputEl));
+  w.appendChild(makeMicBtn(inputEl, field));
 }
 
 /* ================= Form nhập / sửa ================= */
@@ -9303,10 +9776,10 @@ function renderFields() {
     return '<div class="form-row"><span class="form-label">' + label + '</span><div class="chips">' + chips + '</div></div>';
   }).join('');
 
-  const allowFieldVoice = Array.isArray(type.fields) && type.fields.length < 2;
+  const fieldMap = new Map((type.fields || []).map((f) => [f.key, f]));
   wrap.querySelectorAll('[data-field]').forEach((inp) => {
     inp.addEventListener('input', () => { formState.results[inp.dataset.field] = inp.value; noteResultEdited(); });
-    if (allowFieldVoice) wrapWithMic(inp); /* chỉ gắn nút micro cho danh mục 1 trường kết quả */
+    wrapWithMic(inp, fieldMap.get(inp.dataset.field) || null); /* v133: hỗ trợ mic chuẩn hóa cho cả loại 1 trường và nhiều trường */
   });
   wrap.querySelectorAll('[data-chip]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -9751,10 +10224,10 @@ function renderBatchCard(type) {
     '<span class="bcard-meta">' + esc(type.name) + ' · nhận ' + batchTimeOf(rec.createdAt) + '</span></div>' +
     quickHtml + fieldsHtml;
   const card = $('batch-card');
-  const allowFieldVoice = Array.isArray(type.fields) && type.fields.length < 2;
+  const batchFieldMap = new Map((type.fields || []).map((f) => [f.key, f]));
   card.querySelectorAll('[data-bfield]').forEach((inp) => {
     inp.addEventListener('input', () => { batchState.work[uid][inp.dataset.bfield] = inp.value; refreshBatchCardMeta(); });
-    if (allowFieldVoice) wrapWithMic(inp);
+    wrapWithMic(inp, batchFieldMap.get(inp.dataset.bfield) || null);
   });
   card.querySelectorAll('[data-bchipf]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -10190,6 +10663,8 @@ function openScanner(source) {
   if (nativeBtn) nativeBtn.classList.toggle('hidden', !hasNative);
   updateScanCount();
   $('scanner-modal').classList.remove('hidden');
+  document.body.classList.add('on-scanner-view');
+  if (typeof closeThemeCard === 'function') closeThemeCard();
   if (window.LabVoiceCtrl) {
     window.LabVoiceCtrl.onAppVisibilityChange(true);
     window.LabVoiceCtrl.syncFabVisibility();
@@ -11765,6 +12240,7 @@ function closeScanner() {
   hideScanFreeze();
   setScanProgress(null);
   $('scanner-modal').classList.add('hidden');
+  document.body.classList.remove('on-scanner-view');
   stopScanCamera();
   scannerState = null;
   if (window.LabVoiceCtrl) window.LabVoiceCtrl.syncFabVisibility();
@@ -12008,6 +12484,7 @@ function setOperator(name) {
   persistOperator();
   renderOperatorControls();
   syncNativeAlarms();
+  if (typeof applyTheme === 'function') applyTheme();
 }
 
 /* Điền một ô chọn KTV trong form nhập: danh sách + giá trị hiện tại + người trực */
@@ -13114,6 +13591,7 @@ function speakSegments(segments, kind) {
     })).filter((s) => s.text)
     : [];
   if (!list.length) return false;
+  if (typeof stopThemeMusic === 'function') stopThemeMusic(0.08);
   if (speakQueueTimer) { clearTimeout(speakQueueTimer); speakQueueTimer = null; }
   speakQueueGen += 1;
   const gen = speakQueueGen;
@@ -13442,6 +13920,7 @@ function speakSegmentsTracked(segments, callbacks, opts) {
     })).filter((s) => s.text)
     : [];
   if (!list.length) return false;
+  if (typeof stopThemeMusic === 'function') stopThemeMusic(0.08);
   if (speakQueueTimer) { clearTimeout(speakQueueTimer); speakQueueTimer = null; }
   speakQueueGen += 1;
   const gen = speakQueueGen;
@@ -15622,48 +16101,153 @@ function updateOpAvatar() {
   b.classList.remove('hidden');
 }
 
-/* ================= F33: Chủ đề lễ hội (ý tưởng 14) =================
- * Đổi màu giao diện + dải lời chúc theo mùa lễ — thuần trang trí, KHÔNG
- * đụng dữ liệu, hẹn giờ, báo động, in ấn, sao lưu. Tự động theo ngày:
- * Tết (âm lịch 23/12 → 5/1), Trung Thu (âm lịch 13–17/8), Giáng Sinh
- * (dương lịch 20–26/12). v95 (Minh, 2026-11-15): bỏ hẳn ô chọn tay ở
- * tab Giao diện — chủ đề LUÔN tự động theo ngày, không còn chế độ chọn
- * lễ hay tắt; máy nào từng lưu lựa chọn cũ ở labentry.theme.v1 cũng bị
- * bỏ qua, mặc định tự động cho mọi máy. */
+/* ================= F33: Chủ đề lễ hội (ý tưởng 14, nâng cấp v133: 13 lễ, 3 lớp hiệu ứng) =================
+ * Đổi màu giao diện + dải lời chúc tương tác + canvas/huy hiệu + thiệp mở ca + nhạc 2 bè.
+ * Thuần trang trí, KHÔNG đụng dữ liệu, hẹn giờ, báo động, in ấn, sao lưu.
+ * v95: chủ đề LUÔN tự động theo ngày, không còn chế độ chọn lễ hay tắt.
+ * v133: thêm Tết Dương lịch (1/1) và Quốc Khánh (2/9); 3 lớp hiệu ứng cho đủ 13 lễ. */
 const THEME_KEY = 'labentry.theme.v1';
-const THEME_KEYS = ['tet', 'thaythuoc', 'phunuqt', 'gioto', 'giaiphong', 'laodong', 'trungthu', 'phunuvn', 'nhagiao', 'qdnd', 'xmas'];
+const THEME_CARD_SEEN_KEY = 'labentry.themeCardSeen.v1';
+const THEME_MUSIC_MUTED_KEY = 'labentry.themeMusicMuted.v1';
+const THEME_KEYS = ['newyear', 'tet', 'thaythuoc', 'phunuqt', 'gioto', 'giaiphong', 'laodong', 'quockhanh', 'trungthu', 'phunuvn', 'nhagiao', 'qdnd', 'xmas'];
 const THEME_GREETINGS = {
+  newyear: '🎆 Chúc mừng Tết Dương Lịch 1/1 — năm mới nhiều năng lượng!',
   tet: '🧧 Chúc Mừng Năm Mới — chúc ca trực an khang, thịnh vượng!',
   thaythuoc: '🩺 Chúc mừng Ngày Thầy thuốc Việt Nam 27/2!',
   phunuqt: '🌸 Chúc mừng Quốc tế Phụ nữ 8/3 — chúc một nửa thế giới luôn rạng rỡ!',
   gioto: '🏯 Giỗ Tổ Hùng Vương — nhớ ơn các Vua Hùng đã có công dựng nước!',
   giaiphong: '🎉 Chào mừng Ngày Giải phóng miền Nam, thống nhất đất nước 30/4!',
   laodong: '🛠️ Chúc mừng Quốc tế Lao động 1/5!',
+  quockhanh: '🇻🇳 Chào mừng Quốc Khánh 2/9 — tự hào non sông Việt Nam!',
   trungthu: '🏮 Tết Trung Thu — chúc ca trực đoàn viên, vui vẻ!',
   phunuvn: '🌺 Chúc mừng Ngày Phụ nữ Việt Nam 20/10!',
   nhagiao: '💐 Chúc mừng Ngày Nhà giáo Việt Nam 20/11 — tri ân thầy cô!',
   qdnd: '⭐ Chúc mừng Ngày thành lập Quân đội Nhân dân Việt Nam 22/12!',
   xmas: '🎄 Giáng Sinh an lành — chúc ca trực ấm áp!',
 };
-/* Trang trí riêng cho từng event (v61, yêu cầu của Minh — event nào cũng
- * phải có): hai đầu dải chúc (l/r), biểu tượng ở góc dưới trái (bl) và
- * hiệu ứng rơi (fall: 'petal' hoa đào/hồng, 'snow' tuyết; null = không rơi). */
+const THEME_GREETINGS_POOL = {
+  newyear: [
+    '🎆 Chúc mừng Tết Dương Lịch 1/1 — ca sáng khởi đầu suôn sẻ!',
+    '🥂 Chúc mừng Tết Dương Lịch 1/1 — ca chiều vững vàng, chuẩn xác!',
+    '✨ Chúc mừng Tết Dương Lịch 1/1 — ca đêm bình an, rực rỡ niềm vui!',
+  ],
+  tet: [
+    '🧧 Chúc Mừng Năm Mới — chúc ca sáng vạn sự hanh thông!',
+    '🌸 Chúc Mừng Năm Mới — chúc ca chiều đủ đầy niềm vui!',
+    '🏮 Chúc Mừng Năm Mới — chúc ca đêm an khang, thịnh vượng!',
+  ],
+  thaythuoc: [
+    '🩺 Chúc mừng Ngày Thầy thuốc Việt Nam 27/2 — vững tay nghề, sáng y đức!',
+    '🏥 Chúc mừng Ngày Thầy thuốc Việt Nam 27/2 — chúc ca chiều nhẹ nhàng!',
+    '💚 Chúc mừng Ngày Thầy thuốc Việt Nam 27/2 — tri ân những ca trực đêm!',
+  ],
+  phunuqt: [
+    '🌸 Chúc mừng Quốc tế Phụ nữ 8/3 — luôn rạng rỡ và hạnh phúc!',
+    '🌹 Chúc mừng Quốc tế Phụ nữ 8/3 — chúc ca chiều tràn ngập yêu thương!',
+    '🌷 Chúc mừng Quốc tế Phụ nữ 8/3 — ca đêm nhẹ nhàng, bình an!',
+  ],
+  gioto: [
+    '🏯 Giỗ Tổ Hùng Vương — hướng về cội nguồn dân tộc!',
+    '🌾 Giỗ Tổ Hùng Vương — nhớ ơn các Vua Hùng dựng nước!',
+    '🕯️ Giỗ Tổ Hùng Vương — chúc ca đêm trang nghiêm, bình an!',
+  ],
+  giaiphong: [
+    '🎉 Chào mừng 30/4 Giải phóng miền Nam, thống nhất đất nước!',
+    '⭐ Chào mừng 30/4 — chúc ca chiều tự hào và thuận lợi!',
+    '🎆 Chào mừng 30/4 — chúc ca đêm bình an, phấn khởi!',
+  ],
+  laodong: [
+    '🛠️ Chúc mừng Quốc tế Lao động 1/5 — trân trọng mọi cống hiến!',
+    '🌾 Chúc mừng Quốc tế Lao động 1/5 — chúc ca chiều tràn năng lượng!',
+    '⚙️ Chúc mừng Quốc tế Lao động 1/5 — chúc ca đêm an lành!',
+  ],
+  quockhanh: [
+    '🇻🇳 Chào mừng Quốc Khánh 2/9 — tự hào đất nước Việt Nam!',
+    '🎆 Chào mừng Quốc Khánh 2/9 — chúc ca chiều vui tươi, thuận lợi!',
+    '⭐ Chào mừng Quốc Khánh 2/9 — chúc ca đêm rạng rỡ bình an!',
+  ],
+  trungthu: [
+    '🏮 Tết Trung Thu — chúc ca sáng ngập tràn niềm vui!',
+    '🌕 Tết Trung Thu — chúc ca chiều ấm áp như trăng rằm!',
+    '🐇 Tết Trung Thu — chúc ca đêm đoàn viên, ngọt ngào!',
+  ],
+  phunuvn: [
+    '🌺 Chúc mừng Ngày Phụ nữ Việt Nam 20/10 — luôn tỏa sáng!',
+    '🪷 Chúc mừng Ngày Phụ nữ Việt Nam 20/10 — chúc ca chiều dịu êm!',
+    '🦋 Chúc mừng Ngày Phụ nữ Việt Nam 20/10 — ca đêm bình an!',
+  ],
+  nhagiao: [
+    '💐 Chúc mừng Ngày Nhà giáo Việt Nam 20/11 — tri ân người gieo chữ!',
+    '📚 Chúc mừng Ngày Nhà giáo Việt Nam 20/11 — chúc ca chiều ý nghĩa!',
+    '✏️ Chúc mừng Ngày Nhà giáo Việt Nam 20/11 — chúc ca đêm an lành!',
+  ],
+  qdnd: [
+    '⭐ Chúc mừng Ngày thành lập QĐND Việt Nam 22/12!',
+    '🎖️ Chúc mừng Ngày 22/12 — vững vàng như người lính trên ca trực!',
+    '🕊️ Chúc mừng Ngày 22/12 — chúc ca đêm bình yên!',
+  ],
+  xmas: [
+    '🎄 Giáng Sinh an lành — chúc ca sáng ấm áp niềm vui!',
+    '🔔 Giáng Sinh an lành — chúc ca chiều rộn ràng tiếng chuông!',
+    '⛄ Giáng Sinh an lành — chúc ca đêm bình yên, dịu ấm!',
+  ],
+};
+function shiftSlotIndex(nowDate) {
+  const h = (nowDate instanceof Date ? nowDate : new Date()).getHours();
+  if (h >= 6 && h < 12) return 0;
+  if (h >= 12 && h < 18) return 1;
+  return 2;
+}
+function getThemeGreeting(t, nowDate, opName) {
+  if (!t) return '';
+  const pool = THEME_GREETINGS_POOL[t];
+  const base = Array.isArray(pool) && pool.length ? pool[shiftSlotIndex(nowDate) % pool.length] : (THEME_GREETINGS[t] || '');
+  const who = String(opName == null ? '' : opName).trim();
+  if (!who) return base;
+  return base + ' · KTV ' + who;
+}
+/* Trang trí riêng cho đủ 13 event (v133): đầu dải chúc (l/r), huy hiệu tương tác góc dưới trái (bl),
+   hiệu ứng rơi fallback (fall), chế độ Canvas đa tầng (canvasMode), bảng màu (palette) và dải trang trí (garland). */
 const THEME_DECOR = {
-  tet:       { l: '🌸', r: '🏮', bl: '🧧', fall: 'petal' },
-  thaythuoc: { l: '🏥', r: '💊', bl: '🩺', fall: null },
-  phunuqt:   { l: '🌸', r: '🌹', bl: '🌷', fall: 'petal' },
-  gioto:     { l: '🌾', r: '🕯️', bl: '🏯', fall: null },
-  giaiphong: { l: '⭐', r: '🎉', bl: '🇻🇳', fall: null },
-  laodong:   { l: '⚙️', r: '🌾', bl: '🔧', fall: null },
-  trungthu:  { l: '🏮', r: '🌕', bl: '🐇', fall: null },
-  phunuvn:   { l: '🪷', r: '🦋', bl: '🌺', fall: null },
-  nhagiao:   { l: '📚', r: '✏️', bl: '💐', fall: null },
-  qdnd:      { l: '🎖️', r: '🕊️', bl: '⭐', fall: null },
-  xmas:      { l: '🎄', r: '🔔', bl: '⛄', fall: 'snow' },
+  newyear:   { l: '🎆', r: '🥂', bl: '🎇', fall: 'sparkle', canvasMode: 'firework', palette: ['#fde047', '#60a5fa', '#f472b6', '#ffffff'], garland: 'garland-gold' },
+  tet:       { l: '🌸', r: '🏮', bl: '🧧', fall: 'petal',   canvasMode: 'tet',      palette: ['#ff80ab', '#ffd54f', '#ff5252', '#ffe082'], garland: 'garland-gold' },
+  thaythuoc: { l: '🏥', r: '💊', bl: '🩺', fall: 'med',     canvasMode: 'med',      palette: ['#34d399', '#a7f3d0', '#38bdf8', '#ffffff'], garland: 'garland-ecg' },
+  phunuqt:   { l: '🌸', r: '🌹', bl: '🌷', fall: 'petal',   canvasMode: 'rose',     palette: ['#f472b6', '#fb7185', '#fda4af', '#fce7f3'], garland: '' },
+  gioto:     { l: '🌾', r: '🕯️', bl: '🏯', fall: 'ember',   canvasMode: 'ember',    palette: ['#fbbf24', '#f59e0b', '#fde68a', '#d97706'], garland: 'garland-gold' },
+  giaiphong: { l: '⭐', r: '🎉', bl: '🇻🇳', fall: 'star',    canvasMode: 'confetti', palette: ['#ffeb3b', '#ff5252', '#ffffff', '#ffa726'], garland: 'garland-gold' },
+  laodong:   { l: '⚙️', r: '🌾', bl: '🔧', fall: 'sparkle', canvasMode: 'confetti', palette: ['#fb923c', '#fde047', '#38bdf8', '#ffffff'], garland: '' },
+  quockhanh: { l: '🇻🇳', r: '🎆', bl: '⭐', fall: 'star',    canvasMode: 'firework', palette: ['#ffeb3b', '#ff1744', '#ffd740', '#ffffff'], garland: 'garland-gold' },
+  trungthu:  { l: '🏮', r: '🌕', bl: '🐇', fall: 'lantern', canvasMode: 'lantern',  palette: ['#ffb74d', '#ffd54f', '#ff7043', '#fff59d'], garland: '' },
+  phunuvn:   { l: '🪷', r: '🦋', bl: '🌺', fall: 'lotus',   canvasMode: 'lotus',    palette: ['#e879f9', '#f472b6', '#c084fc', '#fae8ff'], garland: '' },
+  nhagiao:   { l: '📚', r: '✏️', bl: '💐', fall: 'leaf',    canvasMode: 'leaf',     palette: ['#c4b5fd', '#fcd34d', '#a78bfa', '#fde68a'], garland: '' },
+  qdnd:      { l: '🎖️', r: '🕊️', bl: '⭐', fall: 'star',    canvasMode: 'star',     palette: ['#fde047', '#a3e635', '#ffffff', '#bef264'], garland: 'garland-gold' },
+  xmas:      { l: '🎄', r: '🔔', bl: '⛄', fall: 'snow',    canvasMode: 'snow',     palette: ['#ffffff', '#e0f2fe', '#fde047', '#fca5a5'], garland: 'garland-lights' },
 };
 const DECOR_FALLS = {
-  petal: { ch: '🌸', n: 9, size: [13, 19], dur: [9, 15] },
-  snow: { ch: '❄', n: 12, size: [11, 17], dur: [7, 12] },
+  petal:   { ch: '🌸', n: 9,  size: [13, 19], dur: [9, 15], rise: false },
+  snow:    { ch: '❄',  n: 12, size: [11, 17], dur: [7, 12], rise: false },
+  sparkle: { ch: '✨', n: 9,  size: [11, 16], dur: [8, 13], rise: false },
+  star:    { ch: '⭐', n: 9,  size: [11, 16], dur: [9, 14], rise: false },
+  med:     { ch: '✚',  n: 8,  size: [11, 15], dur: [9, 14], rise: false },
+  ember:   { ch: '✦',  n: 9,  size: [10, 14], dur: [8, 13], rise: true },
+  lantern: { ch: '🏮', n: 8,  size: [15, 21], dur: [11, 17], rise: true },
+  lotus:   { ch: '🪷', n: 8,  size: [13, 18], dur: [10, 15], rise: false },
+  leaf:    { ch: '🍂', n: 9,  size: [12, 18], dur: [9, 14], rise: false },
+};
+const THEME_CARD_CONFIG = {
+  newyear:   { title: 'Chúc Mừng Tết Dương Lịch', art: '🎆🥂', actionLabel: '🎉 Khai xuân năm mới', fortunes: ['Ca trực mượt mà, không mẫu nào quá hạn!', 'Đọc mã ăn ngay, cả năm chuẩn xác 100%!', 'Mỗi ngày một niềm vui, mỗi ca thêm nhẹ nhàng!'] },
+  tet:       { title: 'Chúc Mừng Năm Mới', art: '🧧🌸', actionLabel: '🧧 Bốc lì xì ca trực', fortunes: ['Lì xì đầu năm: Ca trực êm ru, không sót mẫu!', 'Vạn sự như ý: Cả năm máy quét chạy cực mượt!', 'An khang thịnh vượng: Sức khỏe dồi dào, niềm vui ngập tràn!', 'Phát tài phát lộc: Không xung đột LAN, không báo động nhầm!'] },
+  thaythuoc: { title: 'Ngày Thầy Thuốc Việt Nam 27/2', art: '🩺💚', actionLabel: '💚 Nhận lời tri ân', fortunes: ['Chúc bạn luôn giữ tâm sáng và đôi tay chuẩn xác!', 'Mỗi kết quả đúng là một niềm tin gửi tới người bệnh!', 'Cảm ơn những ca trực bền bỉ thầm lặng!'] },
+  phunuqt:   { title: 'Quốc Tế Phụ Nữ 8/3', art: '🌸🌹', actionLabel: '🌹 Mở hoa chúc mừng', fortunes: ['Chúc bạn luôn rạng rỡ, tự tin và ngập tràn yêu thương!', 'Ca trực hôm nay thật nhẹ nhàng và nhiều tiếng cười!', 'Mãi tươi trẻ, bình an và thành công!'] },
+  gioto:     { title: 'Giỗ Tổ Hùng Vương 10/3 ÂL', art: '🏯🌾', actionLabel: '🌾 Nhận lời chúc bình an', fortunes: ['Dù ai đi ngược về xuôi — chúc ca trực bình an, trọn vẹn!', 'Uống nước nhớ nguồn, vững vàng gắn kết cùng đồng đội!', 'Một ngày làm việc thuận lợi và nhiều may mắn!'] },
+  giaiphong: { title: 'Ngày Giải Phóng 30/4', art: '⭐🎉', actionLabel: '🎉 Bắn pháo chúc mừng', fortunes: ['Chúc kỳ nghỉ lễ và ca trực thật hào hứng, suôn sẻ!', 'Đoàn kết, mạnh khỏe và tràn đầy khí thế!', 'Mỗi mẫu xong nhanh, cả ca thảnh thơi!'] },
+  laodong:   { title: 'Quốc Tế Lao Động 1/5', art: '🛠️⚙️', actionLabel: '✨ Nhận năng lượng mới', fortunes: ['Chúc sức khỏe bền bỉ và công việc luôn hanh thông!', 'Mọi nỗ lực trong phòng xét nghiệm đều thật đáng quý!', 'Ngày mới tràn đầy động lực và niềm vui!'] },
+  quockhanh: { title: 'Quốc Khánh Việt Nam 2/9', art: '🇻🇳🎆', actionLabel: '🎆 Bắn pháo hoa mừng lễ', fortunes: ['Tự hào Việt Nam — chúc ca trực an toàn, rạng rỡ!', 'Chúc bạn và gia đình một mùa lễ ấm áp, bình an!', 'Tinh thần phấn chấn, kết quả chính xác tuyệt đối!'] },
+  trungthu:  { title: 'Tết Trung Thu Đoàn Viên', art: '🏮🌕', actionLabel: '🏮 Thả đèn trời cầu chúc', fortunes: ['Đèn trời bay cao: Chúc ca trực bình an, êm ả!', 'Trăng rằm sáng tỏ: Mắt tinh tường, soi đâu trúng đó!', 'Đoàn viên ấm áp bên gia đình và đồng nghiệp!'] },
+  phunuvn:   { title: 'Ngày Phụ Nữ Việt Nam 20/10', art: '🪷🦋', actionLabel: '💐 Mở thiệp hoa sen', fortunes: ['Chúc một nửa thế giới luôn dịu dàng, tỏa sáng!', 'Ca trực hôm nay êm ả và thật nhiều niềm vui!', 'Chúc sức khỏe, hạnh phúc và vạn điều tốt lành!'] },
+  nhagiao:   { title: 'Ngày Nhà Giáo Việt Nam 20/11', art: '💐📚', actionLabel: '📖 Mở lời tri ân', fortunes: ['Tri ân những người thầy đã dẫn lối nghề xét nghiệm!', 'Học hỏi không ngừng, tay nghề ngày càng vững vàng!', 'Chúc ngày 20/11 thật ấm áp và ý nghĩa!'] },
+  qdnd:      { title: 'Ngày QĐND Việt Nam 22/12', art: '🎖️🕊️', actionLabel: '⭐ Nhận lời chúc kỷ luật', fortunes: ['Bản lĩnh vững vàng, chính xác trên từng ca trực!', 'Chúc sức khỏe dẻo dai và tinh thần thép!', 'Bình an, đoàn kết và hoàn thành xuất sắc mọi nhiệm vụ!'] },
+  xmas:      { title: 'Giáng Sinh An Lành', art: '🎄🎁', actionLabel: '🎁 Mở hộp quà Noel', fortunes: ['Quà Noel: Chúc ca trực ấm áp, không mẫu quá hạn!', 'Tiếng chuông leng keng: Niềm vui đến suốt cả ca!', 'An lành, mạnh khỏe và tràn ngập yêu thương mùa lễ!'] },
 };
 function loadThemeSettings() {
   /* v95: luôn tự động — không đọc lựa chọn cũ nữa */
@@ -15755,10 +16339,12 @@ function themeForDate(date) {
   const m = date.getMonth() + 1;
   /* Ngày lễ dương lịch (đúng ngày) — kiểm tra trước các khoảng nhiều ngày
      để 22/12 (Quân đội) không bị khoảng Giáng Sinh 20–26/12 nuốt mất */
+  if (m === 1 && d === 1) return 'newyear';
   if (m === 2 && d === 27) return 'thaythuoc';
   if (m === 3 && d === 8) return 'phunuqt';
   if (m === 4 && d === 30) return 'giaiphong';
   if (m === 5 && d === 1) return 'laodong';
+  if (m === 9 && d === 2) return 'quockhanh';
   if (m === 10 && d === 20) return 'phunuvn';
   if (m === 11 && d === 20) return 'nhagiao';
   if (m === 12 && d === 22) return 'qdnd';
@@ -15772,43 +16358,243 @@ function themeForDate(date) {
   return '';
 }
 let decorThemeShown = '__none__';
+let themeCanvasRaf = null;
+let themeCanvasParticles = [];
+let themeBurstParticles = [];
+let themeCanvasEl = null;
+let themeCanvasMode = '';
+let themeCardAutoTimer = null;
+
+function canRunThemeCanvas() {
+  if (document.hidden || document.body.classList.contains('no-anim') || document.body.classList.contains('kb-open')) return false;
+  if (typeof window.requestAnimationFrame !== 'function') return false;
+  try {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  } catch (e) {}
+  return true;
+}
+
+function stopThemeCanvas() {
+  if (themeCanvasRaf !== null && typeof window.cancelAnimationFrame === 'function') {
+    window.cancelAnimationFrame(themeCanvasRaf);
+  }
+  themeCanvasRaf = null;
+}
+
+function makeAmbientParticle(mode, w, h, randomY, palette) {
+  const colors = palette && palette.length ? palette : ['#ffd54f', '#ffffff'];
+  const color = colors[Math.floor(Math.random() * colors.length)];
+  const depth = Math.random() < 0.45 ? 0.65 : 1;
+  const rise = mode === 'lantern' || mode === 'ember';
+  return {
+    x: Math.random() * w,
+    y: randomY ? Math.random() * h : (rise ? h + 16 : -16),
+    vx: (Math.random() - 0.5) * 0.45 * depth,
+    vy: (rise ? -1 : 1) * (mode === 'snow' ? (0.45 + Math.random() * 0.9) : (0.55 + Math.random() * 0.85)) * depth,
+    r: (mode === 'lantern' ? 7 + Math.random() * 6 : mode === 'snow' ? 2 + Math.random() * 3.5 : 3 + Math.random() * 4) * depth,
+    phase: Math.random() * Math.PI * 2,
+    spin: (Math.random() - 0.5) * 0.04,
+    angle: Math.random() * Math.PI * 2,
+    alpha: (0.45 + Math.random() * 0.42) * depth,
+    color,
+    mode,
+  };
+}
+
+function spawnThemeBurst(t, originX, originY, count) {
+  const spec = THEME_DECOR[t];
+  if (!spec || !themeCanvasEl || !canRunThemeCanvas()) return;
+  const w = themeCanvasEl.width || window.innerWidth || 360;
+  const h = themeCanvasEl.height || window.innerHeight || 640;
+  const cx = typeof originX === 'number' ? originX : w * (0.28 + Math.random() * 0.44);
+  const cy = typeof originY === 'number' ? originY : h * (0.2 + Math.random() * 0.25);
+  const colors = spec.palette || ['#ffd54f', '#ff5252', '#ffffff'];
+  const total = Math.max(12, Math.min(40, count || 28));
+  for (let i = 0; i < total; i++) {
+    const ang = (Math.PI * 2 * i) / total + (Math.random() - 0.5) * 0.22;
+    const spd = 1.6 + Math.random() * 3.8;
+    themeBurstParticles.push({
+      x: cx,
+      y: cy,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd - (spec.canvasMode === 'confetti' ? 1.5 : 0.4),
+      life: 1,
+      decay: 0.014 + Math.random() * 0.012,
+      size: spec.canvasMode === 'confetti' ? 5 + Math.random() * 4 : 2.5 + Math.random() * 2.5,
+      color: colors[i % colors.length],
+      shape: spec.canvasMode === 'confetti' ? 'rect' : 'dot',
+    });
+  }
+  ensureThemeCanvasLoop();
+}
+
+function triggerThemeBurst(t, originX, originY) {
+  const key = t || themeForDate(new Date());
+  if (!key || !THEME_DECOR[key]) return;
+  spawnThemeBurst(key, originX, originY, 30);
+}
+
+function ensureThemeCanvasLoop() {
+  if (!themeCanvasEl || !canRunThemeCanvas()) return;
+  if (themeCanvasRaf !== null) return;
+  let ctx = null;
+  try { ctx = themeCanvasEl.getContext('2d'); } catch (e) { ctx = null; }
+  if (!ctx) return;
+  const tick = () => {
+    themeCanvasRaf = null;
+    if (!themeCanvasEl || !canRunThemeCanvas()) return;
+    const w = Math.max(1, window.innerWidth || 360);
+    const h = Math.max(1, window.innerHeight || 640);
+    if (themeCanvasEl.width !== w || themeCanvasEl.height !== h) {
+      themeCanvasEl.width = w;
+      themeCanvasEl.height = h;
+    }
+    ctx.clearRect(0, 0, w, h);
+    const spec = THEME_DECOR[themeCanvasMode] || {};
+    for (let i = 0; i < themeCanvasParticles.length; i++) {
+      const p = themeCanvasParticles[i];
+      p.phase += 0.025;
+      p.angle += p.spin;
+      p.x += p.vx + Math.sin(p.phase) * 0.45;
+      p.y += p.vy;
+      if (p.y > h + 22 || p.y < -26 || p.x < -30 || p.x > w + 30) {
+        themeCanvasParticles[i] = makeAmbientParticle(p.mode, w, h, false, spec.palette);
+        continue;
+      }
+      ctx.save();
+      ctx.globalAlpha = p.alpha;
+      ctx.fillStyle = p.color;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.angle);
+      if (p.mode === 'snow' || p.mode === 'med' || p.mode === 'ember' || p.mode === 'firework' || p.mode === 'star') {
+        ctx.beginPath();
+        ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.mode === 'lantern') {
+        ctx.fillRect(-p.r * 0.65, -p.r * 0.85, p.r * 1.3, p.r * 1.7);
+      } else {
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.r * 1.35, p.r * 0.72, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    for (let j = themeBurstParticles.length - 1; j >= 0; j--) {
+      const b = themeBurstParticles[j];
+      b.x += b.vx;
+      b.y += b.vy;
+      b.vy += 0.05;
+      b.life -= b.decay;
+      if (b.life <= 0) {
+        themeBurstParticles.splice(j, 1);
+        continue;
+      }
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, b.life);
+      ctx.fillStyle = b.color;
+      if (b.shape === 'rect') ctx.fillRect(b.x, b.y, b.size, b.size * 0.6);
+      else {
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    themeCanvasRaf = window.requestAnimationFrame(tick);
+  };
+  themeCanvasRaf = window.requestAnimationFrame(tick);
+}
+
+function syncThemeCanvasPause() {
+  if (!themeCanvasEl) return;
+  if (canRunThemeCanvas()) ensureThemeCanvasLoop();
+  else stopThemeCanvas();
+}
+
 function renderThemeDecor(t) {
   const layer = $('theme-decor');
   if (!layer) return;
   if (t === decorThemeShown) return;
+  stopThemeCanvas();
+  themeCanvasEl = null;
+  themeCanvasParticles = [];
+  themeBurstParticles = [];
+  themeCanvasMode = t || '';
   decorThemeShown = t;
+  layer.classList.remove('canvas-active');
   if (!t || !THEME_DECOR[t]) { layer.classList.add('hidden'); layer.innerHTML = ''; return; }
   const d = THEME_DECOR[t];
-  let html = '<span class="decor-bl">' + d.bl + '</span>';
-  if (d.fall && DECOR_FALLS[d.fall]) {
-    const f = DECOR_FALLS[d.fall];
-    for (let i = 0; i < f.n; i++) {
-      const left = Math.round(((i + 0.5) * 100) / f.n + ((i * 37) % 7) - 3);
-      const size = f.size[0] + ((i * 7) % (f.size[1] - f.size[0] + 1));
-      const dur = f.dur[0] + ((i * 13) % (f.dur[1] - f.dur[0] + 1));
-      const delay = -((i * 29) % 12);
-      html += '<span class="decor-fall" style="left:' + left + '%;font-size:' + size + 'px;animation-duration:' + dur + 's;animation-delay:' + delay + 's">' + f.ch + '</span>';
-    }
+  const f = (d.fall && DECOR_FALLS[d.fall]) ? DECOR_FALLS[d.fall] : DECOR_FALLS.sparkle;
+  let html = '';
+  if (d.garland) html += '<div class="theme-garland ' + d.garland + '"></div>';
+  html += '<canvas id="theme-canvas" class="theme-canvas"></canvas>';
+  for (let i = 0; i < f.n; i++) {
+    const left = Math.round(((i + 0.5) * 100) / f.n + ((i * 37) % 7) - 3);
+    const size = f.size[0] + ((i * 7) % (f.size[1] - f.size[0] + 1));
+    const dur = f.dur[0] + ((i * 13) % (f.dur[1] - f.dur[0] + 1));
+    const delay = -((i * 29) % 12);
+    html += '<span class="decor-fall' + (f.rise ? ' rise' : '') + '" style="left:' + left + '%;font-size:' + size + 'px;animation-duration:' + dur + 's;animation-delay:' + delay + 's">' + f.ch + '</span>';
   }
+  html += '<button type="button" id="theme-decor-badge" class="decor-bl" title="Mở thiệp chúc mừng lễ hội" aria-label="Mở thiệp chúc mừng lễ hội">' + d.bl + '</button>';
   layer.innerHTML = html;
   layer.classList.remove('hidden');
+
+  const badge = $('theme-decor-badge');
+  if (badge) {
+    badge.addEventListener('click', () => {
+      openThemeCard(t);
+      triggerThemeBurst(t);
+    });
+  }
+  const canvas = $('theme-canvas');
+  let ctx = null;
+  const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '');
+  if (!isJsdom && canvas && typeof canvas.getContext === 'function') {
+    try { ctx = canvas.getContext('2d'); } catch (e) { ctx = null; }
+  }
+  if (ctx) {
+    themeCanvasEl = canvas;
+    layer.classList.add('canvas-active');
+    const w = Math.max(1, window.innerWidth || 360);
+    const h = Math.max(1, window.innerHeight || 640);
+    canvas.width = w;
+    canvas.height = h;
+    const count = (d.canvasMode === 'snow' || d.canvasMode === 'tet') ? 32 : 24;
+    for (let i = 0; i < count; i++) {
+      themeCanvasParticles.push(makeAmbientParticle(d.canvasMode, w, h, true, d.palette));
+    }
+    if (d.canvasMode === 'firework' || d.canvasMode === 'tet' || d.canvasMode === 'confetti') {
+      spawnThemeBurst(t, w * 0.35, h * 0.24, 24);
+      spawnThemeBurst(t, w * 0.72, h * 0.28, 22);
+    }
+    ensureThemeCanvasLoop();
+  }
 }
-/* Nhạc đệm dịp lễ (v64): Tết, Giáng Sinh, Trung Thu có giai điệu riêng
- * (~10 giây) phát khi dải lời chúc hiện. Giai điệu soạn bằng WebAudio
- * (nốt nhạc -> sóng âm) nên không cần file nhạc, chạy offline được.
- * Trình duyệt chặn tiếng trước lần chạm đầu tiên vào app: khi đó nhạc
- * ở trạng thái chờ và phát ngay ở lần chạm kế tiếp nếu lời chúc còn
- * hiện. Bấm ✕ tắt lời chúc, hoặc chuyển sang chủ đề không có nhạc,
- * thì nhạc dừng. */
+
+/* Nhạc đệm dịp lễ (v64, nâng cấp v133): đủ 13 lễ, hòa âm 2 bè dịu tai (lọc lowpass),
+ * nút bật/tắt cục bộ (không vào sao lưu), tự ngắt ngay khi TTS/STT/báo động bật. */
 const THEME_MUSIC = {
-  /* Ngũ cung (C D E G A) tươi vui — giai điệu chúc Tết */
-  tet: { bpm: 120, notes: [[72, 1], [76, 1], [79, 1], [81, 1], [79, 1], [76, 1], [74, 1], [76, 2], [74, 1], [72, 1], [74, 1], [76, 1], [79, 2], [76, 1], [74, 1], [72, 2]] },
-  /* Jingle Bells (nhạc truyền thống Giáng Sinh) */
-  xmas: { bpm: 112, notes: [[64, 1], [64, 1], [64, 2], [64, 1], [64, 1], [64, 2], [64, 1], [67, 1], [60, 1.5], [62, 0.5], [64, 4]] },
-  /* Ngũ cung êm dịu — giai điệu Trung Thu */
-  trungthu: { bpm: 96, notes: [[72, 1], [76, 1], [79, 1], [76, 1], [74, 1], [72, 1], [69, 1], [72, 2], [74, 1], [76, 1], [74, 1], [69, 1], [67, 3]] },
+  newyear:   { bpm: 124, voice: 'celesta',  notes: [[72, 0.5], [76, 0.5], [79, 1], [84, 1], [83, 0.5], [79, 0.5], [76, 1], [79, 2]], harmony: [[60, 2], [67, 2], [64, 2], [60, 2]] },
+  tet:       { bpm: 120, voice: 'danTranh', notes: [[72, 1], [76, 1], [79, 1], [81, 1], [79, 1], [76, 1], [74, 1], [76, 2], [74, 1], [72, 1], [74, 1], [76, 1], [79, 2], [76, 1], [74, 1], [72, 2]], harmony: [[60, 4], [65, 4], [62, 4], [67, 4], [60, 4]] },
+  thaythuoc: { bpm: 108, voice: 'musicBox', notes: [[67, 1], [71, 1], [74, 1], [79, 1.5], [76, 0.5], [74, 1], [71, 1], [72, 2]], harmony: [[55, 4], [60, 3], [55, 2]] },
+  phunuqt:   { bpm: 112, voice: 'celesta',  notes: [[69, 1], [72, 1], [76, 1], [79, 1], [76, 1], [74, 1], [72, 2]], harmony: [[57, 4], [62, 2], [60, 2]] },
+  gioto:     { bpm: 92,  voice: 'danTranh', notes: [[67, 1.5], [69, 0.5], [72, 1], [74, 1], [72, 1], [69, 1], [67, 2]], harmony: [[55, 4], [57, 2], [55, 2]] },
+  giaiphong: { bpm: 126, voice: 'bell',     notes: [[67, 0.5], [67, 0.5], [72, 1], [76, 1], [79, 1], [76, 1], [74, 1], [79, 2]], harmony: [[60, 4], [64, 2], [67, 2]] },
+  laodong:   { bpm: 122, voice: 'celesta',  notes: [[69, 1], [72, 1], [74, 1], [76, 1], [74, 1], [72, 1], [69, 2]], harmony: [[57, 4], [62, 2], [57, 2]] },
+  quockhanh: { bpm: 118, voice: 'bell',     notes: [[72, 1], [72, 0.5], [74, 0.5], [76, 1], [79, 1.5], [76, 0.5], [74, 1], [72, 2]], harmony: [[60, 4], [65, 2], [60, 2]] },
+  trungthu:  { bpm: 96,  voice: 'danTranh', notes: [[72, 1], [76, 1], [79, 1], [76, 1], [74, 1], [72, 1], [69, 1], [72, 2], [74, 1], [76, 1], [74, 1], [69, 1], [67, 3]], harmony: [[60, 4], [57, 4], [62, 4], [55, 4]] },
+  phunuvn:   { bpm: 108, voice: 'musicBox', notes: [[72, 1], [74, 1], [76, 1], [79, 1], [76, 1], [74, 1], [72, 2]], harmony: [[60, 4], [64, 2], [60, 2]] },
+  nhagiao:   { bpm: 100, voice: 'musicBox', notes: [[69, 1], [72, 1], [74, 1], [76, 1], [74, 1], [72, 1], [71, 2]], harmony: [[57, 4], [62, 2], [59, 2]] },
+  qdnd:      { bpm: 116, voice: 'bell',     notes: [[67, 1], [72, 1], [76, 1], [79, 1], [76, 1], [72, 1], [74, 2]], harmony: [[55, 4], [60, 2], [55, 2]] },
+  xmas:      { bpm: 112, voice: 'celesta',  notes: [[64, 1], [64, 1], [64, 2], [64, 1], [64, 1], [64, 2], [64, 1], [67, 1], [60, 1.5], [62, 0.5], [64, 4]], harmony: [[60, 4], [60, 4], [60, 4], [60, 4]] },
 };
-const themeMusicState = { playing: false, theme: '', playedFor: '', pending: '' };
+function loadThemeMusicMuted() {
+  try { return localStorage.getItem(THEME_MUSIC_MUTED_KEY) === '1'; } catch (e) { return false; }
+}
+function saveThemeMusicMuted(muted) {
+  try { localStorage.setItem(THEME_MUSIC_MUTED_KEY, muted ? '1' : '0'); } catch (e) {}
+}
+const themeMusicState = { playing: false, theme: '', playedFor: '', pending: '', muted: loadThemeMusicMuted() };
 let themeCtx = null;
 let themeMaster = null;
 let themeStopTimer = null;
@@ -15816,6 +16602,18 @@ function themeMusicSeconds(t) {
   const spec = THEME_MUSIC[t];
   if (!spec) return 0;
   return (spec.notes.reduce((a, n) => a + n[1], 0) * 60) / spec.bpm;
+}
+function syncThemeMusicButtons() {
+  const muted = themeMusicState.muted;
+  const bBtn = $('theme-banner-music');
+  if (bBtn) {
+    bBtn.classList.toggle('is-muted', muted);
+    bBtn.textContent = muted ? '🔇' : '🎵';
+  }
+  const cBtn = $('theme-card-music');
+  if (cBtn) {
+    cBtn.textContent = muted ? '🔇 Đã tắt nhạc' : (themeMusicState.playing ? '⏹ Tắt nhạc' : '🎵 Nghe nhạc');
+  }
 }
 function stopThemeMusic(fadeSec) {
   if (themeStopTimer) { clearTimeout(themeStopTimer); themeStopTimer = null; }
@@ -15834,58 +16632,157 @@ function stopThemeMusic(fadeSec) {
       setTimeout(() => { try { m.disconnect(); } catch (e) { /* bỏ qua */ } }, (f + 0.1) * 1000);
     } catch (e) { /* bỏ qua */ }
   }
+  syncThemeMusicButtons();
 }
-function playThemeMusic(t) {
-  const spec = THEME_MUSIC[t];
-  if (!spec) return;
+function playThemeChime() {
+  if (themeMusicState.muted) return;
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return;
+  try {
+    if (!themeCtx || themeCtx.state === 'closed') themeCtx = new AC();
+    if (themeCtx.state === 'suspended') themeCtx.resume().catch(() => {});
+    const now = themeCtx.currentTime;
+    const g = themeCtx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.08, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+    const o = themeCtx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(880, now);
+    o.frequency.exponentialRampToValueAtTime(1318.5, now + 0.18);
+    o.connect(g);
+    g.connect(themeCtx.destination);
+    o.start(now);
+    o.stop(now + 0.46);
+  } catch (e) {}
+}
+function scheduleThemeVoice(ctx, dest, list, spb, oscType, peakGain) {
+  let at = ctx.currentTime + 0.06;
+  (list || []).forEach((pair) => {
+    const midi = pair[0];
+    const dur = pair[1] * spb;
+    if (midi > 0) {
+      const fr = 440 * Math.pow(2, (midi - 69) / 12);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(peakGain, at + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + Math.max(0.12, dur * 0.92));
+      const o1 = ctx.createOscillator();
+      o1.type = oscType;
+      o1.frequency.value = fr;
+      o1.connect(g);
+      const o2 = ctx.createOscillator();
+      o2.type = 'sine';
+      o2.frequency.value = fr * (oscType === 'triangle' ? 1 : 2);
+      const g2 = ctx.createGain();
+      g2.gain.value = 0.25;
+      o2.connect(g2);
+      g2.connect(g);
+      g.connect(dest);
+      o1.start(at);
+      o2.start(at);
+      o1.stop(at + dur);
+      o2.stop(at + dur);
+    }
+    at += dur;
+  });
+}
+function playThemeMusic(t, forcePlay) {
+  const spec = THEME_MUSIC[t];
+  if (!spec) return;
+  if (themeMusicState.muted && !forcePlay) return;
+  if (forcePlay && themeMusicState.muted) {
+    themeMusicState.muted = false;
+    saveThemeMusicMuted(false);
+  }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) { syncThemeMusicButtons(); return; }
   stopThemeMusic();
   try {
     if (!themeCtx || themeCtx.state === 'closed') themeCtx = new AC();
     if (themeCtx.state === 'suspended') {
       themeMusicState.pending = t;
       themeCtx.resume().catch(() => {});
-      if (themeCtx.state !== 'running') return; /* chờ lần chạm đầu tiên */
+      if (themeCtx.state !== 'running') { syncThemeMusicButtons(); return; }
     }
     themeMusicState.pending = '';
     themeMaster = themeCtx.createGain();
     themeMaster.gain.value = 0.14;
-    themeMaster.connect(themeCtx.destination);
+    let outNode = themeMaster;
+    if (typeof themeCtx.createBiquadFilter === 'function') {
+      const lp = themeCtx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 2600;
+      themeMaster.connect(lp);
+      lp.connect(themeCtx.destination);
+      outNode = themeMaster;
+    } else {
+      themeMaster.connect(themeCtx.destination);
+    }
     const spb = 60 / spec.bpm;
-    let at = themeCtx.currentTime + 0.06;
-    spec.notes.forEach((pair) => {
-      const midi = pair[0];
-      const dur = pair[1] * spb;
-      if (midi > 0) {
-        const fr = 440 * Math.pow(2, (midi - 69) / 12);
-        const g = themeCtx.createGain();
-        g.gain.setValueAtTime(0.0001, at);
-        g.gain.exponentialRampToValueAtTime(0.55, at + 0.03);
-        g.gain.exponentialRampToValueAtTime(0.0001, at + Math.max(0.12, dur * 0.92));
-        const o1 = themeCtx.createOscillator();
-        o1.type = 'triangle';
-        o1.frequency.value = fr;
-        o1.connect(g);
-        const o2 = themeCtx.createOscillator();
-        o2.type = 'sine';
-        o2.frequency.value = fr;
-        const g2 = themeCtx.createGain();
-        g2.gain.value = 0.35;
-        o2.connect(g2);
-        g2.connect(g);
-        g.connect(themeMaster);
-        o1.start(at);
-        o2.start(at);
-        o1.stop(at + dur);
-        o2.stop(at + dur);
-      }
-      at += dur;
-    });
+    const oscType = spec.voice === 'bell' ? 'sine' : (spec.voice === 'danTranh' ? 'triangle' : 'triangle');
+    scheduleThemeVoice(themeCtx, outNode, spec.notes, spb, oscType, 0.55);
+    if (Array.isArray(spec.harmony) && spec.harmony.length) {
+      scheduleThemeVoice(themeCtx, outNode, spec.harmony, spb, 'sine', 0.2);
+    }
     themeMusicState.playing = true;
     themeMusicState.theme = t;
-    themeStopTimer = setTimeout(() => stopThemeMusic(0.5), themeMusicSeconds(t) * 1000 + 60);
+    themeStopTimer = setTimeout(() => stopThemeMusic(0.5), themeMusicSeconds(t) * 1000 + 80);
   } catch (e) { /* thiết bị không phát được tiếng: bỏ qua, không làm hỏng app */ }
+  syncThemeMusicButtons();
+}
+
+function clearThemeCardTimer() {
+  if (themeCardAutoTimer) { clearTimeout(themeCardAutoTimer); themeCardAutoTimer = null; }
+}
+function closeThemeCard() {
+  clearThemeCardTimer();
+  const modal = $('theme-card-modal');
+  if (modal) modal.classList.add('hidden');
+}
+function openThemeCard(t, isAuto) {
+  const key = t || themeForDate(new Date());
+  const cfg = THEME_CARD_CONFIG[key];
+  const modal = $('theme-card-modal');
+  if (!cfg || !modal) return;
+  clearThemeCardTimer();
+  if ($('theme-card-art')) $('theme-card-art').textContent = cfg.art;
+  if ($('theme-card-title')) $('theme-card-title').textContent = cfg.title;
+  if ($('theme-card-msg')) $('theme-card-msg').textContent = getThemeGreeting(key, new Date(), typeof currentOperator !== 'undefined' ? currentOperator : '');
+  const fortune = $('theme-card-fortune');
+  if (fortune) { fortune.classList.add('hidden'); fortune.textContent = ''; }
+  if ($('theme-card-act')) $('theme-card-act').textContent = cfg.actionLabel;
+  modal.dataset.theme = key;
+  modal.classList.remove('hidden');
+  syncThemeMusicButtons();
+  if (isAuto) {
+    themeCardAutoTimer = setTimeout(closeThemeCard, 7000);
+  }
+}
+function markThemeCardSeen(t) {
+  try {
+    const key = LabStore.localDayKey(new Date()) + ':' + t;
+    localStorage.setItem(THEME_CARD_SEEN_KEY, key);
+  } catch (e) {}
+}
+function hasSeenThemeCardToday(t) {
+  try {
+    return localStorage.getItem(THEME_CARD_SEEN_KEY) === (LabStore.localDayKey(new Date()) + ':' + t);
+  } catch (e) { return false; }
+}
+function maybeAutoShowThemeCard(t) {
+  if (!t || !THEME_CARD_CONFIG[t]) return false;
+  if (typeof currentOperator === 'undefined' || !currentOperator) return false;
+  if (hasSeenThemeCardToday(t)) return false;
+  const alarm = $('alarm-banner');
+  if (alarm && !alarm.classList.contains('hidden')) return false;
+  const scanner = $('scanner-modal');
+  if (scanner && !scanner.classList.contains('hidden')) return false;
+  const voiceSheet = $('voice-sheet');
+  if (voiceSheet && !voiceSheet.classList.contains('hidden')) return false;
+  markThemeCardSeen(t);
+  openThemeCard(t, true);
+  return true;
 }
 
 /* Tắt lời chúc chỉ là TẠM THỜI (v63, đúng ý Minh chốt 2026-11-08): bấm ✕
@@ -15895,7 +16792,10 @@ let bannerDismissedTheme = '';
 let lastThemeApplied = null;
 function applyTheme() {
   const t = themeForDate(new Date());
-  if (lastThemeApplied !== null && t !== lastThemeApplied) bannerDismissedTheme = '';
+  if (lastThemeApplied !== null && t !== lastThemeApplied) {
+    bannerDismissedTheme = '';
+    closeThemeCard();
+  }
   lastThemeApplied = t;
   THEME_KEYS.forEach((k) => document.body.classList.toggle('theme-' + k, t === k));
   renderThemeDecor(t);
@@ -15904,36 +16804,97 @@ function applyTheme() {
   const show = !!t && bannerDismissedTheme !== t;
   banner.classList.toggle('hidden', !show);
   if (show) {
-    $('theme-banner-text').textContent = THEME_GREETINGS[t];
+    $('theme-banner-text').textContent = getThemeGreeting(t, new Date(), typeof currentOperator !== 'undefined' ? currentOperator : '');
     const d = THEME_DECOR[t] || { l: '', r: '' };
     $('theme-banner-decor-l').textContent = d.l;
     $('theme-banner-decor-r').textContent = d.r;
   }
-  /* Nhạc đệm (v64): phát một lần cho mỗi lần lời chúc hiện */
+  /* Nhạc đệm (v64, nâng cấp v133): phát một lần cho mỗi lần lời chúc hiện nếu chưa tắt tiếng */
   const musicKey = show && THEME_MUSIC[t] ? t : '';
   if (musicKey) {
     if (themeMusicState.playedFor !== musicKey) {
       themeMusicState.playedFor = musicKey;
-      playThemeMusic(musicKey);
+      if (!themeMusicState.muted) playThemeMusic(musicKey);
     }
   } else {
     themeMusicState.playedFor = '';
     themeMusicState.pending = '';
     if (themeMusicState.playing) stopThemeMusic();
   }
+  syncThemeMusicButtons();
 }
 function initTheme() {
   const close = $('theme-banner-close');
-  if (close) close.addEventListener('click', () => {
+  if (close) close.addEventListener('click', (e) => {
+    e.stopPropagation();
     bannerDismissedTheme = themeForDate(new Date());
     applyTheme();
+  });
+  const mainBtn = $('theme-banner-main');
+  if (mainBtn) mainBtn.addEventListener('click', () => {
+    const t = themeForDate(new Date());
+    if (t) openThemeCard(t, false);
+  });
+  const burstBtn = $('theme-banner-burst');
+  if (burstBtn) burstBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    triggerThemeBurst(themeForDate(new Date()));
+    playThemeChime();
+  });
+  const musicBtn = $('theme-banner-music');
+  if (musicBtn) musicBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const t = themeForDate(new Date());
+    if (themeMusicState.playing) {
+      themeMusicState.muted = true;
+      saveThemeMusicMuted(true);
+      stopThemeMusic(0.15);
+    } else if (t && THEME_MUSIC[t]) {
+      playThemeMusic(t, true);
+    }
+  });
+  const cardModal = $('theme-card-modal');
+  if (cardModal) cardModal.addEventListener('click', (e) => {
+    if (e.target === cardModal) closeThemeCard();
+  });
+  if ($('theme-card-close')) $('theme-card-close').addEventListener('click', closeThemeCard);
+  if ($('theme-card-act')) $('theme-card-act').addEventListener('click', () => {
+    clearThemeCardTimer();
+    const t = (cardModal && cardModal.dataset.theme) || themeForDate(new Date());
+    const cfg = THEME_CARD_CONFIG[t];
+    const fortune = $('theme-card-fortune');
+    if (cfg && fortune && Array.isArray(cfg.fortunes) && cfg.fortunes.length) {
+      fortune.textContent = cfg.fortunes[Math.floor(Math.random() * cfg.fortunes.length)];
+      fortune.classList.remove('hidden');
+    }
+    triggerThemeBurst(t);
+    playThemeChime();
+  });
+  if ($('theme-card-music')) $('theme-card-music').addEventListener('click', () => {
+    clearThemeCardTimer();
+    const t = (cardModal && cardModal.dataset.theme) || themeForDate(new Date());
+    if (themeMusicState.playing) {
+      themeMusicState.muted = true;
+      saveThemeMusicMuted(true);
+      stopThemeMusic(0.15);
+    } else if (t && THEME_MUSIC[t]) {
+      playThemeMusic(t, true);
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && cardModal && !cardModal.classList.contains('hidden')) closeThemeCard();
   });
   /* Nếu nhạc đang chờ vì trình duyệt chặn autoplay, phát ở lần chạm đầu tiên */
   ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => window.addEventListener(ev, () => {
     const p = themeMusicState.pending;
-    if (p && themeMusicState.playedFor === p && themeForDate(new Date()) === p) playThemeMusic(p);
+    if (p && !themeMusicState.muted && themeMusicState.playedFor === p && themeForDate(new Date()) === p) playThemeMusic(p);
   }, { passive: true }));
   applyTheme();
+  /* Không tự bật popup che màn hình nếu đang chạy test/mở báo động; chỉ tự hiện khi đủ điều kiện */
+  setTimeout(() => {
+    const t = themeForDate(new Date());
+    if (t && !bannerDismissedTheme) maybeAutoShowThemeCard(t);
+  }, 450);
 }
 
 /* ================= Đồng bộ LAN (v87) =================
@@ -17395,7 +18356,14 @@ function init() {
     if (shown.length) openForm(shown[0].uid);
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') { timerTick(); manageWakeLock(); }
+    if (document.visibilityState === 'visible') {
+      timerTick();
+      manageWakeLock();
+      if (typeof syncThemeCanvasPause === 'function') syncThemeCanvasPause();
+    } else {
+      if (typeof stopThemeMusic === 'function') stopThemeMusic(0.1);
+      if (typeof syncThemeCanvasPause === 'function') syncThemeCanvasPause();
+    }
   });
   $('btn-audit').addEventListener('click', () => switchView('audit'));
   /* F33: tab Lưu mẫu */
@@ -18220,12 +19188,15 @@ document.addEventListener('DOMContentLoaded', registerServiceWorker);
  */
 const LabVoiceCtrl = (() => {
   const NEG_COUNTDOWN_MS = 3000;
-  const TTS_RESUME_GAP_MS = 300;
+  const TTS_RESUME_GAP_MS = 220;
   const HANDS_FREE_IDLE_MS = 30000;
-  const MAX_EMPTY_RETRIES = 2;
+  const MULTI_FIELD_IDLE_MS = 45000;
+  const MAX_EMPTY_RETRIES = 4;
 
   let initialized = false;
   let sttListening = false;
+  let sttStarting = false;
+  let offlineRetryUsed = false;
   let sttGen = 0;
   let webRec = null;
   let ttsSpeaking = false;
@@ -18237,15 +19208,63 @@ const LabVoiceCtrl = (() => {
   let handsFreeDeadline = 0;
   let consecutiveNoMatch = 0;
 
-  let dictationTarget = null; /* { inputEl, btnEl } dùng cho nút mic trên form lẻ */
+  let dictationTarget = null; /* { inputEl, btnEl, field } dùng cho nút mic trên form lẻ/lô */
 
-  let draftState = null; /* { uid, testId, typeId, baseRv, createdAt, results, note, urgent, token } */
+  let draftState = null; /* { uid, testId, typeId, baseRv, createdAt, results, note, urgent, token, isMultiField, entryMode, guidedIndex, reviewed, touchedKeys, lastTouchedKeys, explicitAllNegative } */
   let countdownTimer = null;
   let countdownEndAt = 0;
   let draftTokenSeq = 0;
 
   let disambiguateState = null; /* { mode: 'entry'|'lookup', records: [], inlineResultText: '' } */
-  let batchVoiceState = { active: false, typeId: '', skippedUids: [] };
+  let batchVoiceState = { active: false, typeId: '', skippedUids: [], preferredMode: 'free' };
+  let earconCtx = null;
+
+  function playVoiceCue(kind) {
+    if (typeof document !== 'undefined' && document.body && document.body.classList.contains('no-anim')) return;
+    try {
+      const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+      if (!AC) return;
+      if (!earconCtx || earconCtx.state === 'closed') earconCtx = new AC();
+      if (earconCtx.state === 'suspended') earconCtx.resume().catch(() => {});
+      const now = earconCtx.currentTime;
+      const g = earconCtx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(kind === 'err' ? 0.05 : 0.04, now + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+      const o = earconCtx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = kind === 'ready' ? 740 : (kind === 'ack' ? 988 : 330);
+      o.connect(g);
+      g.connect(earconCtx.destination);
+      o.start(now);
+      o.stop(now + 0.085);
+    } catch (e) {}
+  }
+
+  function currentIdleMs() {
+    return (draftState && draftState.isMultiField) ? MULTI_FIELD_IDLE_MS : HANDS_FREE_IDLE_MS;
+  }
+
+  function getSttOptions(override) {
+    const o = override || {};
+    let silenceMs = 1400;
+    let minLengthMs = 0;
+    if (countdownTimer || isInVoiceReleaseView() || disambiguateState) {
+      silenceMs = 750;
+    } else if (draftState && draftState.isMultiField && draftState.entryMode === 'free' && !draftState.reviewed) {
+      silenceMs = 2200;
+      minLengthMs = 1100;
+    } else if (draftState && draftState.isMultiField && draftState.entryMode === 'guided' && !draftState.reviewed) {
+      silenceMs = 1200;
+    }
+    return {
+      lang: 'vi-VN',
+      silenceMs: o.silenceMs || silenceMs,
+      minLengthMs: o.minLengthMs !== undefined ? o.minLengthMs : minLengthMs,
+      maxResults: o.maxResults || 6,
+      preferOffline: !!o.preferOffline,
+    };
+  }
 
   const el = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
 
@@ -18297,7 +19316,7 @@ const LabVoiceCtrl = (() => {
   }
 
   function isActiveSession() {
-    return sttListening || !!draftState || !!countdownTimer || batchVoiceState.active;
+    return sttListening || sttStarting || !!draftState || !!countdownTimer || batchVoiceState.active;
   }
 
   function currentViewName() {
@@ -18360,6 +19379,10 @@ const LabVoiceCtrl = (() => {
     if (!hintsEl) return;
     if (countdownTimer) {
       hintsEl.textContent = 'Gợi ý: “Dừng” · “Hủy” · “Sửa lại” · “Lưu ngay”';
+    } else if (draftState && draftState.isMultiField && draftState.entryMode === 'guided' && !draftState.reviewed) {
+      hintsEl.textContent = 'Gợi ý: đọc mức/giá trị · “Âm” · “Qua” · “Quay lại” · “Xong” · “Đọc tự do”';
+    } else if (draftState && draftState.isMultiField && !draftState.reviewed) {
+      hintsEl.textContent = 'Gợi ý: đọc từng chỉ số hoặc số 1..N · “Hỏi từng trường” · “Xong” · “Sửa lại” · “Hủy”';
     } else if (draftState) {
       hintsEl.textContent = 'Gợi ý: đọc kết quả · “Lưu” · “Sửa lại” · “Hủy”' + (batchVoiceState.active ? ' · “Bỏ qua” · “Dừng nhập lô”' : '');
     } else if (disambiguateState) {
@@ -18367,7 +19390,7 @@ const LabVoiceCtrl = (() => {
     } else if (isInVoiceReleaseView()) {
       hintsEl.textContent = 'Gợi ý: “Tiếp” · “Đọc lại ID” · “Đọc lại” · “Bỏ qua” · “Hoàn tác” · “Tạm dừng”';
     } else {
-      hintsEl.textContent = 'Gợi ý: “Nhập kết quả 4734” · “Nhập lô máu ẩn” · “Tìm 4734 ở khay nào” · “Còn bao nhiêu mẫu chưa kết quả”';
+      hintsEl.textContent = 'Gợi ý: “Nhập kết quả 4734” · “Nhập lô SP” · “Nhập lô soi tươi” · “Tìm 4734 ở khay nào”';
     }
   }
 
@@ -18382,18 +19405,20 @@ const LabVoiceCtrl = (() => {
     if (ttsSpeaking) text = 'Đang đọc phản hồi…';
     else if (countdownTimer) text = 'Đếm ngược tự lưu…';
     else if (sttListening) text = 'Đang nghe…';
+    else if (sttStarting) text = 'Đang mở mic…';
     else if (disambiguateState) text = 'Chọn mẫu trùng mã';
+    else if (draftState && draftState.isMultiField && draftState.entryMode === 'guided' && !draftState.reviewed) text = 'Hỏi từng trường…';
     else if (draftState) text = 'Xem lại bản nháp';
 
     if (lbl) lbl.textContent = text;
     if (dot) {
-      dot.classList.toggle('listening', sttListening);
+      dot.classList.toggle('listening', sttListening || sttStarting);
       dot.classList.toggle('speaking', ttsSpeaking);
       if (!sttListening) dot.style.transform = '';
     }
     if (stopTtsBtn) stopTtsBtn.classList.toggle('hidden', !ttsSpeaking);
     if (listenBtn) {
-      listenBtn.textContent = sttListening ? '⏹ Dừng nghe' : '🎤 Nghe lệnh';
+      listenBtn.textContent = (sttListening || sttStarting) ? '⏹ Dừng nghe' : '🎤 Nghe lệnh';
     }
     if (vrBadge) {
       const showVrBadge = isInVoiceReleaseView() && isEnabled() && (typeof appMeta === 'undefined' || appMeta.vrVoiceControl !== false);
@@ -18425,10 +19450,7 @@ const LabVoiceCtrl = (() => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'voice-pick-btn';
-      const multiSuffix = disambiguateState.mode === 'entry' && t && LabVoiceCore.isMultiFieldTestType(t)
-        ? ' (nhiều trường — nhập tay)'
-        : '';
-      btn.textContent = (idx + 1) + '. ' + r.testId + ' — ' + (t ? t.name : r.typeId) + multiSuffix;
+      btn.textContent = (idx + 1) + '. ' + r.testId + ' — ' + (t ? t.name : r.typeId);
       btn.addEventListener('click', () => chooseDisambiguatedRecord(r));
       listEl.appendChild(btn);
     });
@@ -18439,10 +19461,13 @@ const LabVoiceCtrl = (() => {
     if (!box) return;
     if (!draftState) {
       box.classList.add('hidden');
+      if (el('voice-mode-bar')) el('voice-mode-bar').classList.add('hidden');
       return;
     }
     const type = typeof getTestType === 'function' ? getTestType(draftState.typeId) : null;
     const fields = type && Array.isArray(type.fields) ? type.fields : [];
+    const isMulti = !!(type && LabVoiceCore.isMultiFieldTestType(type));
+    draftState.isMultiField = isMulti;
     const hasRes = typeof store !== 'undefined' && store.hasResult({ typeId: draftState.typeId, results: draftState.results });
     const pureNeg = hasRes && LabVoiceCore.isPureNegativeDraft(draftState, type);
 
@@ -18451,15 +19476,29 @@ const LabVoiceCtrl = (() => {
     if (el('voice-draft-type')) el('voice-draft-type').textContent = type ? type.name : draftState.typeId;
     if (el('voice-draft-urgent')) el('voice-draft-urgent').classList.toggle('hidden', !draftState.urgent);
 
+    const modeBar = el('voice-mode-bar');
+    if (modeBar) {
+      modeBar.classList.toggle('hidden', !isMulti);
+      if (el('btn-voice-mode-free')) el('btn-voice-mode-free').classList.toggle('active', draftState.entryMode !== 'guided');
+      if (el('btn-voice-mode-guided')) el('btn-voice-mode-guided').classList.toggle('active', draftState.entryMode === 'guided');
+    }
+
     const badge = el('voice-draft-badge');
     if (badge) {
       badge.classList.remove('auto-neg', 'manual-confirm');
       if (!hasRes) {
-        badge.textContent = 'Chưa có chỉ số — hãy đọc kết quả';
+        badge.textContent = isMulti
+          ? (draftState.entryMode === 'guided' ? 'Đang hỏi từng trường — trả lời ngắn hoặc chạm sửa' : 'Đọc từng chỉ số (vd “Nấm 2 cộng”) hoặc chạm sửa')
+          : 'Chưa có chỉ số — hãy đọc kết quả';
         badge.classList.add('manual-confirm');
       } else if (pureNeg && (typeof appMeta === 'undefined' || appMeta.voiceAutoSaveNeg !== false)) {
-        badge.textContent = 'Âm tính thuần — tự lưu sau 3 giây';
+        badge.textContent = isMulti
+          ? 'Tất cả âm tính — tự lưu sau 3 giây'
+          : 'Âm tính thuần — tự lưu sau 3 giây';
         badge.classList.add('auto-neg');
+      } else if (isMulti && !draftState.reviewed) {
+        badge.textContent = 'Đang nhập nhiều trường — đọc tiếp, chạm sửa, hoặc nói “Xong”';
+        badge.classList.add('manual-confirm');
       } else {
         badge.textContent = 'Cần xác nhận — nói “Lưu” hoặc bấm Lưu';
         badge.classList.add('manual-confirm');
@@ -18468,16 +19507,98 @@ const LabVoiceCtrl = (() => {
 
     const fieldsEl = el('voice-draft-fields');
     if (fieldsEl) {
+      const escFn = typeof esc === 'function' ? esc : (s) => String(s == null ? '' : s);
       const previewRec = { typeId: draftState.typeId, results: draftState.results };
-      fieldsEl.innerHTML = fields.map((f) => {
+      const touchedSet = new Set(draftState.touchedKeys || []);
+      const lastSet = new Set(draftState.lastTouchedKeys || []);
+      fieldsEl.innerHTML = fields.map((f, idx) => {
         const rawVal = (draftState.results && draftState.results[f.key]) || '';
         const disp = typeof fieldDisplayValue === 'function' ? fieldDisplayValue(previewRec, f) : (rawVal || '—');
+        const isGuidedFocus = isMulti && draftState.entryMode === 'guided' && !draftState.reviewed && idx === draftState.guidedIndex;
+        const isActive = isGuidedFocus || lastSet.has(f.key);
+        const isFilled = !!String(rawVal).trim();
+        const isUntouched = isMulti && !isFilled && !touchedSet.has(f.key);
         const muted = !rawVal || rawVal === '(-)' || /^âm\s*tính$/i.test(rawVal);
-        return '<div class="voice-draft-row' + (muted ? ' muted' : '') + '">'
-          + '<span>' + (typeof esc === 'function' ? esc(f.label) : f.label) + '</span>'
-          + '<span class="voice-draft-val">' + (typeof esc === 'function' ? esc(disp) : disp) + '</span>'
+        const rowCls = 'voice-draft-row'
+          + (isActive ? ' vd-active' : '')
+          + (isFilled ? ' vd-filled' : (isUntouched ? ' vd-untouched' : ''))
+          + (muted && !isActive ? ' muted' : '');
+        const idxHtml = isMulti ? '<span class="vd-idx">' + (idx + 1) + '</span>' : '';
+        if (!isMulti) {
+          return '<div class="' + rowCls + '">'
+            + '<span class="vd-lbl-wrap">' + escFn(f.label) + '</span>'
+            + '<span class="voice-draft-val">' + escFn(disp) + '</span>'
+            + '</div>';
+        }
+        let ctrlHtml = '';
+        if (f.type === 'chips') {
+          const levels = Array.isArray(f.levels) ? f.levels : ['(+)', '(++)', '(+++)'];
+          ctrlHtml = '<div class="vd-ctrl">' + levels.map((lv) =>
+            '<button type="button" class="vd-chip' + (rawVal === lv ? ' on' : '') + '" data-vd-chip="' + escFn(f.key) + '" data-vd-val="' + escFn(lv) + '">' + escFn(lv) + '</button>'
+          ).join('') + '</div>';
+        } else if (f.type === 'tick') {
+          ctrlHtml = '<div class="vd-ctrl"><button type="button" class="vd-tick' + (isFilled ? ' on' : '') + '" data-vd-tick="' + escFn(f.key) + '">'
+            + (isFilled ? '✓ Đã có KQ' : 'Đánh dấu') + '</button></div>';
+        } else {
+          ctrlHtml = '<div class="vd-ctrl"><input type="text" class="vd-input" data-vd-input="' + escFn(f.key) + '" value="' + escFn(rawVal) + '" placeholder="Chạm nhập…" autocomplete="off"></div>';
+        }
+        return '<div class="' + rowCls + '" data-vd-row="' + idx + '">'
+          + '<span class="vd-lbl-wrap" data-vd-jump="' + idx + '">' + idxHtml + '<span>' + escFn(f.label) + '</span></span>'
+          + ctrlHtml
           + '</div>';
       }).join('');
+
+      if (isMulti) {
+        const markManualEdit = (key) => {
+          clearCountdown();
+          draftState.reviewed = false;
+          draftState.explicitAllNegative = false;
+          if (!Array.isArray(draftState.touchedKeys)) draftState.touchedKeys = [];
+          if (!draftState.touchedKeys.includes(key)) draftState.touchedKeys.push(key);
+          draftState.lastTouchedKeys = [key];
+        };
+        fieldsEl.querySelectorAll('[data-vd-chip]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (!draftState) return;
+            const key = btn.dataset.vdChip;
+            const val = btn.dataset.vdVal;
+            draftState.results[key] = draftState.results[key] === val ? '' : val;
+            markManualEdit(key);
+            renderDraftBox();
+          });
+        });
+        fieldsEl.querySelectorAll('[data-vd-tick]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (!draftState) return;
+            const key = btn.dataset.vdTick;
+            draftState.results[key] = draftState.results[key] ? '' : 'Đã có KQ';
+            markManualEdit(key);
+            renderDraftBox();
+          });
+        });
+        fieldsEl.querySelectorAll('[data-vd-input]').forEach((inp) => {
+          inp.addEventListener('input', () => {
+            if (!draftState) return;
+            const key = inp.dataset.vdInput;
+            draftState.results[key] = inp.value;
+            markManualEdit(key);
+            if (el('btn-voice-save')) {
+              const hr = typeof store !== 'undefined' && store.hasResult({ typeId: draftState.typeId, results: draftState.results });
+              el('btn-voice-save').disabled = !hr;
+            }
+          });
+        });
+        fieldsEl.querySelectorAll('[data-vd-jump]').forEach((lbl) => {
+          lbl.addEventListener('click', () => {
+            if (!draftState) return;
+            draftState.entryMode = 'guided';
+            draftState.reviewed = false;
+            draftState.guidedIndex = Number(lbl.dataset.vdJump) || 0;
+            renderDraftBox();
+            renderStatusUi();
+          });
+        });
+      }
     }
 
     const noteEl = el('voice-draft-note');
@@ -18525,7 +19646,7 @@ const LabVoiceCtrl = (() => {
     draftTokenSeq += 1;
     draftState = null;
     disambiguateState = null;
-    batchVoiceState = { active: false, typeId: '', skippedUids: [] };
+    batchVoiceState = { active: false, typeId: '', skippedUids: [], preferredMode: 'free' };
     sheetOpen = false;
     modeState = 'IDLE';
     const sheet = el('voice-sheet');
@@ -18549,8 +19670,9 @@ const LabVoiceCtrl = (() => {
   function cancelStt(silent) {
     clearResumeTimer();
     sttGen += 1;
-    const wasListening = sttListening;
+    const wasListening = sttListening || sttStarting;
     sttListening = false;
+    sttStarting = false;
     if (webRec) {
       try { webRec.onresult = null; webRec.onerror = null; webRec.onend = null; webRec.abort(); } catch (e) {}
       webRec = null;
@@ -18573,21 +19695,20 @@ const LabVoiceCtrl = (() => {
     if (!dictationTarget && !isEnabled()) return false;
     if (ttsSpeaking) return false;
     clearResumeTimer();
+    if (typeof stopThemeMusic === 'function') stopThemeMusic(0.08);
 
-    if (sttListening) cancelStt(true);
+    if (sttListening || sttStarting) cancelStt(true);
     sttGen += 1;
     const myGen = sttGen;
-    const o = opts || {};
+    const reqOpts = getSttOptions(opts);
+    if (!opts || !opts.preferOffline) offlineRetryUsed = false;
 
     if (nativeSttAvailable()) {
       try {
-        const res = window.LabSttNative.start(JSON.stringify({
-          lang: 'vi-VN',
-          silenceMs: o.silenceMs || 1400,
-          preferOffline: false,
-        }));
+        const res = window.LabSttNative.start(JSON.stringify(reqOpts));
         if (res === 'OK' || res === 'NEED_PERM') {
-          sttListening = true;
+          sttStarting = true;
+          sttListening = false;
           modeState = countdownTimer ? 'COUNTDOWN_SAVE' : 'LISTENING';
           if (!dictationTarget && !isInVoiceReleaseView()) {
             setTranscript('', false);
@@ -18605,8 +19726,9 @@ const LabVoiceCtrl = (() => {
         const rec = new Ctor();
         rec.lang = 'vi-VN';
         rec.interimResults = true;
-        rec.maxAlternatives = 3;
+        rec.maxAlternatives = reqOpts.maxResults || 6;
         webRec = rec;
+        sttStarting = false;
         sttListening = true;
         modeState = countdownTimer ? 'COUNTDOWN_SAVE' : 'LISTENING';
 
@@ -18619,19 +19741,26 @@ const LabVoiceCtrl = (() => {
           if (res.isFinal) {
             gotFinal = true;
             sttListening = false;
+            sttStarting = false;
             webRec = null;
             const alts = [];
-            for (let k = 0; k < Math.min(3, res.length); k++) {
-              if (res[k] && res[k].transcript) alts.push(String(res[k].transcript).trim());
+            const confs = [];
+            for (let k = 0; k < Math.min(reqOpts.maxResults || 6, res.length); k++) {
+              if (res[k] && res[k].transcript) {
+                alts.push(String(res[k].transcript).trim());
+                confs.push(typeof res[k].confidence === 'number' ? res[k].confidence : -1);
+              }
             }
-            handleSttFinal(txt, alts);
+            handleSttFinal(txt, alts, confs);
           } else if (txt && !dictationTarget) {
             setTranscript(txt, true);
+            tryUrgentPartial(txt);
           }
         };
         rec.onerror = (e) => {
           if (myGen !== sttGen) return;
           sttListening = false;
+          sttStarting = false;
           webRec = null;
           const code = (e && e.error) ? String(e.error) : 'unknown';
           const mapped = (code === 'no-speech') ? 'speech_timeout'
@@ -18644,10 +19773,12 @@ const LabVoiceCtrl = (() => {
           if (myGen !== sttGen) return;
           if (sttListening && !gotFinal) {
             sttListening = false;
+            sttStarting = false;
             webRec = null;
             handleSttError('no_match', 'Không nghe rõ — thử nói lại');
           } else {
             sttListening = false;
+            sttStarting = false;
             webRec = null;
             renderStatusUi();
           }
@@ -18662,6 +19793,7 @@ const LabVoiceCtrl = (() => {
       } catch (e) {
         webRec = null;
         sttListening = false;
+        sttStarting = false;
       }
     }
 
@@ -18671,12 +19803,35 @@ const LabVoiceCtrl = (() => {
     return false;
   }
 
+  function buildCmdCtx() {
+    return {
+      view: currentViewName(),
+      voiceReleaseActive: isInVoiceReleaseView() && !draftState && !countdownTimer && !disambiguateState,
+      draftActive: !!draftState,
+      draftGuided: !!(draftState && draftState.isMultiField && draftState.entryMode === 'guided' && !draftState.reviewed),
+      countdownActive: !!countdownTimer,
+      disambiguateCount: disambiguateState ? disambiguateState.records.length : 0,
+      batchVoiceActive: batchVoiceState.active,
+      testTypes: typeof getTestTypes === 'function' ? getTestTypes() : [],
+    };
+  }
+
+  function tryUrgentPartial(text) {
+    if (!text || dictationTarget) return false;
+    const urgent = LabVoiceCore.detectUrgentPartialCommand(text, buildCmdCtx());
+    if (!urgent) return false;
+    cancelStt(true);
+    setTranscript(text, false);
+    executeParsedCommand(urgent);
+    return true;
+  }
+
   function scheduleListenAfterTts(delayMs) {
     clearResumeTimer();
     if (!isHandsFreeActive() || ttsSpeaking || isLocked()) return;
     resumeMicTimer = setTimeout(() => {
       resumeMicTimer = null;
-      if (!isHandsFreeActive() || ttsSpeaking || isLocked() || sttListening) return;
+      if (!isHandsFreeActive() || ttsSpeaking || isLocked() || sttListening || sttStarting) return;
       startStt();
     }, typeof delayMs === 'number' ? delayMs : TTS_RESUME_GAP_MS);
   }
@@ -18691,7 +19846,9 @@ const LabVoiceCtrl = (() => {
 
       const type = ev.type;
       if (type === 'ready') {
+        sttStarting = false;
         sttListening = true;
+        playVoiceCue('ready');
         renderStatusUi();
         return;
       }
@@ -18705,28 +19862,35 @@ const LabVoiceCtrl = (() => {
         return;
       }
       if (type === 'partial') {
-        if (!sttListening) return;
+        if (!sttListening && !sttStarting) return;
         const t = String(ev.text || '').trim();
-        if (t && !dictationTarget) setTranscript(t, true);
+        if (t && !dictationTarget) {
+          setTranscript(t, true);
+          tryUrgentPartial(t);
+        }
         return;
       }
       if (type === 'final') {
+        sttStarting = false;
         sttListening = false;
         const text = String(ev.text || '').trim();
         const alts = Array.isArray(ev.alternatives) ? ev.alternatives : (text ? [text] : []);
+        const confs = Array.isArray(ev.confidences) ? ev.confidences : [];
         if (!text) {
           handleSttError('no_match', 'Không nghe rõ — thử nói lại');
         } else {
-          handleSttFinal(text, alts);
+          handleSttFinal(text, alts, confs);
         }
         return;
       }
       if (type === 'error') {
+        sttStarting = false;
         sttListening = false;
         handleSttError(ev.code || 'unknown', ev.message || 'Không nghe rõ — thử nói lại');
         return;
       }
       if (type === 'end') {
+        sttStarting = false;
         sttListening = false;
         if (dictationTarget && dictationTarget.btnEl) {
           dictationTarget.btnEl.classList.remove('listening');
@@ -18772,7 +19936,7 @@ const LabVoiceCtrl = (() => {
   function onTtsStart(kind) {
     ttsSpeaking = true;
     clearResumeTimer();
-    if (sttListening) cancelStt(true);
+    if (sttListening || sttStarting) cancelStt(true);
     modeState = 'SPEAKING';
     renderStatusUi();
   }
@@ -18800,6 +19964,13 @@ const LabVoiceCtrl = (() => {
       return;
     }
 
+    if (code === 'network' && nativeSttAvailable() && !offlineRetryUsed && !dictationTarget) {
+      offlineRetryUsed = true;
+      setFeedback('Mạng chậm — đang thử nhận dạng offline…', true);
+      startStt({ preferOffline: true });
+      return;
+    }
+
     const canRetryQuiet = (code === 'no_match' || code === 'speech_timeout')
       && isHandsFreeActive()
       && Date.now() < handsFreeDeadline
@@ -18808,10 +19979,11 @@ const LabVoiceCtrl = (() => {
     if (canRetryQuiet) {
       consecutiveNoMatch += 1;
       renderStatusUi();
-      scheduleListenAfterTts(250);
+      scheduleListenAfterTts(220);
       return;
     }
 
+    playVoiceCue('err');
     if (sheetOpen || isInVoiceReleaseView()) {
       setFeedback(msg || 'Không nghe rõ — thử nói lại', false);
     } else if (typeof toast === 'function') {
@@ -18820,7 +19992,7 @@ const LabVoiceCtrl = (() => {
     renderStatusUi();
   }
 
-  function handleSttFinal(text, alternatives) {
+  function handleSttFinal(text, alternatives, confidences) {
     if (isLocked()) {
       cancelStt(true);
       return;
@@ -18828,11 +20000,16 @@ const LabVoiceCtrl = (() => {
     if (typeof noteActivity === 'function') noteActivity();
 
     if (dictationTarget) {
-      const { inputEl, btnEl } = dictationTarget;
+      const { inputEl, btnEl, field } = dictationTarget;
       dictationTarget = null;
       if (btnEl) btnEl.classList.remove('listening');
-      if (text && inputEl) {
-        inputEl.value = inputEl.value && inputEl.value.trim() ? inputEl.value.trim() + ' ' + text : text;
+      let outText = String(text || '').trim();
+      if (outText && field && LabVoiceCore && typeof LabVoiceCore.parseFieldValue === 'function') {
+        const pv = LabVoiceCore.parseFieldValue(outText, field);
+        if (pv && pv.ok) outText = pv.value;
+      }
+      if (outText && inputEl) {
+        inputEl.value = field ? outText : (inputEl.value && inputEl.value.trim() ? inputEl.value.trim() + ' ' + outText : outText);
         if (typeof window !== 'undefined' && typeof window.Event === 'function') {
           inputEl.dispatchEvent(new window.Event('input', { bubbles: true }));
         }
@@ -18842,32 +20019,28 @@ const LabVoiceCtrl = (() => {
     }
 
     consecutiveNoMatch = 0;
-    handsFreeDeadline = Date.now() + HANDS_FREE_IDLE_MS;
-    if (!isInVoiceReleaseView()) setTranscript(text, false);
+    handsFreeDeadline = Date.now() + currentIdleMs();
+    const ctx = buildCmdCtx();
+    const alts = Array.isArray(alternatives) && alternatives.length ? alternatives : [text];
+    const draftType = draftState && typeof getTestType === 'function' ? getTestType(draftState.typeId) : null;
+    const guidedField = (ctx.draftGuided && draftType && Array.isArray(draftType.fields))
+      ? (draftType.fields[draftState.guidedIndex] || null)
+      : null;
 
-    const ctx = {
-      view: currentViewName(),
-      voiceReleaseActive: isInVoiceReleaseView() && !draftState && !countdownTimer && !disambiguateState,
-      draftActive: !!draftState,
-      countdownActive: !!countdownTimer,
-      disambiguateCount: disambiguateState ? disambiguateState.records.length : 0,
-      batchVoiceActive: batchVoiceState.active,
-      testTypes: typeof getTestTypes === 'function' ? getTestTypes() : [],
-    };
-
-    let cmd = LabVoiceCore.parseVoiceCommand(text, ctx);
-    if ((cmd.intent === 'unknown' || cmd.intent === 'empty') && Array.isArray(alternatives)) {
-      for (let i = 1; i < alternatives.length; i++) {
-        const altCmd = LabVoiceCore.parseVoiceCommand(alternatives[i], ctx);
-        if (altCmd.intent !== 'unknown' && altCmd.intent !== 'empty') {
-          cmd = altCmd;
-          setTranscript(alternatives[i], false);
-          break;
-        }
-      }
-    }
-
-    executeParsedCommand(cmd);
+    const picked = LabVoiceCore.selectBestCandidate(alts, confidences, ctx, {
+      draftType,
+      baseDraft: draftState,
+      guidedField,
+      resolveSample: (id, typeId, mode) => LabVoiceCore.resolveSampleForVoice(
+        id,
+        typeId,
+        typeof store !== 'undefined' ? store.getAll() : [],
+        typeof store !== 'undefined' ? store.statusOf : () => 'no-result',
+        { mode, getTestType: typeof getTestType === 'function' ? getTestType : null }
+      ),
+    });
+    if (!isInVoiceReleaseView()) setTranscript(picked.text || text, false);
+    executeParsedCommand(picked.cmd);
   }
 
   /* ---------------- Nhập kết quả: Draft + Readback + 3s Countdown ---------------- */
@@ -18895,32 +20068,69 @@ const LabVoiceCtrl = (() => {
     return '[Giọng nói] ' + (parts.join('; ') || 'Cập nhật kết quả');
   }
 
-  function multiFieldBlockedMessage(type, rec) {
-    const typeName = type ? type.name : (rec ? rec.typeId : '');
-    const count = type && Array.isArray(type.fields) ? type.fields.length : 0;
-    const countText = count >= 2 ? (count + ' trường kết quả') : 'nhiều trường kết quả';
-    if (rec && rec.testId) {
-      return 'Mẫu ' + rec.testId + ' (' + typeName + ') có ' + countText + ', không áp dụng nhập kết quả bằng giọng nói. Vui lòng nhập tay.';
+  function recordTouched(keys) {
+    if (!draftState || !Array.isArray(keys)) return;
+    if (!Array.isArray(draftState.touchedKeys)) draftState.touchedKeys = [];
+    const last = [];
+    keys.forEach((k) => {
+      if (k === 'note' || k === 'urgent') return;
+      if (!draftState.touchedKeys.includes(k)) draftState.touchedKeys.push(k);
+      if (!last.includes(k)) last.push(k);
+    });
+    draftState.lastTouchedKeys = last;
+  }
+
+  function formatSpokenFieldPair(f, rawVal) {
+    const valText = typeof formatResultValueForSpeech === 'function'
+      ? formatResultValueForSpeech(rawVal, f)
+      : (rawVal || 'âm tính');
+    return f.label + ' ' + valText;
+  }
+
+  function promptGuidedField() {
+    if (!draftState) return;
+    const type = typeof getTestType === 'function' ? getTestType(draftState.typeId) : null;
+    const fields = type && Array.isArray(type.fields) ? type.fields : [];
+    if (!fields.length) return;
+    if (draftState.guidedIndex < 0) draftState.guidedIndex = 0;
+    if (draftState.guidedIndex >= fields.length) {
+      presentMultiFieldSummary();
+      return;
     }
-    return 'Loại ' + typeName + ' có ' + countText + ', không áp dụng nhập kết quả bằng giọng nói. Vui lòng nhập tay.';
+    const f = fields[draftState.guidedIndex];
+    draftState.reviewed = false;
+    draftState.lastTouchedKeys = [];
+    modeState = 'DRAFT_REVIEW';
+    renderDraftBox();
+    renderStatusUi();
+    handsFreeDeadline = Date.now() + currentIdleMs();
+    speakFeedback(f.label + '?', () => scheduleListenAfterTts(TTS_RESUME_GAP_MS));
+  }
+
+  function presentMultiFieldSummary() {
+    if (!draftState) return;
+    clearCountdown();
+    const hasRes = typeof store !== 'undefined' && store.hasResult({ typeId: draftState.typeId, results: draftState.results });
+    if (!hasRes) {
+      const msg = 'Chưa có chỉ số nào được ghi nhận — hãy đọc ít nhất 1 chỉ số hoặc chạm nhập.';
+      setFeedback(msg, false);
+      renderDraftBox();
+      handsFreeDeadline = Date.now() + currentIdleMs();
+      speakFeedback(msg, () => scheduleListenAfterTts(TTS_RESUME_GAP_MS));
+      return;
+    }
+    draftState.reviewed = true;
+    draftState.lastTouchedKeys = [];
+    presentDraftReadback();
   }
 
   function openVoiceDraft(rec, inlineResultText) {
-    const recType = typeof getTestType === 'function' ? getTestType(rec.typeId) : null;
-    if (recType && LabVoiceCore.isMultiFieldTestType(recType)) {
-      clearCountdown();
-      disambiguateState = null;
-      draftState = null;
-      modeState = 'IDLE';
-      const msg = multiFieldBlockedMessage(recType, rec);
-      openSheet();
-      setFeedback(msg, false);
-      speakFeedback(msg);
-      return;
-    }
     clearCountdown();
     disambiguateState = null;
     draftTokenSeq += 1;
+    const type = typeof getTestType === 'function' ? getTestType(rec.typeId) : null;
+    const isMulti = !!(type && LabVoiceCore.isMultiFieldTestType(type));
+    const entryMode = isMulti && batchVoiceState.active && batchVoiceState.preferredMode === 'guided' ? 'guided' : 'free';
     draftState = {
       uid: rec.uid,
       testId: rec.testId,
@@ -18931,6 +20141,13 @@ const LabVoiceCtrl = (() => {
       note: rec.note || '',
       urgent: !!rec.urgent,
       token: draftTokenSeq,
+      isMultiField: isMulti,
+      entryMode,
+      guidedIndex: 0,
+      reviewed: false,
+      touchedKeys: [],
+      lastTouchedKeys: [],
+      explicitAllNegative: false,
     };
     modeState = 'DRAFT_REVIEW';
     setFeedback('', false);
@@ -18941,16 +20158,22 @@ const LabVoiceCtrl = (() => {
       return;
     }
 
-    const type = typeof getTestType === 'function' ? getTestType(rec.typeId) : null;
     const idSegs = typeof buildVoiceReleaseIdSegments === 'function'
-      ? buildVoiceReleaseIdSegments(rec, { idPauseMs: 250, rate: 0.96, nowDate: new Date() })
-      : [{ text: 'Mẫu ' + rec.testId, pauseMs: 250, rate: 0.96 }];
+      ? buildVoiceReleaseIdSegments(rec, { idPauseMs: 220, rate: 0.96, nowDate: new Date() })
+      : [{ text: 'Mẫu ' + rec.testId, pauseMs: 220, rate: 0.96 }];
     if (type && type.name) {
       const spokenType = typeof formatTypeNameForSpeech === 'function' ? formatTypeNameForSpeech(type.name) : type.name;
-      idSegs.push({ text: spokenType + '.', pauseMs: 220, rate: 0.96 });
+      idSegs.push({ text: spokenType + '.', pauseMs: 200, rate: 0.96 });
     }
-    idSegs.push({ text: 'Mời đọc kết quả.', pauseMs: 0, rate: 0.96 });
-    handsFreeDeadline = Date.now() + HANDS_FREE_IDLE_MS;
+    handsFreeDeadline = Date.now() + currentIdleMs();
+    if (isMulti && entryMode === 'guided') {
+      const fields = type && Array.isArray(type.fields) ? type.fields : [];
+      if (fields.length) idSegs.push({ text: fields[0].label + '?', pauseMs: 0, rate: 0.96 });
+    } else if (isMulti) {
+      idSegs.push({ text: 'Mời đọc chỉ số.', pauseMs: 0, rate: 0.96 });
+    } else {
+      idSegs.push({ text: 'Mời đọc kết quả.', pauseMs: 0, rate: 0.96 });
+    }
     speakFeedback(idSegs, () => scheduleListenAfterTts(TTS_RESUME_GAP_MS));
   }
 
@@ -18958,12 +20181,71 @@ const LabVoiceCtrl = (() => {
     if (!draftState) return;
     clearCountdown();
     const type = typeof getTestType === 'function' ? getTestType(draftState.typeId) : null;
+    const fields = type && Array.isArray(type.fields) ? type.fields : [];
+    const isMulti = !!(type && LabVoiceCore.isMultiFieldTestType(type));
+
+    /* Chế độ hỏi từng trường (Guided) */
+    if (isMulti && draftState.entryMode === 'guided' && !draftState.reviewed) {
+      const curField = fields[draftState.guidedIndex] || null;
+      const g = LabVoiceCore.parseGuidedFieldUtterance(patchText, curField, type, draftState);
+      if (g.kind === 'guided_finish') { presentMultiFieldSummary(); return; }
+      if (g.kind === 'guided_prev') { draftState.guidedIndex = Math.max(0, draftState.guidedIndex - 1); promptGuidedField(); return; }
+      if (g.kind === 'guided_skip') { draftState.guidedIndex += 1; promptGuidedField(); return; }
+      if (g.kind === 'guided_mode_free') {
+        draftState.entryMode = 'free';
+        setFeedback('Đã chuyển sang đọc tự do nhiều lượt.', true);
+        renderDraftBox();
+        renderStatusUi();
+        speakFeedback('Chế độ đọc tự do. Mời đọc chỉ số.', () => scheduleListenAfterTts(TTS_RESUME_GAP_MS));
+        return;
+      }
+      if (g.kind === 'draft_cancel') { closeSheet(); return; }
+      if (g.kind === 'draft_save') { presentMultiFieldSummary(); return; }
+      if (g.kind === 'patch_other' && g.parsed) {
+        draftState.results = g.parsed.results;
+        draftState.note = g.parsed.note;
+        draftState.urgent = g.parsed.urgent;
+        draftState.reviewed = false;
+        draftState.explicitAllNegative = false;
+        recordTouched(g.parsed.touchedFields);
+        playVoiceCue('ack');
+        const map = new Map(fields.map((f) => [f.key, f]));
+        const ackParts = (g.parsed.touchedFields || []).map((k) => {
+          const f = map.get(k);
+          return f ? formatSpokenFieldPair(f, draftState.results[k]) : '';
+        }).filter(Boolean);
+        renderDraftBox();
+        setFeedback(g.parsed.partial ? ('Đã nhận một phần · ' + g.parsed.message) : ('Đã cập nhật: ' + ackParts.join(', ')), !g.parsed.partial);
+        const prompt = (ackParts.length ? (ackParts.join(', ') + '. ') : '') + (curField ? ('Tiếp tục ' + curField.label + '?') : '');
+        handsFreeDeadline = Date.now() + currentIdleMs();
+        speakFeedback(prompt, () => scheduleListenAfterTts(TTS_RESUME_GAP_MS));
+        return;
+      }
+      if (g.kind === 'set_current' && curField) {
+        draftState.results[g.fieldKey] = g.value;
+        draftState.reviewed = false;
+        draftState.explicitAllNegative = false;
+        recordTouched([g.fieldKey]);
+        playVoiceCue('ack');
+        draftState.guidedIndex += 1;
+        setFeedback(formatSpokenFieldPair(curField, g.value), true);
+        promptGuidedField();
+        return;
+      }
+      playVoiceCue('err');
+      setFeedback(g.message || 'Chưa nghe rõ — thử nói lại hoặc nói Qua', false);
+      handsFreeDeadline = Date.now() + currentIdleMs();
+      speakFeedback((g.message || 'Chưa nghe rõ') + '. ' + (curField ? (curField.label + '?') : ''), () => scheduleListenAfterTts(TTS_RESUME_GAP_MS));
+      return;
+    }
+
     const parsed = LabVoiceCore.parseResultPayload(patchText, type, draftState);
     if (!parsed.ok) {
+      playVoiceCue('err');
       setFeedback(parsed.message || 'Không rõ kết quả — hãy đọc lại', false);
       renderDraftBox();
       renderStatusUi();
-      handsFreeDeadline = Date.now() + HANDS_FREE_IDLE_MS;
+      handsFreeDeadline = Date.now() + currentIdleMs();
       speakFeedback(parsed.message || 'Chưa nghe rõ chỉ số, hãy đọc lại.', () => scheduleListenAfterTts(TTS_RESUME_GAP_MS));
       return;
     }
@@ -18971,16 +20253,49 @@ const LabVoiceCtrl = (() => {
     draftState.results = parsed.results;
     draftState.note = parsed.note;
     draftState.urgent = parsed.urgent;
+    draftState.explicitAllNegative = parsed.explicitAllNegative === true;
+    draftState.reviewed = false;
+    recordTouched(parsed.touchedFields);
+    playVoiceCue('ack');
     renderDraftBox();
 
     const hasRes = typeof store !== 'undefined' && store.hasResult({ typeId: draftState.typeId, results: draftState.results });
     if (!hasRes) {
       setFeedback('Đã cập nhật ghi chú/cờ khẩn — hãy đọc thêm chỉ số kết quả.', true);
-      handsFreeDeadline = Date.now() + HANDS_FREE_IDLE_MS;
+      handsFreeDeadline = Date.now() + currentIdleMs();
       speakFeedback('Đã ghi nhận, hãy đọc thêm chỉ số kết quả.', () => scheduleListenAfterTts(TTS_RESUME_GAP_MS));
       return;
     }
 
+    /* Quy tắc A4: loại nhiều trường CHỈ đi Readback + 3s countdown khi nói rõ "Tất cả âm tính" và có quick Âm tính */
+    if (isMulti && !(draftState.explicitAllNegative && LabVoiceCore.isPureNegativeDraft(draftState, type))) {
+      const fMap = new Map(fields.map((f) => [f.key, f]));
+      const ackList = [];
+      (parsed.touchedFields || []).forEach((k) => {
+        if (k === 'urgent') ackList.push(draftState.urgent ? 'mẫu khẩn' : 'bỏ khẩn');
+        else if (k === 'note') ackList.push(draftState.note ? ('ghi chú ' + draftState.note) : 'xóa ghi chú');
+        else {
+          const f = fMap.get(k);
+          if (f) ackList.push(formatSpokenFieldPair(f, draftState.results[k]));
+        }
+      });
+      const shortAck = ackList.slice(0, 4).join(', ');
+      if (parsed.partial) {
+        setFeedback('Đã ghi: ' + (shortAck || 'một phần') + ' · Chưa rõ: ' + parsed.message, false);
+        handsFreeDeadline = Date.now() + currentIdleMs();
+        speakFeedback((shortAck ? shortAck + '. ' : '') + 'Chưa rõ ' + parsed.message + '. Mời đọc tiếp hoặc nói Xong.', () => scheduleListenAfterTts(TTS_RESUME_GAP_MS));
+      } else {
+        setFeedback('Đã ghi: ' + (shortAck || 'cập nhật') + ' — đọc tiếp hoặc nói “Xong”.', true);
+        handsFreeDeadline = Date.now() + currentIdleMs();
+        speakFeedback((shortAck || 'Đã ghi nhận') + '. Đọc tiếp hoặc nói Xong.', () => scheduleListenAfterTts(TTS_RESUME_GAP_MS));
+      }
+      renderStatusUi();
+      return;
+    }
+
+    if (isMulti && draftState.explicitAllNegative && LabVoiceCore.isPureNegativeDraft(draftState, type)) {
+      draftState.reviewed = true;
+    }
     presentDraftReadback();
   }
 
@@ -19002,11 +20317,11 @@ const LabVoiceCtrl = (() => {
     };
 
     const built = typeof buildVoiceReleaseSegments === 'function'
-      ? buildVoiceReleaseSegments(previewRec, { rate: 0.96, idPauseMs: 320, fieldPauseMs: 420, readAllFields: false, repeatId: false, nowDate: new Date() })
+      ? buildVoiceReleaseSegments(previewRec, { rate: 0.96, idPauseMs: 260, fieldPauseMs: 320, readAllFields: false, repeatId: false, nowDate: new Date() })
       : { segments: [{ text: 'Mẫu ' + draftState.testId, pauseMs: 0, rate: 0.96 }] };
     const segs = built.segments.slice();
     if (!pureNeg) {
-      if (segs.length) segs[segs.length - 1].pauseMs = 260;
+      if (segs.length) segs[segs.length - 1].pauseMs = 220;
       segs.push({ text: 'Nói Lưu, Sửa lại, hoặc Hủy.', pauseMs: 0, rate: 0.96 });
     }
 
@@ -19020,7 +20335,7 @@ const LabVoiceCtrl = (() => {
         startNegativeCountdown(tok);
       } else {
         modeState = 'DRAFT_REVIEW';
-        handsFreeDeadline = Date.now() + HANDS_FREE_IDLE_MS;
+        handsFreeDeadline = Date.now() + currentIdleMs();
         scheduleListenAfterTts(TTS_RESUME_GAP_MS);
       }
     });
@@ -19077,14 +20392,6 @@ const LabVoiceCtrl = (() => {
     }
 
     const type = typeof getTestType === 'function' ? getTestType(draftState.typeId) : null;
-    if (type && LabVoiceCore.isMultiFieldTestType(type)) {
-      const msg = multiFieldBlockedMessage(type, latest);
-      setFeedback(msg, false);
-      draftState = null;
-      renderDraftBox();
-      speakFeedback(msg);
-      return false;
-    }
     if (!store.hasResult({ typeId: draftState.typeId, results: draftState.results })) {
       setFeedback('Chưa có kết quả để lưu.', false);
       return false;
@@ -19135,20 +20442,10 @@ const LabVoiceCtrl = (() => {
 
   function advanceBatchVoice() {
     if (!batchVoiceState.active) return;
-    const batchType = typeof getTestType === 'function' ? getTestType(batchVoiceState.typeId) : null;
-    if (batchType && LabVoiceCore.isMultiFieldTestType(batchType)) {
-      batchVoiceState = { active: false, typeId: '', skippedUids: [] };
-      const msg = multiFieldBlockedMessage(batchType, null);
-      setFeedback(msg, false);
-      renderDraftBox();
-      renderStatusUi();
-      speakFeedback(msg);
-      return;
-    }
     const pending = typeof batchPending === 'function' ? batchPending(batchVoiceState.typeId) : [];
     const next = pending.find((r) => !batchVoiceState.skippedUids.includes(r.uid));
     if (!next) {
-      batchVoiceState = { active: false, typeId: '', skippedUids: [] };
+      batchVoiceState = { active: false, typeId: '', skippedUids: [], preferredMode: 'free' };
       setFeedback('Đã nhập xong tất cả mẫu chưa có kết quả trong lô.', true);
       renderDraftBox();
       renderStatusUi();
@@ -19174,14 +20471,6 @@ const LabVoiceCtrl = (() => {
   function startEntryFlow(sampleId, typeId, inlineResultText) {
     if (typeof requireOperator === 'function' && !requireOperator('nhập kết quả bằng giọng nói')) {
       speakFeedback('Chưa chọn kỹ thuật viên trực.');
-      return;
-    }
-    const explicitType = typeId && typeof getTestType === 'function' ? getTestType(typeId) : null;
-    if (explicitType && LabVoiceCore.isMultiFieldTestType(explicitType)) {
-      const msg = multiFieldBlockedMessage(explicitType, null);
-      openSheet();
-      setFeedback(msg, false);
-      speakFeedback(msg);
       return;
     }
     const res = LabVoiceCore.resolveSampleForVoice(sampleId, typeId, store.getAll(), store.statusOf, {
@@ -19215,13 +20504,6 @@ const LabVoiceCtrl = (() => {
       msg = 'Mẫu ' + res.record.testId + ' đã bị từ chối, vui lòng thao tác tay.';
     } else if (res.status === 'blocked_deferred') {
       msg = 'Mẫu ' + res.record.testId + ' đang hẹn lại, vui lòng thao tác tay.';
-    } else if (res.status === 'blocked_multi_field') {
-      if (res.records && res.records.length > 1) {
-        msg = 'Các mẫu trùng mã ' + sampleId + ' đều thuộc danh mục có từ 2 trường kết quả trở lên, không áp dụng nhập kết quả bằng giọng nói. Vui lòng nhập tay.';
-      } else {
-        const t = res.record && typeof getTestType === 'function' ? getTestType(res.record.typeId) : null;
-        msg = multiFieldBlockedMessage(t, res.record);
-      }
     }
     openSheet();
     setFeedback(msg, false);
@@ -19233,40 +20515,17 @@ const LabVoiceCtrl = (() => {
       speakFeedback('Chưa chọn kỹ thuật viên trực.');
       return;
     }
-    const reqType = requestedTypeId && typeof getTestType === 'function' ? getTestType(requestedTypeId) : null;
-    if (reqType && LabVoiceCore.isMultiFieldTestType(reqType)) {
-      const msg = multiFieldBlockedMessage(reqType, null);
-      openSheet();
-      setFeedback(msg, false);
-      speakFeedback(msg);
-      return;
-    }
     let typeId = requestedTypeId;
     if (!typeId && typeof batchTypesWithPending === 'function') {
       const withPend = batchTypesWithPending();
-      const eligible = withPend.filter((item) => LabVoiceCore.isVoiceResultEntrySupported(item.type));
-      if (eligible.length) {
-        typeId = eligible.slice().sort((a, b) => b.n - a.n)[0].type.id;
-      } else if (withPend.length) {
-        const msg = 'Các mẫu chưa có kết quả hiện thuộc danh mục nhiều trường kết quả, không áp dụng nhập kết quả bằng giọng nói. Vui lòng nhập tay.';
-        openSheet();
-        setFeedback(msg, false);
-        speakFeedback(msg);
-        return;
+      if (withPend.length) {
+        typeId = withPend.slice().sort((a, b) => b.n - a.n)[0].type.id;
       }
     }
     if (!typeId) {
       openSheet();
       setFeedback('Không còn mẫu nào chưa có kết quả.', false);
       speakFeedback('Không còn mẫu nào chưa có kết quả.');
-      return;
-    }
-    const resolvedType = typeof getTestType === 'function' ? getTestType(typeId) : null;
-    if (resolvedType && LabVoiceCore.isMultiFieldTestType(resolvedType)) {
-      const msg = multiFieldBlockedMessage(resolvedType, null);
-      openSheet();
-      setFeedback(msg, false);
-      speakFeedback(msg);
       return;
     }
     const queue = typeof batchPending === 'function' ? batchPending(typeId) : [];
@@ -19469,7 +20728,47 @@ const LabVoiceCtrl = (() => {
 
     /* 3. Ngữ cảnh bản nháp */
     if (cmd.intent === 'draft_save') {
+      if (draftState && draftState.isMultiField && !draftState.reviewed) {
+        presentMultiFieldSummary();
+        return;
+      }
       commitVoiceDraft();
+      return;
+    }
+    if (cmd.intent === 'draft_mode_guided' && draftState && draftState.isMultiField) {
+      draftState.entryMode = 'guided';
+      draftState.reviewed = false;
+      draftState.guidedIndex = 0;
+      if (batchVoiceState.active) batchVoiceState.preferredMode = 'guided';
+      promptGuidedField();
+      return;
+    }
+    if (cmd.intent === 'draft_mode_free' && draftState && draftState.isMultiField) {
+      draftState.entryMode = 'free';
+      draftState.reviewed = false;
+      if (batchVoiceState.active) batchVoiceState.preferredMode = 'free';
+      setFeedback('Chế độ đọc tự do — đọc từng chỉ số hoặc nói “Xong”.', true);
+      renderDraftBox();
+      renderStatusUi();
+      handsFreeDeadline = Date.now() + currentIdleMs();
+      speakFeedback('Chế độ đọc tự do. Mời đọc chỉ số.', () => scheduleListenAfterTts(TTS_RESUME_GAP_MS));
+      return;
+    }
+    if (cmd.intent === 'draft_finish_review' && draftState) {
+      if (draftState.isMultiField) presentMultiFieldSummary();
+      else presentDraftReadback();
+      return;
+    }
+    if (cmd.intent === 'draft_field_prev' && draftState && draftState.isMultiField) {
+      draftState.entryMode = 'guided';
+      draftState.guidedIndex = Math.max(0, draftState.guidedIndex - 1);
+      promptGuidedField();
+      return;
+    }
+    if (cmd.intent === 'draft_field_skip' && draftState && draftState.isMultiField) {
+      draftState.entryMode = 'guided';
+      draftState.guidedIndex += 1;
+      promptGuidedField();
       return;
     }
     if (cmd.intent === 'draft_cancel') {
@@ -19492,13 +20791,20 @@ const LabVoiceCtrl = (() => {
       draftState.results = {};
       draftState.note = '';
       draftState.urgent = false;
+      draftState.reviewed = false;
+      draftState.touchedKeys = [];
+      draftState.lastTouchedKeys = [];
+      draftState.explicitAllNegative = false;
+      draftState.guidedIndex = 0;
       renderDraftBox();
       setFeedback('Đã xóa nháp — mời đọc lại kết quả.', true);
-      speakFeedback('Mời đọc lại kết quả.', () => scheduleListenAfterTts(TTS_RESUME_GAP_MS));
+      if (draftState.isMultiField && draftState.entryMode === 'guided') promptGuidedField();
+      else speakFeedback('Mời đọc lại kết quả.', () => scheduleListenAfterTts(TTS_RESUME_GAP_MS));
       return;
     }
     if (cmd.intent === 'draft_readback' && draftState) {
-      presentDraftReadback();
+      if (draftState.isMultiField) presentMultiFieldSummary();
+      else presentDraftReadback();
       return;
     }
     if (cmd.intent === 'draft_patch' && draftState) {
@@ -19654,17 +20960,17 @@ const LabVoiceCtrl = (() => {
     syncFabVisibility();
   }
 
-  function dictateInto(inputEl, btnEl) {
+  function dictateInto(inputEl, btnEl, field) {
     if (!isSupported()) {
       if (typeof toast === 'function') toast('Thiết bị chưa hỗ trợ nhập giọng nói');
       return false;
     }
-    if (sttListening && dictationTarget && dictationTarget.inputEl === inputEl) {
+    if ((sttListening || sttStarting) && dictationTarget && dictationTarget.inputEl === inputEl) {
       cancelStt(true);
       return true;
     }
     closeSheet();
-    dictationTarget = { inputEl, btnEl };
+    dictationTarget = { inputEl, btnEl, field: field || null };
     if (btnEl) btnEl.classList.add('listening');
     return startStt();
   }
@@ -19676,14 +20982,14 @@ const LabVoiceCtrl = (() => {
       if (typeof stopSpeaking === 'function') stopSpeaking();
       ttsSpeaking = false;
     }
-    if (sttListening) {
+    if (sttListening || sttStarting) {
       cancelStt(true);
       return;
     }
     if (!isInVoiceReleaseView() && !sheetOpen) {
       openSheet();
     }
-    handsFreeDeadline = Date.now() + HANDS_FREE_IDLE_MS;
+    handsFreeDeadline = Date.now() + currentIdleMs();
     consecutiveNoMatch = 0;
     startStt();
   }
@@ -19723,12 +21029,49 @@ const LabVoiceCtrl = (() => {
     }
     if (el('btn-voice-save')) el('btn-voice-save').addEventListener('click', commitVoiceDraft);
     if (el('btn-voice-cancel')) el('btn-voice-cancel').addEventListener('click', closeSheet);
+    if (el('btn-voice-mode-free')) {
+      el('btn-voice-mode-free').addEventListener('click', () => {
+        if (!draftState || !draftState.isMultiField) return;
+        clearCountdown();
+        draftState.entryMode = 'free';
+        draftState.reviewed = false;
+        if (batchVoiceState.active) batchVoiceState.preferredMode = 'free';
+        setFeedback('Chế độ đọc tự do — đọc từng chỉ số hoặc nói “Xong”.', true);
+        renderDraftBox();
+        renderStatusUi();
+      });
+    }
+    if (el('btn-voice-mode-guided')) {
+      el('btn-voice-mode-guided').addEventListener('click', () => {
+        if (!draftState || !draftState.isMultiField) return;
+        clearCountdown();
+        draftState.entryMode = 'guided';
+        draftState.reviewed = false;
+        draftState.guidedIndex = 0;
+        if (batchVoiceState.active) batchVoiceState.preferredMode = 'guided';
+        promptGuidedField();
+      });
+    }
+    if (el('btn-voice-review')) {
+      el('btn-voice-review').addEventListener('click', () => {
+        if (!draftState) return;
+        if (draftState.isMultiField) presentMultiFieldSummary();
+        else presentDraftReadback();
+      });
+    }
     if (el('btn-voice-retry')) {
       el('btn-voice-retry').addEventListener('click', () => {
         clearCountdown();
-        if (draftState) draftState.results = {};
+        if (draftState) {
+          draftState.results = {};
+          draftState.reviewed = false;
+          draftState.touchedKeys = [];
+          draftState.lastTouchedKeys = [];
+          draftState.explicitAllNegative = false;
+          draftState.guidedIndex = 0;
+        }
         renderDraftBox();
-        handsFreeDeadline = Date.now() + HANDS_FREE_IDLE_MS;
+        handsFreeDeadline = Date.now() + currentIdleMs();
         startStt();
       });
     }

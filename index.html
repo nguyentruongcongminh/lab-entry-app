@@ -11,14 +11,27 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="LabEntry">
-<link rel="stylesheet" href="styles.css?v=132">
-<link rel="stylesheet" href="print.css?v=132">
+<link rel="stylesheet" href="styles.css?v=133">
+<link rel="stylesheet" href="print.css?v=133">
 <style id="print-page-style"></style>
 </head>
 <body>
 <script>try{var a=JSON.parse(localStorage.getItem('labentry.appearance.v1')||'null');if(a){if(a.mode==='dark'||(a.mode==='auto'&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches))document.body.classList.add('dark');if(a.anim===false)document.body.classList.add('no-anim');}}catch(e){}</script>
-<div id="theme-banner" class="theme-banner hidden"><span id="theme-banner-decor-l" class="theme-banner-decor"></span><span id="theme-banner-text"></span><span id="theme-banner-decor-r" class="theme-banner-decor"></span><button type="button" id="theme-banner-close" aria-label="Ẩn lời chúc">✕</button></div>
+<div id="theme-banner" class="theme-banner hidden"><span class="theme-banner-bg" aria-hidden="true"></span><button type="button" id="theme-banner-main" class="theme-banner-main" title="Mở thiệp chúc mừng lễ hội"><span id="theme-banner-decor-l" class="theme-banner-decor"></span><span id="theme-banner-text"></span><span id="theme-banner-decor-r" class="theme-banner-decor"></span></button><span class="theme-banner-actions"><button type="button" id="theme-banner-burst" class="theme-banner-act" title="Bắn hiệu ứng chúc mừng" aria-label="Bắn hiệu ứng chúc mừng">✨</button><button type="button" id="theme-banner-music" class="theme-banner-act" title="Phát hoặc tắt nhạc lễ hội" aria-label="Phát hoặc tắt nhạc lễ hội">🎵</button><button type="button" id="theme-banner-close" class="theme-banner-act" aria-label="Ẩn lời chúc">✕</button></span></div>
 <div id="theme-decor" class="theme-decor hidden" aria-hidden="true"></div>
+<div id="theme-card-modal" class="theme-card-modal hidden" role="dialog" aria-modal="true" aria-labelledby="theme-card-title">
+  <div class="theme-card-box">
+    <button type="button" id="theme-card-close" class="theme-card-close" aria-label="Đóng thiệp">✕</button>
+    <div id="theme-card-art" class="theme-card-art" aria-hidden="true"></div>
+    <h3 id="theme-card-title" class="theme-card-title"></h3>
+    <p id="theme-card-msg" class="theme-card-msg"></p>
+    <div id="theme-card-fortune" class="theme-card-fortune hidden"></div>
+    <div class="theme-card-actions">
+      <button type="button" id="theme-card-act" class="primary-btn small"></button>
+      <button type="button" id="theme-card-music" class="secondary-btn small">🎵 Nghe nhạc</button>
+    </div>
+  </div>
+</div>
 
 <!-- Thanh báo động mẫu tới giờ (F23) — bấm vào mở form của mẫu tới giờ sớm nhất -->
 <div id="alarm-banner" class="alarm-banner hidden" role="alert"></div>
@@ -41,7 +54,7 @@
 <!-- Thanh ứng dụng (v96): logo + tên bản + avatar KTV trực -->
 <header id="app-bar">
   <img class="app-bar-logo" src="icon-192.png" alt="" width="26" height="26">
-  <span class="app-version">LabEntry v132</span>
+  <span class="app-version">LabEntry v133</span>
   <button type="button" id="op-avatar" class="op-avatar hidden" aria-label="KTV trực hiện tại"></button>
   <button type="button" id="btn-quick-lock" class="quick-lock-btn hidden" title="Khóa màn hình ngay" aria-label="Khóa màn hình ngay">🔒 Khóa</button>
 </header>
@@ -184,7 +197,7 @@
     <div class="mascot-set-btns">
       <button type="button" id="btn-speak-test" class="mascot-set-btn">🔊 Thử giọng đọc</button>
     </div>
-    <p class="mascot-set-note">Tự dùng giọng đọc hệ thống Android khi chạy trong app, hoặc giọng trình duyệt trên web. Mặc định đọc 4 số cuối với mã 10 số/4 số trùng ngày hôm nay; khác ngày sẽ tự đọc kèm ngày xét nghiệm (kiểu ID khác đọc nguyên dãy). Khi màn hình đang khóa, chỉ đọc số lượng để bảo mật mã mẫu. Nhập kết quả bằng giọng nói chỉ áp dụng cho danh mục 1 trường kết quả (loại từ 2 trường trở lên nhập tay).</p>
+    <p class="mascot-set-note">Tự dùng giọng đọc hệ thống Android khi chạy trong app, hoặc giọng trình duyệt trên web. Mặc định đọc 4 số cuối với mã 10 số/4 số trùng ngày hôm nay; khác ngày sẽ tự đọc kèm ngày xét nghiệm (kiểu ID khác đọc nguyên dãy). Khi màn hình đang khóa, chỉ đọc số lượng để bảo mật mã mẫu. Hỗ trợ nhập kết quả cả loại 1 trường và nhiều trường (đọc tự do nhiều lượt, hỏi từng trường, hoặc chạm sửa trực tiếp trên thẻ nháp). Tự lưu sau 3 giây áp dụng cho loại 1 trường âm tính thuần và loại nhiều trường có nút nhanh Âm tính khi nói rõ “Tất cả âm tính”.</p>
   </div>
 
   <div class="mascot-settings">
@@ -1481,6 +1494,11 @@
       <span id="voice-draft-urgent" class="urgent-tag hidden">KHẨN</span>
     </div>
     <div id="voice-draft-badge" class="voice-draft-badge"></div>
+    <div id="voice-mode-bar" class="voice-mode-bar hidden">
+      <button type="button" id="btn-voice-mode-free" class="mini-btn active">Đọc tự do</button>
+      <button type="button" id="btn-voice-mode-guided" class="mini-btn">Hỏi từng trường</button>
+      <button type="button" id="btn-voice-review" class="mini-btn">Đọc tổng</button>
+    </div>
     <div id="voice-draft-fields" class="voice-draft-fields"></div>
     <div id="voice-draft-note" class="voice-draft-note hidden"></div>
     <div id="voice-cd-wrap" class="voice-cd-wrap hidden">
@@ -1509,13 +1527,13 @@
 <!-- ============ VÙNG IN PDF ============ -->
 <div id="print-area"></div>
 
-<script src="config.js?v=132"></script>
-<script src="store.js?v=132"></script>
-<script src="sync-core.js?v=132"></script>
-<script src="tray-core.js?v=132"></script>
-<script src="sync.js?v=132"></script>
-<script src="voice-core.js?v=132"></script>
-<script src="app.js?v=132"></script>
-<script src="voice-ctrl.js?v=132"></script>
+<script src="config.js?v=133"></script>
+<script src="store.js?v=133"></script>
+<script src="sync-core.js?v=133"></script>
+<script src="tray-core.js?v=133"></script>
+<script src="sync.js?v=133"></script>
+<script src="voice-core.js?v=133"></script>
+<script src="app.js?v=133"></script>
+<script src="voice-ctrl.js?v=133"></script>
 </body>
 </html>

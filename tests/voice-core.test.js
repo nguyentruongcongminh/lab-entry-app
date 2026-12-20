@@ -54,18 +54,22 @@ test('matchTestType: khớp loại mặc định và loại tự tạo động',
   assert.strictEqual(VC.isVoiceResultEntrySupported(customTypes[customTypes.length - 1]), true);
   assert.strictEqual(VC.isMultiFieldTestType(getTestType('soi-tuoi-huyet-trang')), true);
   assert.strictEqual(VC.isMultiFieldTestType(getTestType('sp')), true);
-  assert.strictEqual(VC.isVoiceResultEntrySupported(getTestType('sp')), false);
+  assert.strictEqual(VC.isVoiceResultEntrySupported(getTestType('sp')), true);
   const customMulti = { id: 'custom-2f', name: 'Xét nghiệm 2 chỉ số', fields: [{ key: 'a', label: 'A', type: 'text' }, { key: 'b', label: 'B', type: 'text' }] };
   assert.strictEqual(VC.isMultiFieldTestType(customMulti), true);
-  assert.strictEqual(VC.isVoiceResultEntrySupported(customMulti), false);
+  assert.strictEqual(VC.isVoiceResultEntrySupported(customMulti), true);
 });
 
 /* 3. Phân tích trường chips / text / tick cho loại 1 trường & chặn loại >= 2 trường */
-test('parseFieldValue & parseResultPayload: loại 1 trường & KSK tick chạy đúng; từ chối danh mục >= 2 trường', () => {
+test('parseFieldValue & parseResultPayload: sửa lỗi +, lỗi chính tả STT, hỗ trợ cả 1 trường & nhiều trường (số 1..N, fuzzy, ngoại lệ, partial commit)', () => {
   const mauAn = getTestType('mau-an');
   const pNeg = VC.parseResultPayload('Âm tính', mauAn);
   assert.strictEqual(pNeg.ok, true);
   assert.strictEqual(pNeg.results.ketQua, 'Âm tính');
+
+  const pTypo = VC.parseResultPayload('âm tín', mauAn);
+  assert.strictEqual(pTypo.ok, true);
+  assert.strictEqual(pTypo.results.ketQua, 'Âm tính');
 
   const pPos = VC.parseResultPayload('Dương tính yếu', mauAn);
   assert.strictEqual(pPos.ok, true);
@@ -86,22 +90,57 @@ test('parseFieldValue & parseResultPayload: loại 1 trường & KSK tick chạy
   const sp = getTestType('sp');
   const custom2f = { id: 'custom-2f', name: 'Loại 2 trường', fields: [{ key: 'a', label: 'A', type: 'text' }, { key: 'b', label: 'B', type: 'chips', levels: ['(+)'] }] };
 
-  /* Mọi loại >= 2 trường đều bị từ chối khi phân tích nhập KQ bằng giọng nói */
-  const bHt = VC.parseResultPayload('nấm hai cộng, bạch cầu năm đến mười trên quang trường', ht);
-  assert.strictEqual(bHt.ok, false);
-  assert.strictEqual(bHt.blockedMultiField, true);
-
-  const bSp = VC.parseResultPayload('âm tính', sp);
-  assert.strictEqual(bSp.ok, false);
-  assert.strictEqual(bSp.blockedMultiField, true);
-
-  const bCustom = VC.parseResultPayload('a dương tính', custom2f);
-  assert.strictEqual(bCustom.ok, false);
-  assert.strictEqual(bCustom.blockedMultiField, true);
-
-  /* parseFieldValue đơn lẻ vẫn hỗ trợ kiểm tra mức chips hợp lệ/không hợp lệ */
+  /* Sửa bug parsePlusLevel cho dạng 1+, 2+, 3+, "một công" */
+  assert.strictEqual(VC.parseFieldValue('1+', ht.fields[0]).value, '(+)');
+  assert.strictEqual(VC.parseFieldValue('2+', ht.fields[0]).value, '(++)');
+  assert.strictEqual(VC.parseFieldValue('3+', ht.fields[0]).value, '(+++)');
   assert.strictEqual(VC.parseFieldValue('hai cộng', ht.fields[0]).value, '(++)');
+  assert.strictEqual(VC.parseFieldValue('một công', ht.fields[0]).value, '(+)');
   assert.strictEqual(VC.parseFieldValue('hai cộng', ht.fields[6]).ok, false);
+
+  /* Extract ID: dấu chấm/gạch và đọc ghép 2 chữ số */
+  assert.strictEqual(VC.extractSampleIdQuery('47.34'), '4734');
+  assert.strictEqual(VC.extractSampleIdQuery('47-34'), '4734');
+  assert.strictEqual(VC.extractSampleIdQuery('bốn mươi bảy ba mươi tư'), '4734');
+  const pDot = VC.parseVoiceCommand('nhập máu ẩn 47.34 âm tính', { testTypes: TEST_TYPES });
+  assert.strictEqual(pDot.sampleId, '4734');
+  assert.strictEqual(pDot.inlineResultText, 'âm tính');
+
+  /* Nhiều trường: đọc dồn, đánh số 1..N, khớp mờ ngữ âm */
+  const pHt = VC.parseResultPayload('nấm 2+, bạch cầu năm đến mười trên quang trường, mục 7 một cộng', ht);
+  assert.strictEqual(pHt.ok, true, pHt.message);
+  assert.strictEqual(pHt.results.nam, '(++)');
+  assert.strictEqual(pHt.results.bachCau, '5-10/QT');
+  assert.strictEqual(pHt.results.clueCell, '(+)');
+
+  const pFuzzy = VC.parseResultPayload('tập trùng hai cộng, cờ lưu seo một cộng', ht);
+  assert.strictEqual(pFuzzy.ok, true, pFuzzy.message);
+  assert.strictEqual(pFuzzy.results.tapTrung, '(++)');
+  assert.strictEqual(pFuzzy.results.clueCell, '(+)');
+
+  /* Partial commit: 1 chỉ số sai mức vẫn giữ các chỉ số đúng */
+  const pPartial = VC.parseResultPayload('nấm 2+, clue cell ba cộng', ht);
+  assert.strictEqual(pPartial.ok, true);
+  assert.strictEqual(pPartial.partial, true);
+  assert.strictEqual(pPartial.results.nam, '(++)');
+  assert.ok(pPartial.warnings.length >= 1);
+
+  /* SP hỗ trợ nút nhanh "Tất cả âm tính" và câu ngoại lệ */
+  const pSpNeg = VC.parseResultPayload('tất cả âm tính', sp);
+  assert.strictEqual(pSpNeg.ok, true);
+  assert.strictEqual(pSpNeg.explicitAllNegative, true);
+  assert.strictEqual(pSpNeg.results.kySinhTrung, 'Âm tính');
+
+  const pSpExc = VC.parseResultPayload('tất cả âm tính trừ hồng cầu hai cộng', sp);
+  assert.strictEqual(pSpExc.ok, true);
+  assert.strictEqual(pSpExc.explicitAllNegative, false);
+  assert.strictEqual(pSpExc.results.hongCau, '(++)');
+  assert.strictEqual(pSpExc.results.kySinhTrung, 'Âm tính');
+
+  const pCustom = VC.parseResultPayload('mục 1 dương tính, mục 2 một cộng', custom2f);
+  assert.strictEqual(pCustom.ok, true);
+  assert.strictEqual(pCustom.results.a, 'Dương tính');
+  assert.strictEqual(pCustom.results.b, '(+)');
 
   /* KSK tick */
   const ksk = getTestType('ksk-nuoc-tieu');
@@ -109,6 +148,31 @@ test('parseFieldValue & parseResultPayload: loại 1 trường & KSK tick chạy
   const pKsk = VC.parseResultPayload('đã có kết quả', ksk);
   assert.strictEqual(pKsk.ok, true);
   assert.strictEqual(pKsk.results.nt, 'Đã có KQ');
+});
+
+test('parseGuidedFieldUtterance, detectUrgentPartialCommand & selectBestCandidate (v133)', () => {
+  const ht = getTestType('soi-tuoi-huyet-trang');
+  assert.deepStrictEqual(VC.parseGuidedFieldUtterance('hai cộng', ht.fields[0], ht, { results: {} }), { kind: 'set_current', fieldKey: 'nam', value: '(++)' });
+  assert.strictEqual(VC.parseGuidedFieldUtterance('âm', ht.fields[2], ht, { results: {} }).value, '');
+  assert.strictEqual(VC.parseGuidedFieldUtterance('qua', ht.fields[0], ht, { results: {} }).kind, 'guided_skip');
+  assert.strictEqual(VC.parseGuidedFieldUtterance('quay lại', ht.fields[1], ht, { results: {} }).kind, 'guided_prev');
+  assert.strictEqual(VC.parseGuidedFieldUtterance('còn lại âm tính', ht.fields[2], ht, { results: {} }).kind, 'guided_finish');
+  const patchOther = VC.parseGuidedFieldUtterance('sửa nấm một cộng', ht.fields[2], ht, { results: {} });
+  assert.strictEqual(patchOther.kind, 'patch_other');
+  assert.strictEqual(patchOther.parsed.results.nam, '(+)');
+
+  /* Fast Partial Barge-in: chỉ lệnh dừng an toàn */
+  assert.strictEqual(VC.detectUrgentPartialCommand('dừng lại', { countdownActive: true }).intent, 'countdown_abort');
+  assert.strictEqual(VC.detectUrgentPartialCommand('sửa', { countdownActive: true }).intent, 'countdown_edit');
+  assert.strictEqual(VC.detectUrgentPartialCommand('tiếp', { voiceReleaseActive: true }), null);
+  assert.strictEqual(VC.detectUrgentPartialCommand('tạm dừng', { voiceReleaseActive: true }).intent, 'vr_pause');
+
+  /* N-best reranking */
+  const picked = VC.selectBestCandidate(['lệnh linh tinh', 'nhập máu ẩn 4734 âm tính'], [0.9, 0.7], { testTypes: TEST_TYPES }, {
+    resolveSample: (id) => (id === '4734' ? { status: 'found' } : { status: 'not_found' }),
+  });
+  assert.strictEqual(picked.cmd.intent, 'start_voice_entry');
+  assert.strictEqual(picked.cmd.sampleId, '4734');
 });
 
 /* 4. Quy tắc Âm tính thuần (tự lưu sau 3s vs bắt nói Lưu) */
@@ -124,9 +188,13 @@ test('isPureNegativeDraft: true chỉ khi loại 1 trường âm tính sạch, k
   assert.strictEqual(VC.isPureNegativeDraft({ results: { ketQua: 'Âm tính' }, note: '', urgent: true }, mauAn), false);
   assert.strictEqual(VC.isPureNegativeDraft({ results: { ketQua: 'Dương tính' }, note: '', urgent: false }, mauAn), false);
 
-  assert.strictEqual(VC.isPureNegativeDraft({ results: { hongCau: '', bachCau: '', kySinhTrung: 'Âm tính', khac: '' }, note: '', urgent: false }, sp), false);
-  assert.strictEqual(VC.isPureNegativeDraft({ results: { bachCau: 'Âm tính' }, note: '', urgent: false }, ht), false);
-  assert.strictEqual(VC.isPureNegativeDraft({ results: { a: 'Âm tính', b: 'Âm tính' }, note: '', urgent: false }, custom2f), false);
+  /* Quy tắc A4: SP (có quick Âm tính) chỉ true khi explicitAllNegative === true và khớp mẫu sạch */
+  assert.strictEqual(VC.isPureNegativeDraft({ results: { hongCau: '', bachCau: '', kySinhTrung: 'Âm tính', khac: '' }, note: '', urgent: false, explicitAllNegative: true }, sp), true);
+  assert.strictEqual(VC.isPureNegativeDraft({ results: { hongCau: '', bachCau: '', kySinhTrung: 'Âm tính', khac: '' }, note: '', urgent: false, explicitAllNegative: false }, sp), false);
+  assert.strictEqual(VC.isPureNegativeDraft({ results: { hongCau: '(+)', bachCau: '', kySinhTrung: 'Âm tính', khac: '' }, note: '', urgent: false, explicitAllNegative: true }, sp), false);
+  assert.strictEqual(VC.isPureNegativeDraft({ results: { hongCau: '', bachCau: '', kySinhTrung: 'Âm tính', khac: '' }, note: 'ghi chú', urgent: false, explicitAllNegative: true }, sp), false);
+  assert.strictEqual(VC.isPureNegativeDraft({ results: { bachCau: 'Âm tính' }, note: '', urgent: false, explicitAllNegative: true }, ht), false);
+  assert.strictEqual(VC.isPureNegativeDraft({ results: { a: 'Âm tính', b: 'Âm tính' }, note: '', urgent: false, explicitAllNegative: true }, custom2f), false);
 
   assert.strictEqual(VC.isPureNegativeDraft({ results: { nt: 'Đã có KQ' }, note: '', urgent: false }, ksk), false);
 });
@@ -170,14 +238,14 @@ test('resolveSampleForVoice: 4 số cuối ưu tiên hôm nay, báo trùng loạ
   store.update(rPast.uid, { deferReason: 'hut-mau', deferAt: today.toISOString() });
   assert.strictEqual(VC.resolveSampleForVoice(ysPfx + '4734', 'mau-an', store.getAll(), store.statusOf, { mode: 'entry', nowDate: today }).status, 'blocked_deferred');
 
-  /* Mẫu thuộc danh mục >= 2 trường -> chặn khi mode entry, nhưng vẫn mở tìm được khi mode lookup */
+  /* Mẫu thuộc danh mục >= 2 trường -> v133 mở lại nhập giọng nói */
   store.add({ testId: tdPfx + '5555', typeId: 'sp' }, today);
-  assert.strictEqual(VC.resolveSampleForVoice('5555', '', store.getAll(), store.statusOf, { mode: 'entry', nowDate: today, getTestType }).status, 'blocked_multi_field');
+  assert.strictEqual(VC.resolveSampleForVoice('5555', '', store.getAll(), store.statusOf, { mode: 'entry', nowDate: today, getTestType }).status, 'found');
   assert.strictEqual(VC.resolveSampleForVoice('5555', '', store.getAll(), store.statusOf, { mode: 'lookup', nowDate: today, getTestType }).status, 'found');
 
-  /* Nhiều mẫu trùng mã đều là nhiều trường -> blocked_multi_field */
+  /* Nhiều mẫu trùng mã -> ambiguous để chọn loại */
   store.add({ testId: tdPfx + '5555', typeId: 'soi-tuoi-huyet-trang' }, today);
-  assert.strictEqual(VC.resolveSampleForVoice('5555', '', store.getAll(), store.statusOf, { mode: 'entry', nowDate: today, getTestType }).status, 'blocked_multi_field');
+  assert.strictEqual(VC.resolveSampleForVoice('5555', '', store.getAll(), store.statusOf, { mode: 'entry', nowDate: today, getTestType }).status, 'ambiguous');
 
   /* Trùng mã giữa 1 trường và nhiều trường -> vẫn ambiguous để tránh nhận nhầm mẫu */
   store.add({ testId: tdPfx + '5555', typeId: 'mau-an' }, today);

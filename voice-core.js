@@ -60,8 +60,29 @@ const LabVoiceCore = (() => {
   const ID_PREFIX_NORM = new Set(['mau', 'id', 'ma', 'so', 'benh', 'nhan']);
   const UNIT_AFTER_NORM = new Set(['cong', 'ngay', 'phut', 'giay', 'tieng', 'lan', 'den', 'toi', 'quang', 'vi', 'truong', 'mau', 'phan', 'tram']);
 
-  /* Chuyển chuỗi chữ số đọc rời (vd "bốn bảy ba tư", "4 7 3 4", "không tám một hai")
-     thành dãy số liền khi đủ >= 4 chữ số HOẶC đứng ngay sau từ khóa ID (mẫu/id/mã/số).
+  function readSpokenTwoDigitPair(tokens, idx) {
+    if (idx >= tokens.length) return null;
+    const t0 = tokens[idx];
+    if (t0.lower === 'mười' && (idx + 1 >= tokens.length || !UNIT_AFTER_NORM.has(tokens[idx + 1].norm))) {
+      if (idx + 1 < tokens.length && DIGIT_WORD_STRICT[tokens[idx + 1].lower] !== undefined) {
+        return { digits: '1' + DIGIT_WORD_STRICT[tokens[idx + 1].lower], next: idx + 2 };
+      }
+      return { digits: '10', next: idx + 1 };
+    }
+    if (idx + 1 < tokens.length && tokens[idx + 1].lower === 'mươi') {
+      const d0 = DIGIT_WORD_STRICT[t0.lower];
+      if (d0 !== undefined && Number(d0) >= 2) {
+        if (idx + 2 < tokens.length && DIGIT_WORD_STRICT[tokens[idx + 2].lower] !== undefined) {
+          return { digits: d0 + DIGIT_WORD_STRICT[tokens[idx + 2].lower], next: idx + 3 };
+        }
+        return { digits: d0 + '0', next: idx + 2 };
+      }
+    }
+    return null;
+  }
+
+  /* Chuyển chuỗi chữ số đọc rời hoặc ghép 2 chữ số (vd "bốn bảy ba tư", "bốn mươi bảy ba mươi tư",
+     "4 7 3 4", "không tám một hai") thành dãy số liền khi đủ >= 4 chữ số HOẶC đứng ngay sau từ khóa ID.
      Không bao giờ làm hỏng "một cộng", "hai cộng", "ba cộng", "7 ngày", "5 đến 10". */
   function spokenDigitsToNumberString(str) {
     const tokens = tokenizeDual(str);
@@ -73,7 +94,6 @@ const LabVoiceCore = (() => {
       const prevNorm = i > 0 ? tokens[i - 1].norm : '';
       const hasIdPrefix = ID_PREFIX_NORM.has(prevNorm);
 
-      /* Dãy nhiều token liên tiếp đều là chữ số */
       let j = i;
       let digitsBuf = '';
       let tokenCount = 0;
@@ -87,13 +107,20 @@ const LabVoiceCore = (() => {
           j += 1;
           continue;
         }
-        /* Chỉ khớp bản không dấu khi người nhập gõ hoàn toàn không dấu (tk.lower === tk.norm),
-           tránh ghép nhầm "ở" -> "o", "nấm" -> "nam", "từ" -> "tu", "sau" -> "sáu". */
+        const pair = readSpokenTwoDigitPair(tokens, j);
+        if (pair && (tokenCount > 0 || hasIdPrefix || readSpokenTwoDigitPair(tokens, pair.next) || (pair.next < tokens.length && (/^\d+$/.test(tokens[pair.next].raw) || DIGIT_WORD_STRICT[tokens[pair.next].lower] !== undefined)))) {
+          digitsBuf += pair.digits;
+          hasMultiDigitToken = true;
+          tokenCount += (pair.next - j);
+          j = pair.next;
+          continue;
+        }
         const strictD = DIGIT_WORD_STRICT[tk.lower];
+        const chinhAs9 = (tokenCount > 0 || hasIdPrefix) && tk.lower === 'chính' ? '9' : undefined;
         const unaccentedD = (tokenCount > 0 || hasIdPrefix) && tk.lower === tk.norm
           ? DIGIT_WORD_UNACCENTED[tk.lower]
           : undefined;
-        const d = strictD !== undefined ? strictD : unaccentedD;
+        const d = strictD !== undefined ? strictD : (chinhAs9 !== undefined ? chinhAs9 : unaccentedD);
         if (d !== undefined) {
           digitsBuf += d;
           tokenCount += 1;
@@ -106,7 +133,8 @@ const LabVoiceCore = (() => {
       if (tokenCount > 0) {
         const nextNorm = j < tokens.length ? tokens[j].norm : '';
         const blockedByUnit = tokenCount === 1 && !hasMultiDigitToken && UNIT_AFTER_NORM.has(nextNorm);
-        const shouldCollapse = !blockedByUnit && (
+        const blockedByRange = tokenCount >= 1 && (nextNorm === 'den' || nextNorm === 'toi') && !hasIdPrefix && digitsBuf.length < 4;
+        const shouldCollapse = !blockedByUnit && !blockedByRange && (
           digitsBuf.length >= 4 ||
           (hasIdPrefix && digitsBuf.length >= 2 && !UNIT_AFTER_NORM.has(nextNorm))
         );
@@ -129,7 +157,7 @@ const LabVoiceCore = (() => {
     const norm = stripDiacritics(collapsed);
 
     /* 1. Mã dạng chữ + số như B24-0008458 / B24 0008458 / B240008458 / XN-001 */
-    const docMatch = /\b([A-Za-z]\d{2})\s*[-\s]?\s*(\d{5,9})\b/.exec(norm);
+    const docMatch = /\b([A-Za-z]\d{2})\s*[-\s.]?\s*(\d{5,9})\b/.exec(norm);
     if (docMatch) {
       return (docMatch[1] + '-' + docMatch[2]).toUpperCase();
     }
@@ -138,8 +166,8 @@ const LabVoiceCore = (() => {
       return (alphaHyphen[1] + '-' + alphaHyphen[2]).toUpperCase();
     }
 
-    /* 2. Mã 10 số dạng YYMMDD-NNNN hoặc YYMMDDNNNN */
-    const dated10 = /\b(\d{6})\s*[-\s]\s*(\d{4})\b/.exec(norm);
+    /* 2. Mã 10 số dạng YYMMDD-NNNN / YYMMDD.NNNN / YYMMDDNNNN */
+    const dated10 = /\b(\d{6})\s*[-.\s]\s*(\d{4})\b/.exec(norm);
     if (dated10) {
       return dated10[1] + dated10[2];
     }
@@ -150,7 +178,13 @@ const LabVoiceCore = (() => {
       return numSeq[1];
     }
 
-    /* 4. Sau từ khóa mẫu/id/mã với chữ+số ngắn (vd "mẫu ab12") */
+    /* 4. Mã 4 số bị STT tách dấu chấm/gạch/phẩy như "47.34", "47-34", "47,34" (tổng đúng 4 chữ số) */
+    const split4 = /\b(\d{2})[-.,](\d{2})\b/.exec(norm);
+    if (split4) {
+      return split4[1] + split4[2];
+    }
+
+    /* 5. Sau từ khóa mẫu/id/mã với chữ+số ngắn (vd "mẫu ab12") */
     const afterKw = /\b(?:mau|id|ma)\s+([A-Za-z]{1,3}\d{2,6})\b/i.exec(norm);
     if (afterKw) {
       return afterKw[1].toUpperCase();
@@ -372,15 +406,22 @@ const LabVoiceCore = (() => {
     return out.join(' ');
   }
 
+  function normalizeMedicalSttTypos(str) {
+    return String(str == null ? '' : str)
+      .replace(/(^|[\s,;:.!?()])(?:âm|am|ấm|an)\s*(?:tín|tin|tiếng|tieng|tính|tinh)(?=$|[\s,;:.!?()])/gi, '$1âm tính')
+      .replace(/(^|[\s,;:.!?()])(?:dương|duong|giương)\s*(?:tín|tin|tiếng|tieng|tính|tinh|tỉnh)(?=$|[\s,;:.!?()])/gi, '$1dương tính')
+      .replace(/(^|[\s,;:.!?()])(1|2|3|một|hai|ba|mot)\s*công(?=$|[\s,;:.!?()])/gi, '$1$2 cộng');
+  }
+
   function parsePlusLevel(normPhrase) {
-    if (/\b(?:3|ba)\s*(?:cong|\+)\b|\(\s*\+\+\+\s*\)|\+\+\+/.test(normPhrase)) return '(+++)';
-    if (/\b(?:2|hai)\s*(?:cong|\+)\b|\(\s*\+\+\s*\)|\+\+/.test(normPhrase)) return '(++)';
-    if (/\b(?:1|mot)\s*(?:cong|\+)\b|\(\s*\+\s*\)/.test(normPhrase)) return '(+)';
+    if (/\b(?:3|ba)\s*cong\b|(?:^|[\s(,])(?:3|ba)\s*\+(?=$|[\s),.;])|\(\s*\+\+\+\s*\)|(?:^|\s)\+\+\+(?=\s|$)/.test(normPhrase)) return '(+++)';
+    if (/\b(?:2|hai)\s*cong\b|(?:^|[\s(,])(?:2|hai)\s*\+(?=$|[\s),.;])|\(\s*\+\+\s*\)|(?:^|\s)\+\+(?=\s|$)/.test(normPhrase)) return '(++)';
+    if (/\b(?:1|mot)\s*cong\b|(?:^|[\s(,])(?:1|mot)\s*\+(?=$|[\s),.;])|\(\s*\+\s*\)|(?:^|\s)\+(?=\s|$)/.test(normPhrase)) return '(+)';
     return '';
   }
 
   function parseFieldValue(rawPhrase, field) {
-    const raw = String(rawPhrase == null ? '' : rawPhrase).trim();
+    const raw = normalizeMedicalSttTypos(String(rawPhrase == null ? '' : rawPhrase).trim());
     const norm = normalizeText(raw);
     if (!norm) return { ok: false, error: 'Chưa nghe rõ giá trị cho ' + (field ? field.label : 'trường') };
 
@@ -465,40 +506,102 @@ const LabVoiceCore = (() => {
     return { ok: true, value: formatted };
   }
 
-  /* ---------------- Từ điển trường + sửa lỗi STT ---------------- */
+  /* ---------------- Từ điển trường + đánh số 1..N + sửa lỗi STT & khớp mờ ---------------- */
 
   const FIELD_STT_ALIASES = Object.freeze({
-    nam: ['nam', 'soi nam'],
-    tapTrung: ['tap trung', 'tap khuan'],
-    trichomonas: ['trichomonas', 'tri co mo nat', 'tri co', 'chi co', 'trung roi'],
-    bachCau: ['bach cau', 'bc'],
-    teBao: ['te bao', 'tb'],
+    nam: ['nam', 'soi nam', 'vi nam', 'nam men'],
+    tapTrung: ['tap trung', 'tap khuan', 'tap trung am dao', 'tap trung khuan'],
+    trichomonas: ['trichomonas', 'tri co mo nat', 'tri co', 'chi co', 'trung roi', 'tri co mo nas', 'trich'],
+    bachCau: ['bach cau', 'bc', 'bach cau da nhan'],
+    teBao: ['te bao', 'tb', 'te bao bieu mo'],
     hongCau: ['hong cau', 'hc'],
-    clueCell: ['clue cell', 'co lu seo', 'lu seo', 'cluseo', 'te bao clue'],
-    lactobacilli: ['lactobacilli', 'lac to ba xi li', 'lac to ba ci li', 'lac to', 'lacto'],
-    kySinhTrung: ['ky sinh trung', 'kst'],
-    khac: ['khac', 'chi so khac'],
+    clueCell: ['clue cell', 'co lu seo', 'lu seo', 'cluseo', 'te bao clue', 'clu seo', 'co lu cell'],
+    lactobacilli: ['lactobacilli', 'lac to ba xi li', 'lac to ba ci li', 'lac to', 'lacto', 'lac to bac', 'truc khuan do'],
+    kySinhTrung: ['ky sinh trung', 'kst', 'ki sinh trung'],
+    khac: ['khac', 'chi so khac', 'ghi chu khac'],
     ketQua: ['ket qua', 'kq'],
   });
+  const INDEX_WORD_LIST = ['mot', 'hai', 'ba', 'bon', 'nam', 'sau', 'bay', 'tam', 'chin', 'muoi'];
+  const FUZZY_SKIP_NORMS = new Set(['am', 'tinh', 'duong', 'cong', 'khong', 'co', 'va', 'la', 'muc', 'so', 'truong', 'chi', 'xoa', 'bo', 'sua', 'doi', 'them', 'ghi', 'chu', 'khan', 'huy', 'xong', 'qua', 'tiep', 'den', 'toi', 'tren', 'quang', 'vi', 'mau', 'binh', 'thuong']);
+
+  function phoneticFold(str) {
+    return normalizeText(str)
+      .replace(/\btr/g, 'ch')
+      .replace(/\bgi|\br/g, 'd')
+      .replace(/\bx/g, 's')
+      .replace(/k/g, 'c')
+      .replace(/y/g, 'i')
+      .replace(/\s+/g, '');
+  }
+
+  function editDistance(a, b) {
+    if (a === b) return 0;
+    const m = a.length;
+    const n = b.length;
+    if (!m) return n;
+    if (!n) return m;
+    const prev = new Array(n + 1);
+    const cur = new Array(n + 1);
+    for (let j = 0; j <= n; j++) prev[j] = j;
+    for (let i = 1; i <= m; i++) {
+      cur[0] = i;
+      for (let j = 1; j <= n; j++) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      }
+      for (let j = 0; j <= n; j++) prev[j] = cur[j];
+    }
+    return prev[n];
+  }
 
   function buildFieldDictionary(testType) {
     const fields = testType && Array.isArray(testType.fields) ? testType.fields : [];
     const entries = [];
-    fields.forEach((f) => {
+    const isMulti = fields.length >= 2;
+    /* Tạo chữ viết tắt tự động nếu duy nhất cho các loại tự tạo */
+    const abbrCount = new Map();
+    const fieldAbbr = fields.map((f) => {
+      const words = normalizeText(f.label || '').split(' ').filter(Boolean);
+      if (words.length < 2) return '';
+      const ab = words.map((w) => w[0]).join('');
+      abbrCount.set(ab, (abbrCount.get(ab) || 0) + 1);
+      return ab;
+    });
+
+    fields.forEach((f, idx) => {
       const aliases = new Set();
       if (f.label) aliases.add(normalizeText(f.label));
       aliases.add(normalizeText(String(f.key).replace(/([A-Z])/g, ' $1')));
       const extra = FIELD_STT_ALIASES[f.key];
       if (Array.isArray(extra)) extra.forEach((a) => aliases.add(a));
+      if (fieldAbbr[idx] && abbrCount.get(fieldAbbr[idx]) === 1 && fieldAbbr[idx].length >= 2) {
+        aliases.add(fieldAbbr[idx]);
+      }
+      if (isMulti) {
+        const n = idx + 1;
+        ['muc', 'so', 'truong', 'chi so'].forEach((pfx) => {
+          aliases.add(pfx + ' ' + n);
+          if (n <= INDEX_WORD_LIST.length) aliases.add(pfx + ' ' + INDEX_WORD_LIST[n - 1]);
+        });
+      }
       aliases.forEach((alias) => {
-        if (alias) entries.push({ kind: 'field', field: f, phrase: alias, words: alias.split(' ') });
+        if (alias) {
+          entries.push({
+            kind: 'field',
+            field: f,
+            phrase: alias,
+            words: alias.split(' '),
+            folded: phoneticFold(alias),
+            allowFuzzy: !/^(?:muc|so|truong|chi so)\s/.test(alias) && alias.replace(/\s+/g, '').length >= 5,
+          });
+        }
       });
     });
 
     /* Các marker đặc biệt của bản nháp */
-    ['ghi chu', 'luu y'].forEach((p) => entries.push({ kind: 'note', phrase: p, words: p.split(' ') }));
-    ['mau khan', 'danh dau khan', 'khan cap', 'khan', 'stat'].forEach((p) => entries.push({ kind: 'urgent_on', phrase: p, words: p.split(' ') }));
-    ['bo khan', 'khong khan', 'tat khan'].forEach((p) => entries.push({ kind: 'urgent_off', phrase: p, words: p.split(' ') }));
+    ['ghi chu', 'luu y'].forEach((p) => entries.push({ kind: 'note', phrase: p, words: p.split(' '), allowFuzzy: false }));
+    ['mau khan', 'danh dau khan', 'khan cap', 'khan', 'stat'].forEach((p) => entries.push({ kind: 'urgent_on', phrase: p, words: p.split(' '), allowFuzzy: false }));
+    ['bo khan', 'khong khan', 'tat khan'].forEach((p) => entries.push({ kind: 'urgent_off', phrase: p, words: p.split(' '), allowFuzzy: false }));
 
     /* Sắp xếp dài nhất trước để ưu tiên cụm nhiều từ */
     entries.sort((a, b) => (b.words.length - a.words.length) || (b.phrase.length - a.phrase.length));
@@ -509,10 +612,10 @@ const LabVoiceCore = (() => {
     const hits = [];
     const used = new Array(tokens.length).fill(false);
 
-    /* Quét qua từng vị trí token, tìm khớp dài nhất trước */
     for (let i = 0; i < tokens.length; i++) {
       if (used[i]) continue;
       let matched = null;
+      /* 1. Khớp chính xác dài nhất trước */
       for (let e = 0; e < entries.length; e++) {
         const entry = entries[e];
         const wLen = entry.words.length;
@@ -525,12 +628,40 @@ const LabVoiceCore = (() => {
           }
         }
         if (ok) {
-          /* Phân biệt "nấm" (field nấm) vs "năm" (số 5): nếu token là "năm" có dấu mũ thì không match field nam */
+          /* Phân biệt "nấm" (field nấm) vs "năm" (số 5) */
           if (entry.kind === 'field' && entry.field.key === 'nam' && tokens[i].lower === 'năm') {
             continue;
           }
-          matched = { entry, start: i, end: i + wLen };
+          matched = { entry, start: i, end: i + wLen, fuzzy: false };
           break;
+        }
+      }
+      /* 2. Khớp mờ ngữ âm giới hạn trong đúng danh mục hiện tại */
+      if (!matched && !FUZZY_SKIP_NORMS.has(tokens[i].norm) && !/^\d/.test(tokens[i].raw)) {
+        let bestDist = 99;
+        for (let e = 0; e < entries.length; e++) {
+          const entry = entries[e];
+          if (!entry.allowFuzzy || entry.kind !== 'field') continue;
+          const wLen = entry.words.length;
+          if (i + wLen > tokens.length) continue;
+          let skip = false;
+          const spanWords = [];
+          for (let k = 0; k < wLen; k++) {
+            if (used[i + k] || /^\d/.test(tokens[i + k].raw) || (k > 0 && FUZZY_SKIP_NORMS.has(tokens[i + k].norm))) {
+              skip = true;
+              break;
+            }
+            spanWords.push(tokens[i + k].norm);
+          }
+          const spanNorm = spanWords.join(' ');
+          if (skip || spanWords.join('').length < 4) continue;
+          const foldSpan = phoneticFold(spanNorm);
+          const dist = editDistance(foldSpan, entry.folded);
+          const maxDist = entry.folded.length >= 7 ? 2 : 1;
+          if (dist <= maxDist && dist < bestDist) {
+            bestDist = dist;
+            matched = { entry, start: i, end: i + wLen, fuzzy: true };
+          }
         }
       }
       if (matched) {
@@ -542,7 +673,7 @@ const LabVoiceCore = (() => {
     return hits;
   }
 
-  const FILLER_START_WORDS = new Set(['la', 'co', 'muc', 'thanh', 'bang', 'sang', 'len', 'xuong']);
+  const FILLER_START_WORDS = new Set(['la', 'co', 'muc', 'thanh', 'bang', 'sang', 'len', 'xuong', 'chuyen']);
 
   function trimLeadConnectors(sliceTokens) {
     let idx = 0;
@@ -556,30 +687,27 @@ const LabVoiceCore = (() => {
     return !!(testType && Array.isArray(testType.fields) && testType.fields.length >= 2);
   }
 
+  /* v133: hỗ trợ nhập kết quả bằng giọng nói cho cả danh mục 1 trường lẫn nhiều trường */
   function isVoiceResultEntrySupported(testType) {
-    return !!(testType && Array.isArray(testType.fields) && testType.fields.length === 1);
+    return !!(testType && Array.isArray(testType.fields) && testType.fields.length >= 1);
   }
 
-  /* Phân tích chuỗi kết quả vào bản nháp (hoặc cập nhật bản nháp sẵn có).
-     Trả về { ok, results, note, urgent, touchedFields, errors, needFieldPrompt?, message? }. */
+  function findNegativeQuick(testType) {
+    if (!testType || !Array.isArray(testType.quick)) return null;
+    return testType.quick.find((q) => q && q.values && normalizeText(q.label) === 'am tinh') || null;
+  }
+
+  /* Phân tích chuỗi kết quả vào bản nháp (hỗ trợ cả 1 trường & nhiều trường, Partial Commit,
+     nút nhanh `quick`, và câu ngoại lệ "Tất cả âm tính trừ ..."). */
   function parseResultPayload(text, testType, baseDraft) {
     if (!testType) return { ok: false, errors: ['Chưa xác định loại xét nghiệm'], message: 'Chưa xác định loại xét nghiệm.' };
-    if (isMultiFieldTestType(testType)) {
-      const msg = 'Loại ' + (testType.name || testType.id) + ' có ' + testType.fields.length
-        + ' trường kết quả, không áp dụng nhập kết quả bằng giọng nói. Vui lòng nhập tay.';
-      return {
-        ok: false,
-        blockedMultiField: true,
-        errors: ['Không áp dụng nhập kết quả bằng giọng nói cho danh mục có từ 2 trường kết quả trở lên'],
-        message: msg,
-      };
-    }
     const base = baseDraft || {};
     const nextResults = Object.assign({}, base.results || {});
     let nextNote = typeof base.note === 'string' ? base.note : '';
     let nextUrgent = base.urgent === true;
+    let explicitAllNegative = false;
 
-    const raw = String(text == null ? '' : text).trim();
+    const raw = normalizeMedicalSttTypos(String(text == null ? '' : text).trim());
     const norm = normalizeText(raw);
     if (!norm) {
       return { ok: false, errors: ['Chưa nghe thấy kết quả'], message: 'Chưa nghe thấy kết quả.' };
@@ -590,29 +718,52 @@ const LabVoiceCore = (() => {
     const errors = [];
     const touchedFields = [];
 
-    /* 1. Lệnh xóa ghi chú / sửa cờ khẩn / xóa 1 trường rõ ràng */
+    /* 1. Lệnh xóa ghi chú / sửa cờ khẩn */
     if (/^(?:xoa|bo)\s+ghi\s+chu$/.test(norm)) {
-      return { ok: true, results: nextResults, note: '', urgent: nextUrgent, touchedFields: ['note'] };
+      return { ok: true, results: nextResults, note: '', urgent: nextUrgent, touchedFields: ['note'], explicitAllNegative: false };
     }
     if (/^(?:them|dat|sua)\s+ghi\s+chu\b/.test(norm)) {
       const idx = raw.search(/ghi\s*chú/i);
       const val = idx >= 0 ? raw.slice(idx).replace(/^ghi\s*chú[:\s]*/i, '').trim() : '';
-      return { ok: true, results: nextResults, note: val, urgent: nextUrgent, touchedFields: ['note'] };
+      return { ok: true, results: nextResults, note: val, urgent: nextUrgent, touchedFields: ['note'], explicitAllNegative: false };
     }
     if (/^(?:danh dau\s+)?(?:mau\s+)?khan(?:\s+cap)?$|^stat$/.test(norm)) {
-      return { ok: true, results: nextResults, note: nextNote, urgent: true, touchedFields: ['urgent'] };
+      return { ok: true, results: nextResults, note: nextNote, urgent: true, touchedFields: ['urgent'], explicitAllNegative: false };
     }
     if (/^(?:bo|tat|khong)\s+khan$/.test(norm)) {
-      return { ok: true, results: nextResults, note: nextNote, urgent: false, touchedFields: ['urgent'] };
+      return { ok: true, results: nextResults, note: nextNote, urgent: false, touchedFields: ['urgent'], explicitAllNegative: false };
     }
 
-    /* 2. Câu tổng quát "Âm tính" / "Tất cả âm tính" */
-    if (/^(?:tat ca\s+(?:deu\s+)?)?am\s+tinh$/.test(norm) || norm === 'am') {
-      const negQuick = (testType.quick || []).find((q) => normalizeText(q.label) === 'am tinh');
-      if (negQuick && negQuick.values) {
+    /* 2. Câu ngoại lệ: "tất cả âm tính trừ ..." / "âm tính hết chỉ có ..." */
+    let workRaw = raw;
+    const excMatch = /^(?:tat ca(?:\s+deu)?\s+am tinh|am tinh het|cac chi so khac am tinh)\s*(?:,|;|\btru\b|\bchi co\b|\bnhung\b)\s*(.+)$/.exec(norm);
+    const negQuick = findNegativeQuick(testType);
+    if (excMatch && excMatch[1]) {
+      if (negQuick) {
         fields.forEach((f) => { nextResults[f.key] = ''; });
         Object.keys(negQuick.values).forEach((k) => { nextResults[k] = negQuick.values[k]; });
-        return { ok: true, results: nextResults, note: nextNote, urgent: nextUrgent, touchedFields: fields.map((f) => f.key) };
+      } else {
+        fields.forEach((f) => {
+          if (f.type === 'chips') nextResults[f.key] = '';
+        });
+      }
+      /* Tách phần sau từ khóa ngoại lệ trong chuỗi gốc để giữ dấu tiếng Việt */
+      const rawExc = raw.replace(/^.*?(?:\btrừ\b|\bchỉ\s+có\b|\bnhưng\b|[,;])\s*/i, '').trim();
+      if (rawExc) workRaw = rawExc;
+    } else if (/^(?:tat ca\s+(?:deu\s+)?)?am\s+tinh(?:\s+het)?$/.test(norm) || norm === 'am') {
+      /* 3. Câu tổng quát "Âm tính" / "Tất cả âm tính" */
+      if (negQuick) {
+        fields.forEach((f) => { nextResults[f.key] = ''; });
+        Object.keys(negQuick.values).forEach((k) => { nextResults[k] = negQuick.values[k]; });
+        explicitAllNegative = true;
+        return {
+          ok: true,
+          results: nextResults,
+          note: nextNote,
+          urgent: nextUrgent,
+          touchedFields: fields.map((f) => f.key),
+          explicitAllNegative,
+        };
       }
       if (fields.length === 1 && fields[0].type === 'tick') {
         return {
@@ -623,19 +774,19 @@ const LabVoiceCore = (() => {
       }
       if (fields.length === 1 && fields[0].type === 'text') {
         nextResults[fields[0].key] = 'Âm tính';
-        return { ok: true, results: nextResults, note: nextNote, urgent: nextUrgent, touchedFields: [fields[0].key] };
+        return { ok: true, results: nextResults, note: nextNote, urgent: nextUrgent, touchedFields: [fields[0].key], explicitAllNegative: true };
       }
       return {
         ok: false,
         needFieldPrompt: true,
         errors: ['Loại xét nghiệm nhiều chỉ số không có mẫu nhanh Âm tính'],
-        message: 'Loại này có nhiều chỉ số — hãy đọc rõ tên chỉ số và kết quả (ví dụ: Nấm hai cộng, Bạch cầu 5 đến 10).',
+        message: 'Loại này chưa có mẫu nhanh Âm tính — hãy đọc rõ tên/số chỉ số và kết quả, hoặc chuyển sang Hỏi từng trường.',
       };
     }
 
-    /* 3. Xử lý từng đoạn phân tách bởi dấu phẩy / chấm phẩy trước, và trong từng đoạn tách tiếp bằng marker */
-    const clauses = raw.split(/[;]+|\s*,\s*(?!\d)/).map((s) => s.trim()).filter(Boolean);
-    let anyRecognized = false;
+    /* 4. Tách đoạn theo dấu phẩy/chấm phẩy và marker */
+    const clauses = workRaw.split(/[;]+|\s*,\s*(?!\d)/).map((s) => s.trim()).filter(Boolean);
+    let anyRecognized = !!excMatch;
 
     const applySliceAction = (kind, field, phrase, isDeleteVerb) => {
       if (kind === 'urgent_on') { nextUrgent = true; anyRecognized = true; touchedFields.push('urgent'); return; }
@@ -670,7 +821,6 @@ const LabVoiceCore = (() => {
       const hits = findTokensMarkers(tokens, entries);
 
       if (!hits.length) {
-        /* Không nêu tên trường: chỉ áp được nếu loại xét nghiệm có đúng 1 trường */
         if (fields.length === 1) {
           const parsed = parseFieldValue(clause, fields[0]);
           if (parsed.ok) {
@@ -703,7 +853,6 @@ const LabVoiceCore = (() => {
         const beforeVerb = cur.start > 0 ? tokens[cur.start - 1].norm : '';
         const isDeleteVerb = beforeVerb === 'xoa' || beforeVerb === 'bo';
         const valTokens = tokens.slice(cur.end, nextStart);
-        /* Nếu cuối phần trước là từ nối/động từ cho marker tiếp theo ("và", "rồi", "đổi", "xóa"...) thì bỏ hết */
         if (h + 1 < hits.length) {
           while (valTokens.length > 0 && ['xoa', 'bo', 'doi', 'sua', 'chinh', 'them', 'va', 'roi'].includes(valTokens[valTokens.length - 1].norm)) {
             valTokens.pop();
@@ -714,17 +863,32 @@ const LabVoiceCore = (() => {
       }
     });
 
-    if (errors.length) {
-      return { ok: false, errors, message: errors[0], results: nextResults, note: nextNote, urgent: nextUrgent };
-    }
     if (!anyRecognized) {
-      return { ok: false, errors: ['Không nhận diện được chỉ số nào'], message: 'Chưa nhận diện được chỉ số kết quả nào.' };
+      return { ok: false, errors: errors.length ? errors : ['Không nhận diện được chỉ số nào'], message: errors[0] || 'Chưa nhận diện được chỉ số kết quả nào.' };
+    }
+    if (errors.length) {
+      /* Partial Commit: giữ nguyên các chỉ số đã nhận đúng, báo cảnh báo rõ phần lỗi */
+      return {
+        ok: true,
+        partial: true,
+        warnings: errors,
+        message: errors[0],
+        results: nextResults,
+        note: nextNote,
+        urgent: nextUrgent,
+        touchedFields,
+        explicitAllNegative: false,
+      };
     }
 
-    return { ok: true, results: nextResults, note: nextNote, urgent: nextUrgent, touchedFields };
+    return { ok: true, results: nextResults, note: nextNote, urgent: nextUrgent, touchedFields, explicitAllNegative };
   }
 
-  /* Kiểm tra "Âm tính thuần" để tự lưu sau đếm ngược 3 giây (khóa cứng các ca còn lại) */
+  /* Quy tắc A4 (v133):
+     - Loại 1 trường: âm tính thuần sạch (không ghi chú, không khẩn, không tick).
+     - Loại >= 2 trường: CHỈ tự lưu 3s khi người dùng nói rõ "Tất cả âm tính"
+       (explicitAllNegative === true) VÀ loại có nút nhanh 'Âm tính' (vd SP)
+       VÀ toàn bộ giá trị khớp đúng mẫu âm tính đó, không ghi chú, không khẩn. */
   function isPureNegativeDraft(draft, testType) {
     if (!draft || !testType) return false;
     if (!isVoiceResultEntrySupported(testType)) return false;
@@ -736,6 +900,19 @@ const LabVoiceCore = (() => {
     if (fields.some((f) => f.type === 'tick')) return false;
 
     const res = draft.results || {};
+    if (isMultiFieldTestType(testType)) {
+      if (draft.explicitAllNegative !== true) return false;
+      const negQuick = findNegativeQuick(testType);
+      if (!negQuick) return false;
+      for (let i = 0; i < fields.length; i++) {
+        const f = fields[i];
+        const cur = String(res[f.key] == null ? '' : res[f.key]).trim();
+        const expected = String(negQuick.values[f.key] == null ? '' : negQuick.values[f.key]).trim();
+        if (cur !== expected) return false;
+      }
+      return true;
+    }
+
     let hasPositiveText = false;
     for (let i = 0; i < fields.length; i++) {
       const f = fields[i];
@@ -754,10 +931,84 @@ const LabVoiceCore = (() => {
     return hasPositiveText;
   }
 
+  function stripCommandPoliteness(normStr) {
+    return String(normStr || '')
+      .replace(/^(?:hay|vui long|lam on|giup|cho|ok|oke)\s+/g, '')
+      .replace(/\s+(?:di|nhe|nha|a|gium|giup|luon|mau nay|nay)$/g, '')
+      .trim();
+  }
+
+  /* Phân tích câu nói trong chế độ Hỏi từng trường (Guided Step-by-Step) */
+  function parseGuidedFieldUtterance(rawText, field, testType, baseDraft) {
+    const raw = normalizeMedicalSttTypos(String(rawText == null ? '' : rawText).trim());
+    const norm = stripCommandPoliteness(normalizeText(raw));
+    if (!norm) return { kind: 'empty', message: 'Chưa nghe rõ giá trị.' };
+
+    if (/^(?:xong|het roi|kiem tra|chot|con lai am tinh|cac chi so khac am tinh|doc tong)$/.test(norm)) {
+      return { kind: 'guided_finish', raw };
+    }
+    if (/^(?:quay lai|truong truoc|lui lai|truoc do)$/.test(norm)) {
+      return { kind: 'guided_prev', raw };
+    }
+    if (/^(?:qua|tiep|bo qua|de trong|khong co ghi nhan)$/.test(norm)) {
+      return { kind: 'guided_skip', raw };
+    }
+    if (/^(?:doc tu do|tu do|chuyen tu do)$/.test(norm)) {
+      return { kind: 'guided_mode_free', raw };
+    }
+    if (/^(?:huy|huy bo|dong|thoat)$/.test(norm)) {
+      return { kind: 'draft_cancel', raw };
+    }
+    if (/^(?:luu|xac nhan|dong y|luu lai|luu ket qua)$/.test(norm)) {
+      return { kind: 'draft_save', raw };
+    }
+
+    /* Cho phép gọi đích danh/số 1 trường khác khi đang hỏi (vd "sửa nấm 1 cộng") */
+    const entries = buildFieldDictionary(testType);
+    const tokens = tokenizeDual(raw);
+    const hits = findTokensMarkers(tokens, entries);
+    if (hits.length > 0 && (hits[0].entry.kind !== 'field' || (field && hits[0].entry.field.key !== field.key) || /^(?:sua|doi|chinh|xoa|bo)\b/.test(norm))) {
+      const parsed = parseResultPayload(raw, testType, baseDraft);
+      if (parsed.ok) return { kind: 'patch_other', parsed };
+    }
+
+    /* Ngược lại áp trực tiếp vào trường đang hỏi */
+    if (!field) return { kind: 'error', message: 'Không xác định được trường đang hỏi.' };
+    if (field.type === 'text' && /^(?:am|am tinh|khong co|khong|binh thuong)$/.test(norm)) {
+      const val = /^(?:khong co|khong)$/.test(norm) ? '' : (/^binh thuong$/.test(norm) ? 'Bình thường' : 'Âm tính');
+      return { kind: 'set_current', fieldKey: field.key, value: val };
+    }
+    const pv = parseFieldValue(raw, field);
+    if (!pv.ok) return { kind: 'error', message: pv.error };
+    return { kind: 'set_current', fieldKey: field.key, value: pv.value };
+  }
+
+  /* Fast Partial Barge-in: chỉ kích hoạt các lệnh DỪNG AN TOÀN trên partial,
+     tuyệt đối không phát hành / lưu / xóa trên kết quả tạm. */
+  function detectUrgentPartialCommand(partialText, ctx) {
+    const norm = normalizeText(partialText);
+    if (!norm) return null;
+    const c = ctx || {};
+    if (c.countdownActive) {
+      if (/\b(?:dung|huy|bo|khoan|doi|khong)\b/.test(norm)) {
+        return { intent: 'countdown_abort', raw: partialText, fromPartial: true };
+      }
+      if (/\bsua\b/.test(norm)) {
+        return { intent: 'countdown_edit', raw: partialText, fromPartial: true };
+      }
+    }
+    if (c.voiceReleaseActive) {
+      if (/\b(?:tam dung|ngung doc|dung doc|im lang)\b/.test(norm)) {
+        return { intent: 'vr_pause', raw: partialText, fromPartial: true };
+      }
+    }
+    return null;
+  }
+
   /* ---------------- Phân giải ID mẫu ---------------- */
 
   function compactId(id) {
-    return String(id == null ? '' : id).trim().toUpperCase().replace(/[-\s]/g, '');
+    return String(id == null ? '' : id).trim().toUpperCase().replace(/[-\s.]/g, '');
   }
 
   function localDayKey(d) {
@@ -823,21 +1074,12 @@ const LabVoiceCore = (() => {
       return { status: 'ambiguous', records: activePool };
     }
 
-    /* mode === 'entry' */
+    /* mode === 'entry' (v133: mở lại hỗ trợ cả loại nhiều trường) */
     const editable = activePool.filter((r) => !r.deferReason && !r.rejectReason && statusFn(r) === 'no-result');
     if (editable.length === 1) {
-      if (getTypeFn && isMultiFieldTestType(getTypeFn(editable[0].typeId))) {
-        return { status: 'blocked_multi_field', record: editable[0], records: editable };
-      }
       return { status: 'found', record: editable[0], records: editable };
     }
     if (editable.length > 1) {
-      if (getTypeFn) {
-        const supported = editable.filter((r) => isVoiceResultEntrySupported(getTypeFn(r.typeId)));
-        if (!supported.length) {
-          return { status: 'blocked_multi_field', record: editable[0], records: editable };
-        }
-      }
       return { status: 'ambiguous', records: editable };
     }
 
@@ -866,10 +1108,11 @@ const LabVoiceCore = (() => {
 
   function parseVoiceCommand(rawText, ctx) {
     const raw = String(rawText == null ? '' : rawText).trim();
-    const norm = normalizeText(raw);
+    const normRaw = normalizeText(raw);
+    const norm = stripCommandPoliteness(normRaw);
     const c = ctx || {};
     const testTypes = Array.isArray(c.testTypes) ? c.testTypes : [];
-    if (!norm) return { intent: 'empty', raw };
+    if (!normRaw) return { intent: 'empty', raw };
 
     /* 1. Ngữ cảnh đang chọn mẫu trùng (DISAMBIGUATE) */
     if (Number(c.disambiguateCount) > 0) {
@@ -892,11 +1135,11 @@ const LabVoiceCore = (() => {
 
     /* 2. Ngữ cảnh đang đếm ngược 3s tự lưu âm tính thuần (COUNTDOWN_SAVE) */
     if (c.countdownActive) {
-      if (/\b(?:dung|huy|bo|sua|khoan|doi|khong)\b/.test(norm)) {
-        if (/\bsua\b/.test(norm)) return { intent: 'countdown_edit', raw };
+      if (/\b(?:dung|huy|bo|sua|khoan|doi|khong)\b/.test(normRaw)) {
+        if (/\bsua\b/.test(normRaw)) return { intent: 'countdown_edit', raw };
         return { intent: 'countdown_abort', raw };
       }
-      if (/\b(?:luu|xac nhan|dong y|tiep|ok)\b/.test(norm)) {
+      if (/\b(?:luu|xac nhan|dong y|tiep|ok)\b/.test(normRaw)) {
         return { intent: 'countdown_commit_now', raw };
       }
       return { intent: 'countdown_abort', raw };
@@ -904,7 +1147,7 @@ const LabVoiceCore = (() => {
 
     /* 3. Ngữ cảnh đang xem thẻ nháp kết quả (DRAFT_REVIEW) */
     if (c.draftActive) {
-      if (/^(?:luu|xac nhan|dong y|chot|ok|luu lai|luu ket qua)$/.test(norm)) {
+      if (/^(?:luu|xac nhan|dong y|chot|luu lai|luu ket qua|ok)$/.test(norm)) {
         return { intent: 'draft_save', raw };
       }
       if (/^(?:huy|huy bo|bo qua mau nay|dong|thoat)$/.test(norm)) {
@@ -919,8 +1162,23 @@ const LabVoiceCore = (() => {
       if (/^(?:sua|sua lai|nhap lai|xoa het|lam lai)$/.test(norm)) {
         return { intent: 'draft_reset', raw };
       }
-      if (/^(?:doc lai|nhac lai|doc)$/.test(norm)) {
+      if (/^(?:doc lai|nhac lai|doc|doc tong)$/.test(norm)) {
         return { intent: 'draft_readback', raw };
+      }
+      if (/^(?:hoi tung truong|tung truong|che do hoi|dan duong|chuyen sang hoi tung truong)$/.test(norm)) {
+        return { intent: 'draft_mode_guided', raw };
+      }
+      if (/^(?:doc tu do|tu do|che do tu do|chuyen sang doc tu do)$/.test(norm)) {
+        return { intent: 'draft_mode_free', raw };
+      }
+      if (/^(?:xong|kiem tra|het roi|con lai am tinh|cac chi so khac am tinh)$/.test(norm)) {
+        return { intent: 'draft_finish_review', raw };
+      }
+      if (c.draftGuided && /^(?:quay lai|truong truoc|lui lai)$/.test(norm)) {
+        return { intent: 'draft_field_prev', raw };
+      }
+      if (c.draftGuided && /^(?:qua|tiep|bo qua)$/.test(norm)) {
+        return { intent: 'draft_field_skip', raw };
       }
       /* Mọi lệnh cấm vẫn chặn kể cả đang mở nháp (trừ sửa nháp) */
       const forbiddenInDraft = detectForbiddenCommand(raw, c);
@@ -1127,9 +1385,60 @@ const LabVoiceCore = (() => {
     return { intent: 'unknown', raw };
   }
 
+  /* Chấm điểm N-best alternatives theo ngữ cảnh thực (ID tồn tại trong store, số trường parse được, confidence) */
+  function selectBestCandidate(alternatives, confidences, ctx, helpers) {
+    const alts = Array.isArray(alternatives)
+      ? alternatives.map((s) => String(s == null ? '' : s).trim()).filter(Boolean)
+      : [];
+    if (!alts.length) return { text: '', cmd: { intent: 'empty', raw: '' } };
+    const confs = Array.isArray(confidences) ? confidences : [];
+    const h = helpers || {};
+    let best = null;
+
+    alts.forEach((candText, i) => {
+      const cmd = parseVoiceCommand(candText, ctx);
+      let score = 0;
+      const conf = Number(confs[i]);
+      if (isFinite(conf) && conf >= 0 && conf <= 1) score += conf * 18;
+      score += Math.max(0, 6 - i); /* ưu tiên nhẹ thứ hạng STT gốc */
+
+      if (cmd.intent === 'empty' || cmd.intent === 'unknown' || cmd.intent === 'disambiguate_unknown') {
+        score -= 50;
+      } else if (cmd.intent === 'forbidden') {
+        score += 35;
+      } else if (cmd.intent === 'draft_patch' && h.draftType) {
+        if (ctx && ctx.draftGuided && h.guidedField) {
+          const g = parseGuidedFieldUtterance(candText, h.guidedField, h.draftType, h.baseDraft);
+          if (g.kind === 'error' || g.kind === 'empty') score -= 40;
+          else if (g.kind === 'patch_other') score += 45 + ((g.parsed.touchedFields || []).length * 12) - ((g.parsed.warnings || []).length * 6);
+          else score += 50;
+        } else {
+          const p = parseResultPayload(candText, h.draftType, h.baseDraft);
+          if (!p.ok) score -= 40;
+          else score += 45 + ((p.touchedFields || []).length * 14) - ((p.warnings || []).length * 8);
+        }
+      } else if ((cmd.intent === 'start_voice_entry' || cmd.intent === 'open_sample' || cmd.intent === 'search_sample') && typeof h.resolveSample === 'function') {
+        const res = h.resolveSample(cmd.sampleId, cmd.typeId || '', cmd.intent === 'start_voice_entry' ? 'entry' : 'lookup');
+        if (res && (res.status === 'found' || res.status === 'ambiguous')) score += 60;
+        else if (res && res.status && res.status.startsWith('blocked_')) score += 20;
+        else score -= 10;
+        if (cmd.typeId) score += 10;
+      } else {
+        score += 40;
+      }
+
+      if (!best || score > best.score) {
+        best = { text: candText, cmd, score };
+      }
+    });
+
+    return { text: best.text, cmd: best.cmd };
+  }
+
   return {
     stripDiacritics,
     normalizeText,
+    normalizeMedicalSttTypos,
     spokenDigitsToNumberString,
     extractSampleIdQuery,
     findTestTypeMatch,
@@ -1140,6 +1449,9 @@ const LabVoiceCore = (() => {
     spokenNumbersForValue,
     parseFieldValue,
     parseResultPayload,
+    parseGuidedFieldUtterance,
+    detectUrgentPartialCommand,
+    selectBestCandidate,
     isPureNegativeDraft,
     resolveSampleForVoice,
     parseVoiceCommand,

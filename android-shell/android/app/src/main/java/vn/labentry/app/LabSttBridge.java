@@ -66,6 +66,16 @@ public class LabSttBridge {
     }
 
     @JavascriptInterface
+    public boolean isOnDeviceAvailable() {
+        if (destroyed) return false;
+        try {
+            return android.os.Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    @JavascriptInterface
     public boolean hasPermission() {
         try {
             return ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
@@ -210,13 +220,19 @@ public class LabSttBridge {
 
         String lang = "vi-VN";
         long silenceMs = 1400L;
+        long minLengthMs = 0L;
+        int maxResults = 6;
         boolean preferOffline = false;
         try {
             JSONObject obj = new JSONObject(optionsJson == null ? "{}" : optionsJson);
             String optLang = obj.optString("lang", "vi-VN").trim();
             if (!optLang.isEmpty()) lang = optLang;
             long optSil = obj.optLong("silenceMs", 1400L);
-            if (optSil >= 600L && optSil <= 6000L) silenceMs = optSil;
+            if (optSil >= 500L && optSil <= 6000L) silenceMs = optSil;
+            long optMinLen = obj.optLong("minLengthMs", 0L);
+            if (optMinLen >= 0L && optMinLen <= 10000L) minLengthMs = optMinLen;
+            int optMax = obj.optInt("maxResults", 6);
+            if (optMax >= 1 && optMax <= 10) maxResults = optMax;
             preferOffline = obj.optBoolean("preferOffline", false);
         } catch (Exception ignored) {}
 
@@ -227,10 +243,13 @@ public class LabSttBridge {
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, maxResults);
         intent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx.getPackageName());
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, silenceMs);
-        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, Math.max(700L, silenceMs - 300L));
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, Math.max(450L, silenceMs - 250L));
+        if (minLengthMs > 0L) {
+            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, minLengthMs);
+        }
         if (preferOffline) {
             intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
         }
@@ -303,13 +322,21 @@ public class LabSttBridge {
                 ArrayList<String> list = results != null
                         ? results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         : null;
+                float[] scores = results != null
+                        ? results.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
+                        : null;
                 String best = (list != null && !list.isEmpty() && list.get(0) != null) ? list.get(0).trim() : "";
                 JSONArray alts = new JSONArray();
+                JSONArray confs = new JSONArray();
                 if (list != null) {
-                    int limit = Math.min(3, list.size());
+                    int limit = Math.min(10, list.size());
                     for (int i = 0; i < limit; i++) {
                         String s = list.get(i);
-                        if (s != null && !s.trim().isEmpty()) alts.put(s.trim());
+                        if (s != null && !s.trim().isEmpty()) {
+                            alts.put(s.trim());
+                            double c = (scores != null && i < scores.length && !Float.isNaN(scores[i]) && !Float.isInfinite(scores[i])) ? scores[i] : -1.0;
+                            confs.put(c);
+                        }
                     }
                 }
                 try {
@@ -317,6 +344,7 @@ public class LabSttBridge {
                     ev.put("type", "final");
                     ev.put("text", best);
                     ev.put("alternatives", alts);
+                    ev.put("confidences", confs);
                     ev.put("gen", gen);
                     emitEvent(ev);
                 } catch (Exception ignored) {}

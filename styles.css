@@ -1099,24 +1099,123 @@ svg { width: 24px; height: 24px; display: block; }
 /* Tab Giao diện (v59): vùng đệm cho các thẻ tùy chỉnh */
 .display-wrap { padding: 2px 12px 0; }
 
-/* ===== F33: Chủ đề lễ hội (ý tưởng 14) =====
-   Chỉ đổi biến màu chủ đạo + dải lời chúc mỏng trên cùng; không đổi bố cục,
-   không đụng bản in (dải chúc là con trực tiếp của body, print.css tự ẩn). */
+/* ===== F33: Chủ đề lễ hội (ý tưởng 14, nâng cấp v133: 13 lễ, 3 lớp hiệu ứng) =====
+   Chỉ đổi biến màu chủ đạo + dải lời chúc tương tác + canvas/huy hiệu + thiệp mở ca;
+   không đổi bố cục, không đụng bản in (con trực tiếp của body, print.css tự ẩn). */
 .theme-banner {
-  display: flex; align-items: center; justify-content: center; gap: 8px;
-  padding: 6px 10px; font-size: 13.5px; font-weight: 700; text-align: center;
+  position: relative; overflow: hidden;
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 5px 8px 5px 10px; font-size: 13.5px; font-weight: 700; text-align: center;
 }
-.theme-banner button { color: inherit; opacity: .8; font-size: 13px; padding: 2px 7px; }
-.theme-banner-decor { font-size: 16px; line-height: 1; }
-/* Lớp trang trí lễ hội (v61): góc dưới trái + hiệu ứng rơi (hoa đào, tuyết).
-   Thuần trang trí: không nhận thao tác (pointer-events none), nằm dưới
-   linh vật và các hộp thoại; là con của body nên print.css tự ẩn khi in. */
+.theme-banner-bg {
+  position: absolute; inset: 0; pointer-events: none; opacity: .28;
+  background: linear-gradient(110deg, transparent 22%, rgba(255,255,255,.55) 48%, transparent 74%);
+  background-size: 220% 100%;
+  animation: banner-sheen 4.8s ease-in-out infinite;
+}
+@keyframes banner-sheen { 0% { background-position: 140% 0; } 100% { background-position: -80% 0; } }
+.theme-banner-main {
+  position: relative; z-index: 1; flex: 1 1 auto; min-width: 0;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  padding: 2px 4px; border: none; background: transparent; color: inherit;
+  font: inherit; text-align: center; cursor: pointer;
+}
+.theme-banner-main:active { transform: scale(.98); }
+.theme-banner-actions { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 3px; flex: none; }
+.theme-banner-act {
+  color: inherit; opacity: .9; font-size: 13px; line-height: 1;
+  width: 28px; height: 28px; padding: 0; border-radius: 50%;
+  border: 1px solid rgba(255,255,255,.28); background: rgba(0,0,0,.14);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.theme-banner-act.is-muted { opacity: .5; text-decoration: line-through; }
+.theme-banner-act:active { transform: scale(.92); }
+.theme-banner-decor { font-size: 16px; line-height: 1; flex: none; }
+/* Lớp trang trí lễ hội (v61, nâng cấp v133): canvas đa tầng + dải đèn/ECG + huy hiệu tương tác góc dưới trái. */
 .theme-decor { position: fixed; inset: 0; pointer-events: none; z-index: 15; overflow: hidden; }
+.theme-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.theme-decor.canvas-active .decor-fall { display: none; }
+.theme-garland {
+  position: fixed; left: 0; right: 0; top: 0; height: 6px; pointer-events: none; opacity: .85;
+  z-index: 1;
+}
+.theme-garland.garland-lights {
+  height: 10px;
+  background-image:
+    radial-gradient(circle at 12px 4px, #ffeb3b 0 2.6px, rgba(255,235,59,0) 5.5px),
+    radial-gradient(circle at 38px 5px, #ff5252 0 2.6px, rgba(255,82,82,0) 5.5px),
+    radial-gradient(circle at 64px 4px, #69f0ae 0 2.6px, rgba(105,240,174,0) 5.5px),
+    radial-gradient(circle at 90px 5px, #40c4ff 0 2.6px, rgba(64,196,255,0) 5.5px);
+  background-size: 104px 10px; background-repeat: repeat-x;
+  animation: garland-twinkle 2.2s ease-in-out infinite alternate;
+}
+@keyframes garland-twinkle { from { opacity: .65; filter: brightness(.92); } to { opacity: 1; filter: brightness(1.18); } }
+.theme-garland.garland-gold {
+  height: 3px;
+  background: linear-gradient(90deg, rgba(255,215,0,.2), #ffd54f, #ff8f00, #ffd54f, rgba(255,215,0,.2));
+}
+.theme-garland.garland-ecg {
+  height: 14px; opacity: .55;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='14' viewBox='0 0 120 14'%3E%3Cpath d='M0 8h28l4-5 5 10 5-12 4 7h74' fill='none' stroke='%230e8a6d' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") repeat-x;
+  animation: ecg-scroll 4s linear infinite;
+}
+@keyframes ecg-scroll { from { background-position: 0 0; } to { background-position: 120px 0; } }
 @keyframes decor-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
-.decor-bl { position: absolute; left: 12px; bottom: 86px; font-size: 34px; line-height: 1; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .25)); animation: decor-bob 3.2s ease-in-out infinite; }
+.decor-bl {
+  position: absolute; left: 12px; bottom: 86px; width: 46px; height: 46px;
+  border-radius: 50%; border: 1.5px solid rgba(255,255,255,.78);
+  background: rgba(255,255,255,.86); box-shadow: 0 4px 12px rgba(0,0,0,.22);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 26px; line-height: 1; padding: 0; pointer-events: auto; cursor: pointer;
+  animation: decor-bob 3.2s ease-in-out infinite;
+}
+.decor-bl:active { transform: scale(.92); }
 .decor-fall { position: absolute; top: -6vh; line-height: 1; animation-name: decor-fall; animation-timing-function: linear; animation-iteration-count: infinite; }
+.decor-fall.rise { top: auto; bottom: -6vh; animation-name: decor-rise; }
 @keyframes decor-fall { to { transform: translate3d(4vw, 114vh, 0) rotate(320deg); } }
-@media (prefers-reduced-motion: reduce) { .decor-fall { display: none; } .decor-bl { animation: none; } }
+@keyframes decor-rise { to { transform: translate3d(-4vw, -114vh, 0) rotate(-18deg); } }
+body.no-anim .decor-fall, body.no-anim .theme-canvas { display: none; }
+body.no-anim .decor-bl, body.no-anim .theme-banner-bg, body.no-anim .theme-garland { animation: none; }
+body.kb-open .decor-bl, body.on-form-view .decor-bl, body.on-scanner-view .decor-bl { display: none !important; }
+body.dark .decor-bl { background: rgba(28,31,36,.88); border-color: rgba(255,255,255,.22); }
+
+/* Thiệp mở ca lễ hội (con trực tiếp của body -> print.css tự ẩn) */
+.theme-card-modal {
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; align-items: center; justify-content: center; padding: 18px;
+  background: rgba(10,18,28,.54); backdrop-filter: blur(2px);
+}
+.theme-card-box {
+  position: relative; width: 100%; max-width: 360px;
+  background: var(--card); color: var(--text);
+  border: 2px solid var(--blue); border-radius: 18px;
+  padding: 20px 18px 16px; text-align: center;
+  box-shadow: 0 18px 42px rgba(0,0,0,.32);
+}
+body:not(.no-anim) .theme-card-modal:not(.hidden) .theme-card-box { animation: cardPop .26s ease-out; }
+@keyframes cardPop { from { opacity: 0; transform: scale(.92) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+.theme-card-close {
+  position: absolute; top: 8px; right: 8px; width: 32px; height: 32px;
+  border-radius: 50%; border: 1px solid var(--line); background: var(--bg); color: var(--text);
+  font-size: 14px; cursor: pointer;
+}
+.theme-card-art { font-size: 46px; line-height: 1.15; margin-bottom: 6px; min-height: 54px; display: flex; align-items: center; justify-content: center; }
+.theme-card-title { margin: 0 0 6px; font-size: 18px; font-weight: 800; color: var(--blue-dark); }
+.theme-card-msg { margin: 0 0 12px; font-size: 14px; line-height: 1.48; color: var(--text); }
+.theme-card-fortune {
+  margin: 0 0 12px; padding: 10px 12px; border-radius: 12px;
+  background: #fff8e1; border: 1.5px dashed #f59e0b; color: #7c3a00;
+  font-size: 14px; font-weight: 700; line-height: 1.45;
+}
+body.dark .theme-card-fortune { background: #332611; border-color: #ffa726; color: #ffe082; }
+body:not(.no-anim) .theme-card-fortune:not(.hidden) { animation: cardPop .22s ease-out; }
+.theme-card-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.theme-card-actions button { flex: 1 1 120px; }
+@media (prefers-reduced-motion: reduce) {
+  .decor-fall, .theme-canvas { display: none; }
+  .decor-bl, .theme-banner-bg, .theme-garland { animation: none; }
+  .theme-card-box, .theme-card-fortune { animation: none !important; }
+}
 /* ================= v96: giao diện chuyên nghiệp (ý 1, 3, 5, 6, 7) =================
  * Icon SVG nội tuyến thay emoji ở các nút/nhãn chính: một nét vẽ thống
  * nhất, mọi máy hiển thị giống nhau. */
@@ -1197,30 +1296,34 @@ body.dark .status-tag.no-result { background: #2c1e33; color: #ce93d8; }
 body.dark .status-tag.released { background: #1c2e1e; color: #81c784; }
 body.dark .empty-msg { color: var(--muted); }
 
+body.theme-newyear { --blue: #1d4ed8; --blue-dark: #1e3a8a; }
+body.theme-newyear .theme-banner { background: linear-gradient(90deg, #0f172a, #1d4ed8, #0f172a); color: #fde047; }
 body.theme-tet { --blue: #d32f2f; --blue-dark: #a52727; }
-body.theme-tet .theme-banner { background: linear-gradient(90deg, #a52727, #d32f2f); color: #ffe082; }
+body.theme-tet .theme-banner { background: linear-gradient(90deg, #8e1616, #d32f2f, #8e1616); color: #ffe082; }
 body.theme-trungthu { --blue: #31579e; --blue-dark: #1e3a6e; }
-body.theme-trungthu .theme-banner { background: linear-gradient(90deg, #14264d, #1e3a6e); color: #ffd54f; }
+body.theme-trungthu .theme-banner { background: linear-gradient(90deg, #0f1c3d, #1e3a6e, #31579e); color: #ffd54f; }
 body.theme-xmas { --blue: #2e7d32; --blue-dark: #1b5e20; }
-body.theme-xmas .theme-banner { background: linear-gradient(90deg, #1b5e20, #2e7d32); color: #ffffff; }
+body.theme-xmas .theme-banner { background: linear-gradient(90deg, #1b5e20, #2e7d32, #b71c1c); color: #ffffff; }
 body.theme-xmas .fab { background: #c62828; }
-/* v60: thêm 8 ngày lễ (Minh yêu cầu) */
+/* v60: thêm 8 ngày lễ (Minh yêu cầu); v133 thêm Tết Dương lịch (1/1) & Quốc Khánh (2/9) */
 body.theme-thaythuoc { --blue: #0e8a6d; --blue-dark: #0a6b54; }
-body.theme-thaythuoc .theme-banner { background: linear-gradient(90deg, #0a6b54, #0e8a6d); color: #ffffff; }
+body.theme-thaythuoc .theme-banner { background: linear-gradient(90deg, #0a6b54, #0e8a6d, #0a6b54); color: #ffffff; }
 body.theme-phunuqt { --blue: #d6336c; --blue-dark: #b02557; }
-body.theme-phunuqt .theme-banner { background: linear-gradient(90deg, #b02557, #d6336c); color: #ffffff; }
+body.theme-phunuqt .theme-banner { background: linear-gradient(90deg, #9c1f4b, #d6336c, #9c1f4b); color: #ffffff; }
 body.theme-gioto { --blue: #9a6a2f; --blue-dark: #7a5223; }
-body.theme-gioto .theme-banner { background: linear-gradient(90deg, #5f3f1a, #7a5223); color: #ffd54f; }
+body.theme-gioto .theme-banner { background: linear-gradient(90deg, #5f3f1a, #9a6a2f, #5f3f1a); color: #ffd54f; }
 body.theme-giaiphong { --blue: #e03131; --blue-dark: #b01e1e; }
-body.theme-giaiphong .theme-banner { background: linear-gradient(90deg, #b01e1e, #e03131); color: #ffe082; }
+body.theme-giaiphong .theme-banner { background: linear-gradient(90deg, #9c1414, #e03131, #9c1414); color: #ffe082; }
 body.theme-laodong { --blue: #e8590c; --blue-dark: #bf4a08; }
-body.theme-laodong .theme-banner { background: linear-gradient(90deg, #bf4a08, #e8590c); color: #ffffff; }
+body.theme-laodong .theme-banner { background: linear-gradient(90deg, #bf4a08, #e8590c, #bf4a08); color: #ffffff; }
+body.theme-quockhanh { --blue: #c62828; --blue-dark: #8e0000; }
+body.theme-quockhanh .theme-banner { background: linear-gradient(90deg, #8e0000, #da251d, #8e0000); color: #ffeb3b; }
 body.theme-phunuvn { --blue: #9c36b5; --blue-dark: #7d2a91; }
-body.theme-phunuvn .theme-banner { background: linear-gradient(90deg, #7d2a91, #9c36b5); color: #ffffff; }
+body.theme-phunuvn .theme-banner { background: linear-gradient(90deg, #6d2380, #9c36b5, #6d2380); color: #ffffff; }
 body.theme-nhagiao { --blue: #6d4aa0; --blue-dark: #573a82; }
-body.theme-nhagiao .theme-banner { background: linear-gradient(90deg, #573a82, #6d4aa0); color: #ffffff; }
+body.theme-nhagiao .theme-banner { background: linear-gradient(90deg, #4b3171, #6d4aa0, #4b3171); color: #ffffff; }
 body.theme-qdnd { --blue: #59783f; --blue-dark: #476331; }
-body.theme-qdnd .theme-banner { background: linear-gradient(90deg, #3c5229, #476331); color: #ffffff; }
+body.theme-qdnd .theme-banner { background: linear-gradient(90deg, #344723, #59783f, #344723); color: #ffe082; }
 
 /* ===== Bàn phím cảm ứng (v66): chống bàn phím che ô nhập =====
    Ô nhập có đệm cuộn để scrollIntoView không dính sát mép; khi bàn phím
@@ -1775,13 +1878,44 @@ body.dark .vr-mic-badge.listening { background: #3f1818; color: #fca5a5; border-
 .voice-draft-badge { font-size: 12.5px; font-weight: 700; padding: 4px 8px; border-radius: 8px; }
 .voice-draft-badge.auto-neg { background: #e8f5e9; color: #1b5e20; }
 .voice-draft-badge.manual-confirm { background: #fff3e0; color: #b45309; }
-.voice-draft-fields { display: flex; flex-direction: column; gap: 4px; }
+.voice-draft-fields { display: flex; flex-direction: column; gap: 5px; }
+.voice-mode-bar { display: flex; gap: 6px; flex-wrap: wrap; }
+.voice-mode-bar .mini-btn { flex: 1 1 90px; padding: 6px 8px; font-size: 12.5px; font-weight: 700; }
+.voice-mode-bar .mini-btn.active { background: var(--blue); color: #fff; border-color: var(--blue); }
 .voice-draft-row {
-  display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
-  padding: 5px 8px; border-radius: 7px; background: var(--card); font-size: 14px;
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 6px 9px; border-radius: 8px; background: var(--card); font-size: 14px;
+  border: 1.5px solid transparent; transition: border-color .15s, background .15s;
 }
-.voice-draft-row.muted { opacity: 0.72; }
+.voice-draft-row.muted { opacity: 0.78; }
+.voice-draft-row.vd-untouched { border-style: dashed; border-color: var(--line); opacity: 0.85; }
+.voice-draft-row.vd-filled { border-color: rgba(30,136,229,.45); }
+.voice-draft-row.vd-active { border-color: #ef6c00 !important; background: #fff8e1 !important; box-shadow: 0 0 0 2px rgba(239,108,0,.18); }
+.vd-lbl-wrap { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; cursor: pointer; }
+.vd-idx {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 20px; height: 20px; padding: 0 4px; border-radius: 999px;
+  font-size: 11px; font-weight: 800; background: var(--bg); color: var(--blue-dark); border: 1px solid var(--line);
+}
+.vd-ctrl { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.vd-chip {
+  border: 1.5px solid var(--line); background: var(--bg); color: var(--text);
+  border-radius: 7px; padding: 3px 7px; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.vd-chip.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.vd-input {
+  width: 112px; max-width: 44vw; padding: 4px 7px; border-radius: 7px;
+  border: 1.5px solid var(--line); background: var(--bg); color: var(--text); font-size: 13px;
+}
+.vd-tick {
+  border: 1.5px dashed #90a4ae; background: var(--bg); color: var(--muted);
+  border-radius: 7px; padding: 4px 9px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+}
+.vd-tick.on { border-style: solid; border-color: #2e7d32; background: #e8f5e9; color: #1b5e20; }
 .voice-draft-val { font-weight: 800; }
+body.dark .voice-draft-row.vd-active { background: #332611 !important; border-color: #ffa726 !important; }
+body.dark .vd-tick.on { background: #132c19; border-color: #22c55e; color: #86efac; }
+body.dark .voice-mode-bar .mini-btn.active { background: var(--blue); color: #101214; }
 .voice-draft-note { font-size: 13.5px; padding: 5px 8px; border-radius: 7px; border: 1px dashed var(--line); }
 .voice-cd-wrap { display: flex; flex-direction: column; gap: 4px; }
 .voice-cd-text { font-size: 13px; font-weight: 700; color: #1b5e20; }

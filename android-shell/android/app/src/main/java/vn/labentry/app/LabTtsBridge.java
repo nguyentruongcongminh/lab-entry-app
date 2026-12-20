@@ -398,7 +398,11 @@ public class LabTtsBridge {
         final int loudnessMb = boostVolume ? LabVoiceBoost.LOUDNESS_ALARM_MB : LabVoiceBoost.LOUDNESS_MEDIA_MB;
 
         try {
-            playExecutor.execute(() -> runBoostedSequence(gen, segs, trackedToken, playAttrs, streamType, loudnessMb));
+            if (!boostVolume) {
+                playExecutor.execute(() -> runDirectSequence(gen, segs, trackedToken, playAttrs, streamType));
+            } else {
+                playExecutor.execute(() -> runBoostedSequence(gen, segs, trackedToken, playAttrs, streamType, loudnessMb));
+            }
             return "OK";
         } catch (Exception e) {
             synchronized (lock) {
@@ -488,6 +492,47 @@ public class LabTtsBridge {
         }
     }
 
+    private void runDirectSequence(
+            int gen,
+            List<SpeechSegment> segs,
+            String trackedToken,
+            AudioAttributes playAttrs,
+            int streamType
+    ) {
+        LabVoiceBoost.CancelCheck cancelCheck = () -> isCancelled(gen);
+        boolean spokenAny = false;
+        try {
+            for (int i = 0; i < segs.size(); i++) {
+                if (isCancelled(gen)) return;
+                SpeechSegment seg = segs.get(i);
+                if (trackedToken != null) {
+                    emitTrackedToJs(trackedToken, seg.origIdx, "start");
+                }
+                boolean ok = speakFallbackDirect(gen, seg, playAttrs, streamType);
+                if (ok) spokenAny = true;
+                if (isCancelled(gen)) return;
+                if (i + 1 < segs.size() && seg.pauseMs > 0) {
+                    if (!LabVoiceBoost.sleepInterruptible(seg.pauseMs, cancelCheck)) return;
+                }
+            }
+            if (!isCancelled(gen)) {
+                restoreAudioIfGenMatches(gen);
+                if (trackedToken != null) {
+                    SpeechSegment last = segs.get(segs.size() - 1);
+                    emitTrackedToJs(trackedToken, last.origIdx, spokenAny ? "done" : "error");
+                }
+            }
+        } catch (Throwable t) {
+            if (!isCancelled(gen)) {
+                restoreAudioIfGenMatches(gen);
+                if (trackedToken != null) {
+                    SpeechSegment last = segs.get(segs.size() - 1);
+                    emitTrackedToJs(trackedToken, last.origIdx, "error");
+                }
+            }
+        }
+    }
+
     private void runBoostedSequence(
             int gen,
             List<SpeechSegment> segs,
@@ -532,23 +577,19 @@ public class LabTtsBridge {
                 }
             }
             if (!isCancelled(gen)) {
+                restoreAudioIfGenMatches(gen);
                 if (trackedToken != null) {
                     SpeechSegment last = segs.get(segs.size() - 1);
                     emitTrackedToJs(trackedToken, last.origIdx, spokenAny ? "done" : "error");
                 }
-                synchronized (lock) {
-                    if (playbackGen.get() == gen && !destroyed) {
-                        scheduleRestoreForGenLocked(gen, 250L);
-                    }
-                }
             }
         } catch (Throwable t) {
             if (!isCancelled(gen)) {
+                restoreAudioIfGenMatches(gen);
                 if (trackedToken != null) {
                     SpeechSegment last = segs.get(segs.size() - 1);
                     emitTrackedToJs(trackedToken, last.origIdx, "error");
                 }
-                restoreAudioIfGenMatches(gen);
             }
         }
     }
